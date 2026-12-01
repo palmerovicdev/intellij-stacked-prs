@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Review Comments dialog</title>
+<style>
+  :root {
+    --bg: #2B2D30; --editor: #1E1F22; --line: #1E1F22; --border: #393B40; --border2: #4E5157;
+    --text: #DFE1E5; --dim: #868A91; --dimmer: #6F737A; --hover: #393B40; --sel: #2E436E;
+    --blue: #3574F0; --link: #589DF6; --green: #3FB950; --orange: #DB6D28; --grey: #9198A1; --red: #F85149;
+    --mono: "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #151618; color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; padding: 24px; }
+  .note { max-width: 1180px; margin: 0 auto 12px; color: var(--dim); font-size: 12px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .win { width: 1180px; height: 780px; margin: 0 auto; background: var(--bg); border: 1px solid #43454A; border-radius: 10px; box-shadow: 0 20px 60px #0008; display: flex; flex-direction: column; overflow: hidden; }
+  .titlebar { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 7px; margin-right: 10px; } .dots i { width: 12px; height: 12px; border-radius: 50%; display: block; background: #4E5157; }
+  .titlebar span { flex: 1; text-align: center; margin-right: 70px; color: var(--dim); }
+  .head { padding: 12px 16px 6px; flex: none; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .head .sub { color: var(--dim); margin-top: 3px; }
+  .head .sub code { font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .toolbar { flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 16px 10px; border-bottom: 1px solid var(--line); }
+  .seg { display: inline-flex; border: 1px solid var(--border2); border-radius: 6px; overflow: hidden; }
+  .seg button { background: none; border: 0; color: var(--text); padding: 4px 11px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border2); }
+  .seg button.on { background: var(--blue); color: #fff; }
+  .seg .n { color: var(--dim); margin-left: 5px; } .seg .on .n { color: #DCE6FF; }
+  label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  input[type=checkbox] { accent-color: var(--blue); margin: 0; }
+  .search { background: var(--editor); border: 1px solid var(--border2); border-radius: 5px; color: var(--text); padding: 4px 8px; width: 230px; font: inherit; }
+  .search:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+  .spacer { flex: 1; }
+  .icon-btn { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; padding: 2px 6px; border-radius: 4px; }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  a, .link { color: var(--link); text-decoration: none; cursor: pointer; }
+  a:hover, .link:hover { text-decoration: underline; }
+  .banner { display: none; margin: 8px 16px 0; padding: 7px 12px; border-radius: 6px; background: #25324D; border: 1px solid #35538F; align-items: center; gap: 8px; flex: none; }
+  .banner.show { display: flex; } .banner .x { margin-left: auto; }
+  .main { flex: 1; display: flex; min-height: 0; margin-top: 8px; border-top: 1px solid var(--line); }
+  .left { width: 370px; flex: none; border-right: 1px solid var(--line); overflow: auto; }
+  .select-row { padding: 7px 12px; color: var(--dim); font-size: 12px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+  .file { position: sticky; top: 0; z-index: 1; background: var(--bg); display: flex; align-items: center; gap: 6px; padding: 9px 12px 4px; font-weight: 600; }
+  .file .dir { color: var(--dimmer); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .file .cnt { margin-left: auto; color: var(--dimmer); font-weight: 400; }
+  .ft { width: 14px; height: 14px; border-radius: 3px; flex: none; font: 700 8px/14px var(--mono); text-align: center; color: #fff; }
+  .row { display: grid; grid-template-columns: 16px 16px 1fr; gap: 7px; padding: 6px 12px 6px 16px; cursor: pointer; align-items: start; }
+  .row:hover { background: var(--hover); } .row.sel { background: var(--sel); }
+  .row input { margin-top: 2px; }
+  .row .t1 { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+  .row .ln { font-family: var(--mono); font-size: 11.5px; color: var(--dim); flex: none; }
+  .row .ex { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .row.resolved .ex { color: var(--dim); }
+  .row .meta { color: var(--dimmer); font-size: 12px; margin-top: 1px; }
+  .st { width: 16px; height: 16px; margin-top: 1px; }
+  .empty { padding: 24px 16px; color: var(--dim); text-align: center; }
+  .right { flex: 1; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .loc { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .loc .path { font-family: var(--mono); font-size: 12.5px; }
+  .loc .path b { font-weight: 600; }
+  .badge { font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid; }
+  .badge.unres { color: var(--orange); border-color: #DB6D2870; }
+  .badge.res { color: var(--green); border-color: #3FB95070; }
+  .badge.out { color: var(--grey); border-color: #9198A170; }
+  .links { display: flex; gap: 16px; flex-wrap: wrap; }
+  .code { background: var(--editor); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font: 12px/1.55 var(--mono); }
+  .code .ch { padding: 5px 10px; color: var(--dim); background: #26282C; border-bottom: 1px solid var(--border); font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 12px; }
+  .cl { display: grid; grid-template-columns: 46px 18px 1fr; white-space: pre; }
+  .cl .n { color: var(--dimmer); text-align: right; padding-right: 8px; }
+  .cl .m { color: var(--dimmer); }
+  .cl.add { background: #23332A; } .cl.add .m { color: var(--green); }
+  .cl.del { background: #3A2527; } .cl.del .m { color: var(--red); }
+  .cl.hit { box-shadow: inset 3px 0 var(--orange); }
+  .conv { display: flex; flex-direction: column; gap: 10px; }
+  .c { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .c .chd { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #313338; border-bottom: 1px solid var(--border); }
+  .av { width: 20px; height: 20px; border-radius: 50%; font: 600 10px/20px sans-serif; text-align: center; color: #fff; flex: none; }
+  .c .who { font-weight: 600; } .c .when { color: var(--dim); }
+  .c .chd .link { margin-left: auto; font-size: 12px; }
+  .c .cb { padding: 9px 12px; line-height: 1.55; }
+  .cb code, .sub code { font-family: var(--mono); font-size: 12px; background: var(--hover); padding: 0 4px; border-radius: 4px; }
+  .sug { border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; overflow: hidden; font: 12px/1.55 var(--mono); }
+  .sug .sh { padding: 4px 10px; color: var(--dim); background: #26282C; font-family: -apple-system, BlinkMacSystemFont, sans-serif; border-bottom: 1px solid var(--border); }
+  details.preview { border: 1px dashed var(--border2); border-radius: 6px; padding: 6px 10px; }
+  details.preview summary { cursor: pointer; color: var(--dim); }
+  details.preview pre { margin: 8px 0 2px; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: #C9CCD1; max-height: 260px; overflow: auto; }
+  .actions { display: flex; gap: 8px; }
+  .btn { background: var(--bg); border: 1px solid var(--border2); color: var(--text); border-radius: 5px; padding: 5px 14px; font: inherit; cursor: pointer; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: #3D7BF5; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .foot { flex: none; border-top: 1px solid var(--line); padding: 8px 16px; display: flex; align-items: center; gap: 10px; }
+  .cmd { flex: 1; min-width: 0; font: 11.5px var(--mono); color: var(--dimmer); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tip { position: fixed; z-index: 10; max-width: 320px; background: #3C3F41; border: 1px solid #55585C; border-radius: 6px; padding: 8px 10px; box-shadow: 0 6px 20px #0009; font-size: 12px; pointer-events: none; display: none; line-height: 1.45; }
+  .tip pre { margin: 6px 0 0; background: var(--editor); border-radius: 4px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; font: 11px/1.45 var(--mono); color: #C9CCD1; }
+  .tip .u { color: var(--link); word-break: break-all; display: block; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="note"><b>Mockup — Review Comments dialog.</b> Opened from the pull request's right-click menu (<i>Copy Review Comments…</i>) and from the detail panel. Click a conversation, switch the filters, check the ones you want, try the Copy buttons (they really copy). ↑/↓ moves, Space checks, ⌘C copies the selected conversation. Hover any option for what it does and its command.</div>
+
+<div class="win">
+  <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div><span>Review Comments of #214</span></div>
+
+  <div class="head">
+    <h1>#214 feat: keep pull request templates in Settings</h1>
+    <div class="sub"><code>feat/pr-templates</code> → <code>main</code> · <span id="summary"></span></div>
+  </div>
+
+  <div class="toolbar">
+    <div class="seg" id="seg">
+      <button data-mode="unresolved" class="on" data-tip="Only the conversations still open on GitHub.">Unresolved<span class="n" id="n-unresolved"></span></button>
+      <button data-mode="resolved" data-tip="Only the conversations someone marked as resolved.">Resolved<span class="n" id="n-resolved"></span></button>
+      <button data-mode="all" data-tip="Every conversation of the pull request.">All<span class="n" id="n-all"></span></button>
+    </div>
+    <label class="chk" data-tip="Also list conversations whose lines changed after the comment. Their code is shown as it was when they were written."><input type="checkbox" id="outdated" checked> Show outdated</label>
+    <input class="search" id="search" placeholder="Filter by file or text" data-tip="Keep only the conversations whose file or comments contain this text.">
+    <div class="spacer"></div>
+    <button class="icon-btn" id="refresh" data-tip="Read the conversations again from GitHub." data-cmd="gh api graphql --hostname github.com --paginate --slurp -f owner=acme -f name=upstack -F number=214 -f query='… reviewThreads(first: 100) { nodes { path line startLine isOutdated isResolved comments { body author createdAt diffHunk url } } } …'">⟳</button>
+    <a data-tip="Open the Files changed tab of the pull request in the browser." data-url="https://github.com/acme/upstack/pull/214/files">Open on GitHub ↗</a>
+  </div>
+
+  <div class="banner" id="banner"><span>ℹ️</span><span id="banner-text"></span><span class="link x" id="banner-x">Dismiss</span></div>
+
+  <div class="main">
+    <div class="left" id="left"></div>
+    <div class="right" id="right"></div>
+  </div>
+
+  <div class="foot">
+    <div class="cmd" id="cmd">gh api graphql --hostname github.com --paginate --slurp -f owner=acme -f name=upstack -F number=214 -f query='… reviewThreads …'</div>
+    <button class="btn primary" id="copy-selected" data-tip="Copy the checked conversations, one after another, each with its file, lines, code and comments.">Copy selected</button>
+    <button class="btn" id="close" data-tip="Close the dialog. Nothing changes on GitHub.">Close</button>
+  </div>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<script>
+const F = '```';
+const PR = { number: 214, title: 'feat: keep pull request templates in Settings', head: 'feat/pr-templates', base: 'main', url: 'https://github.com/acme/upstack/pull/214' };
+const PEOPLE = { 'lena-k': '#8250DF', 'mkaplan': '#BC4C00', 'you': '#1A7F37', 'sam-ortiz': '#0969DA' };
+
+const THREADS = [
+  { id: 1, path: 'src/main/kotlin/com/upstack/ui/PrTextEditor.kt', lang: 'kt', start: 88, end: 92, resolved: false, outdated: false,
+    hunk: [[85, ' ', '    private fun update() {'], [86, ' ', '        val template = templates.selected ?: return'], [87, '+', '        // Re-read the whole document'],
+           [88, '+', '        val text = document.text'], [89, '+', '        val lines = text.lines()'], [90, '+', '        preview.text = render(lines)'],
+           [91, '+', '        counter.text = "${lines.size} lines"'], [92, '+', '        validate(text)']],
+    comments: [
+      { author: 'lena-k', ago: '3 days ago', body: 'This re-reads the whole document on every keystroke. Could we debounce it, or re-render only when the template changes?' },
+      { author: 'you', ago: '2 days ago', body: 'Good point, I will put it behind an `Alarm` with 300 ms.' },
+      { author: 'lena-k', ago: '2 days ago', body: 'Sounds good. Remember to dispose it with the editor.' }] },
+  { id: 2, path: 'src/main/kotlin/com/upstack/ui/PrTextEditor.kt', lang: 'kt', start: 140, end: 140, resolved: false, outdated: false,
+    hunk: [[137, ' ', '    fun apply(templateName: String) {'], [138, ' ', '        val template = store.find(templateName)'], [139, '-', '        title = template.title'], [140, '+', '        title = templateName?.trim() ?: ""']],
+    comments: [{ author: 'lena-k', ago: '3 days ago', body: 'Nit: `templateName` is never null here, the `?.` can go.',
+      suggestion: { old: '        title = templateName?.trim() ?: ""', new: '        title = templateName.trim()' } }] },
+  { id: 3, path: 'src/main/kotlin/com/upstack/settings/TemplatesConfigurable.kt', lang: 'kt', start: 33, end: 41, resolved: true, outdated: false,
+    hunk: [[33, '+', '    override fun isModified(): Boolean ='], [34, '+', '        panel.templates != settings.templates'], [35, '+', ''], [36, '+', '    override fun apply() {'],
+           [37, '+', '        settings.templates = panel.templates'], [38, '+', '    }'], [39, '+', ''], [40, '+', '    override fun reset() {'], [41, '+', '        panel.templates = settings.templates']],
+    comments: [
+      { author: 'mkaplan', ago: '5 days ago', body: 'Does `reset()` also clear the selection in the list? Otherwise it points to a removed template.' },
+      { author: 'you', ago: '4 days ago', body: 'It did not. Fixed in the last push, the selection goes back to the first template.' },
+      { author: 'mkaplan', ago: '4 days ago', body: 'Thanks!' }] },
+  { id: 4, path: 'src/main/kotlin/com/upstack/gh/GhCommands.kt', lang: 'kt', start: 327, end: 327, resolved: false, outdated: true,
+    hunk: [[325, ' ', '    fun reviewThreads(repo: GitHubRepo, number: Int): List<String> = listOf('], [326, ' ', '        "api", "graphql", "--paginate", "--slurp",'],
+           [327, '+', '        "-f", "owner=${repo.owner}", "-F", "number=$number",']],
+    comments: [{ author: 'mkaplan', ago: '6 days ago', body: 'Should this pass `--hostname` too? Without it GitHub Enterprise repos read from github.com.' }] },
+  { id: 5, path: 'src/main/resources/messages/UpstackBundle.properties', lang: 'properties', start: 412, end: 412, resolved: false, outdated: false,
+    hunk: [[411, ' ', 'templates.empty=No templates yet'], [412, '+', 'templates.add=Add Templete…']],
+    comments: [{ author: 'sam-ortiz', ago: '1 day ago', body: 'Typo: "Templete" → "Template".',
+      suggestion: { old: 'templates.add=Add Templete…', new: 'templates.add=Add Template…' } }] },
+  { id: 6, path: 'README.md', lang: 'md', start: 58, end: 60, resolved: true, outdated: false,
+    hunk: [[58, '+', '### Pull request templates'], [59, '+', ''], [60, '+', 'Keep your templates in **Settings › Tools › Upstack › Templates**.']],
+    comments: [{ author: 'sam-ortiz', ago: '1 day ago', body: 'Maybe add a screenshot here?' }, { author: 'you', ago: '1 day ago', body: 'Added to the manual instead, the README stays short.' }] },
+];
+
+const state = { mode: 'unresolved', outdated: true, search: '', selected: 1, checked: new Set(THREADS.filter(t => !t.resolved).map(t => t.id)) };
+
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const range = t => t.start === t.end ? `${t.start}` : `${t.start}–${t.end}`;
+const urlOf = t => `${PR.url}#discussion_r${1500000 + t.id}`;
+const fileName = p => p.split('/').pop();
+const dirName = p => p.split('/').slice(0, -1).join('/');
+const FT = { kt: ['#7F52FF', 'K'], properties: ['#6F737A', 'P'], md: ['#3574F0', 'M'] };
+
+const ICON = {
+  unres: '<svg class="st" viewBox="0 0 16 16"><path fill="none" stroke="#DB6D28" stroke-width="1.4" d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>',
+  res: '<svg class="st" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="#3FB950" stroke-width="1.4"/><path d="M5.2 8.2l1.9 1.9 3.8-4" fill="none" stroke="#3FB950" stroke-width="1.5"/></svg>',
+  out: '<svg class="st" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="#9198A1" stroke-width="1.4"/><path d="M8 4.5V8l2.4 1.6" fill="none" stroke="#9198A1" stroke-width="1.4"/></svg>',
+};
+const iconOf = t => t.resolved ? ICON.res : t.outdated ? ICON.out : ICON.unres;
+
+function matches(t) {
+  if (state.mode === 'unresolved' && t.resolved) return false;
+  if (state.mode === 'resolved' && !t.resolved) return false;
+  if (!state.outdated && t.outdated) return false;
+  const q = state.search.trim().toLowerCase();
+  return !q || t.path.toLowerCase().includes(q) || t.comments.some(c => c.body.toLowerCase().includes(q));
+}
+const visible = () => THREADS.filter(matches);
+
+function threadText(t) {
+  const flags = [t.resolved ? 'resolved' : 'unresolved', t.outdated ? 'outdated' : null].filter(Boolean).join(', ');
+  let s = `### ${t.path}:${range(t).replace('–', '-')} (${flags})\n\n${F}diff\n`;
+  s += t.hunk.map(([, m, code]) => (m === ' ' ? ' ' : m) + code).join('\n') + `\n${F}\n\n`;
+  t.comments.forEach(c => {
+    s += `**@${c.author}** (${c.ago}):\n${c.body}\n`;
+    if (c.suggestion) s += `${F}suggestion\n${c.suggestion.new}\n${F}\n`;
+    s += '\n';
+  });
+  return s + urlOf(t) + '\n';
+}
+function copyText(threads) {
+  const head = `Review comments on #${PR.number} "${PR.title}" (${PR.head} → ${PR.base})\n${PR.url}\n\n`;
+  return head + threads.map(threadText).join('\n');
+}
+function copy(text, what) {
+  const done = () => showBanner(`Copied ${what} to the clipboard, with the file, lines and code of each one.`);
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, () => fallback(text, done));
+  else fallback(text, done);
+}
+function fallback(text, done) {
+  const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) {} ta.remove(); done();
+}
+function showBanner(text) { $('banner-text').textContent = text; $('banner').classList.add('show'); }
+
+function renderCounts() {
+  const base = THREADS.filter(t => state.outdated || !t.outdated);
+  $('n-unresolved').textContent = base.filter(t => !t.resolved).length;
+  $('n-resolved').textContent = base.filter(t => t.resolved).length;
+  $('n-all').textContent = base.length;
+  const unres = THREADS.filter(t => !t.resolved).length, out = THREADS.filter(t => t.outdated).length;
+  $('summary').textContent = `${THREADS.length} conversations · ${unres} unresolved · ${out} outdated`;
+}
+
+function renderLeft() {
+  const list = visible();
+  if (!list.some(t => t.id === state.selected)) state.selected = list[0]?.id ?? null;
+  let html = `<div class="select-row">Select: <span class="link" data-sel="all" data-tip="Check every conversation in this list.">All</span><span class="link" data-sel="none" data-tip="Uncheck every conversation.">None</span><span class="link" data-sel="unres" data-tip="Check only the unresolved conversations.">Unresolved</span></div>`;
+  if (!list.length) html += `<div class="empty">No conversations match these filters.</div>`;
+  const byFile = {};
+  list.forEach(t => (byFile[t.path] ??= []).push(t));
+  for (const [path, ts] of Object.entries(byFile)) {
+    const [color, letter] = FT[ts[0].lang];
+    html += `<div class="file"><span class="ft" style="background:${color}">${letter}</span>${fileName(path)}<span class="dir">${dirName(path)}</span><span class="cnt">${ts.length}</span></div>`;
+    ts.forEach(t => {
+      const first = t.comments[0], replies = t.comments.length - 1;
+      html += `<div class="row ${t.id === state.selected ? 'sel' : ''} ${t.resolved ? 'resolved' : ''}" data-id="${t.id}">
+        <input type="checkbox" data-check="${t.id}" ${state.checked.has(t.id) ? 'checked' : ''} data-tip="Check it to include it in Copy selected.">
+        ${iconOf(t)}
+        <div style="min-width:0"><div class="t1"><span class="ln">L${range(t)}</span><span class="ex">${inline(first.body)}</span></div>
+        <div class="meta">${first.author} · ${replies ? `${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'no replies'} · ${first.ago}${t.outdated ? ' · outdated' : ''}</div></div>
+      </div>`;
+    });
+  }
+  $('left').innerHTML = html;
+}
+
+function codeBlock(t) {
+  const lines = t.hunk.map(([n, m, code]) => {
+    const cls = m === '+' ? 'add' : m === '-' ? 'del' : '';
+    const hit = m !== '-' && n >= t.start && n <= t.end ? 'hit' : '';
+    return `<div class="cl ${cls} ${hit}"><span class="n">${m === '-' ? '' : n}</span><span class="m">${m === ' ' ? '' : m}</span><span>${esc(code) || ' '}</span></div>`;
+  }).join('');
+  const when = t.outdated ? 'as it was when commented · the lines changed since' : 'new side';
+  return `<div class="code"><div class="ch">Lines ${range(t)} · ${when}</div>${lines}</div>`;
+}
+
+function renderRight() {
+  const t = THREADS.find(x => x.id === state.selected);
+  if (!t || !visible().includes(t)) { $('right').innerHTML = `<div class="empty">Select a conversation on the left.</div>`; return; }
+  const badges = (t.resolved ? '<span class="badge res">Resolved</span>' : '<span class="badge unres">Unresolved</span>') + (t.outdated ? '<span class="badge out">Outdated</span>' : '');
+  const comments = t.comments.map((c, i) => `
+    <div class="c"><div class="chd"><span class="av" style="background:${PEOPLE[c.author]}">${c.author[0].toUpperCase()}</span><span class="who">${c.author}</span><span class="when">${c.ago}</span>
+      <span class="link" data-copy-comment="${i}" data-tip="Copy only this comment, with the file and lines it talks about.">Copy</span></div>
+      <div class="cb">${inline(c.body)}${c.suggestion ? `<div class="sug"><div class="sh">Suggested change</div>
+        <div class="cl del"><span class="n"></span><span class="m">-</span><span>${esc(c.suggestion.old)}</span></div>
+        <div class="cl add"><span class="n"></span><span class="m">+</span><span>${esc(c.suggestion.new)}</span></div></div>` : ''}</div></div>`).join('');
+  $('right').innerHTML = `
+    <div class="loc">${iconOf(t)}<span class="path">${esc(dirName(t.path))}/<b>${esc(fileName(t.path))}</b>:${range(t)}</span>${badges}</div>
+    <div class="links">
+      <span class="link" data-tip="${t.outdated ? 'Open the file at these lines. The lines changed since the comment, so it lands on the closest place.' : 'Open the file at these lines. Needs the branch checked out; otherwise it opens the diff.'}">Open in editor</span>
+      <span class="link" data-tip="Open the changes of the pull request on this file, with the conversation under its line." data-cmd="gh pr diff ${PR.url} --name-only">Show in diff</span>
+      <span class="link" data-tip="Open this conversation on GitHub." data-url="${urlOf(t)}">Open on GitHub ↗</span>
+    </div>
+    ${codeBlock(t)}
+    <div class="conv">${comments}</div>
+    <div class="actions">
+      <button class="btn primary" id="copy-one" data-tip="Copy this conversation with its context: pull request, file and lines, the code and every comment.">Copy conversation</button>
+      <button class="btn" id="copy-file" data-tip="Copy every visible conversation of ${esc(fileName(t.path))}, one after another.">Copy all in this file</button>
+    </div>
+    <details class="preview"><summary>What gets copied</summary><pre>${esc(copyText([t]))}</pre></details>`;
+}
+
+function renderFoot() {
+  const n = visible().filter(t => state.checked.has(t.id)).length;
+  $('copy-selected').textContent = `Copy selected (${n})`;
+  $('copy-selected').disabled = n === 0;
+}
+function render() { renderCounts(); renderLeft(); renderRight(); renderFoot(); }
+
+document.addEventListener('click', e => {
+  const seg = e.target.closest('[data-mode]');
+  if (seg) { state.mode = seg.dataset.mode; document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b === seg)); render(); return; }
+  const chk = e.target.closest('[data-check]');
+  if (chk) { const id = +chk.dataset.check; chk.checked ? state.checked.add(id) : state.checked.delete(id); renderFoot(); return; }
+  const sel = e.target.closest('[data-sel]');
+  if (sel) {
+    const list = visible();
+    if (sel.dataset.sel === 'all') list.forEach(t => state.checked.add(t.id));
+    if (sel.dataset.sel === 'none') state.checked.clear();
+    if (sel.dataset.sel === 'unres') { state.checked.clear(); list.filter(t => !t.resolved).forEach(t => state.checked.add(t.id)); }
+    renderLeft(); renderFoot(); return;
+  }
+  const row = e.target.closest('.row');
+  if (row) { state.selected = +row.dataset.id; renderLeft(); renderRight(); return; }
+  const t = THREADS.find(x => x.id === state.selected);
+  if (e.target.id === 'copy-one' && t) copy(copyText([t]), '1 conversation');
+  if (e.target.id === 'copy-file' && t) { const ts = visible().filter(x => x.path === t.path); copy(copyText(ts), `${ts.length} conversation${ts.length > 1 ? 's' : ''} of ${fileName(t.path)}`); }
+  if (e.target.dataset.copyComment !== undefined && t) {
+    const c = t.comments[+e.target.dataset.copyComment];
+    copy(`${t.path}:${range(t).replace('–', '-')}\n**@${c.author}** (${c.ago}):\n${c.body}\n${urlOf(t)}\n`, `the comment of @${c.author}`);
+  }
+  if (e.target.id === 'copy-selected') { const ts = visible().filter(x => state.checked.has(x.id)); copy(copyText(ts), `${ts.length} conversation${ts.length > 1 ? 's' : ''}`); }
+  if (e.target.id === 'banner-x') $('banner').classList.remove('show');
+  if (e.target.id === 'refresh') showBanner('Refreshed: 6 conversations read from GitHub.');
+});
+$('outdated').addEventListener('change', e => { state.outdated = e.target.checked; render(); });
+$('search').addEventListener('input', e => { state.search = e.target.value; render(); });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') return;
+  const list = visible(), i = list.findIndex(t => t.id === state.selected);
+  if (e.key === 'ArrowDown' && i < list.length - 1) { state.selected = list[i + 1].id; e.preventDefault(); renderLeft(); renderRight(); }
+  if (e.key === 'ArrowUp' && i > 0) { state.selected = list[i - 1].id; e.preventDefault(); renderLeft(); renderRight(); }
+  if (e.key === ' ' && i >= 0) { const id = list[i].id; state.checked.has(id) ? state.checked.delete(id) : state.checked.add(id); e.preventDefault(); renderLeft(); renderFoot(); }
+  if (e.key === 'c' && (e.metaKey || e.ctrlKey) && i >= 0 && !window.getSelection().toString()) { copy(copyText([list[i]]), '1 conversation'); e.preventDefault(); }
+});
+
+const tip = $('tip');
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest('[data-tip]');
+  if (!el) { tip.style.display = 'none'; return; }
+  tip.innerHTML = esc(el.dataset.tip) + (el.dataset.cmd ? `<pre>${esc(el.dataset.cmd)}</pre>` : '') + (el.dataset.url ? `<span class="u">${esc(el.dataset.url)}</span>` : '');
+  tip.style.display = 'block';
+  const r = el.getBoundingClientRect();
+  tip.style.left = Math.min(r.left, innerWidth - 340) + 'px';
+  tip.style.top = (r.bottom + 6 + tip.offsetHeight > innerHeight ? r.top - tip.offsetHeight - 6 : r.bottom + 6) + 'px';
+});
+
+render();
+</script>
+</body>
+</html>

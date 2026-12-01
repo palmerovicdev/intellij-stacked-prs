@@ -37,6 +37,9 @@
                 On a failed one, <b>why it failed</b> (the last lines of the log of the failed steps),
                 <b>re-run</b> it (GitHub Actions only, <code>gh run rerun --failed</code>; other apps
                 re-run their own checks) or open it on GitHub.</li>
+            <li><b>Copy Review Comments</b>: the review conversations of a pull request one by one, by
+                file, with the code each one is on. Copy one comment, a conversation, a file's or the
+                checked ones as Markdown with the file, lines and code, ready to paste into an assistant.</li>
             <li><b>Merge a stack</b>, whole or up to a layer, with GitHub's atomic stack merge
                 (<code>gh stack merge</code>): the dialog shows which pull requests go in, their
                 review and CI, and the merge method the repository allows (the last one used is
@@ -138,6 +141,7 @@
         <action id="Upstack.EditLabels" class="com.upstack.actions.EditLabelsAction"/>
         <action id="Upstack.ToggleFinal" class="com.upstack.actions.ToggleFinalAction"/>
         <action id="Upstack.ReviewChanges" class="com.upstack.actions.ReviewChangesAction"/>
+        <action id="Upstack.ReviewComments" class="com.upstack.actions.ReviewCommentsAction"/>
 
         <!-- Clic derecho sobre una fila: solo lo de esa capa (o esa pila local). Lo de la pila
              entera esta en Upstack.Stack.Popup, fuera de las filas; en una capa nada dice «Stack». -->
@@ -155,6 +159,7 @@
             <action id="Upstack.CheckoutLayer" class="com.upstack.actions.CheckoutLayerAction"/>
             <action id="Upstack.ShowLayerChanges" class="com.upstack.actions.ShowLayerChangesAction"/>
             <reference ref="Upstack.ReviewChanges"/>
+            <reference ref="Upstack.ReviewComments"/>
             <action id="Upstack.OpenPr" class="com.upstack.actions.OpenPrAction"/>
             <!-- Lo mismo que pulsar la pastilla de checks de la capa: la ventana con cada check del PR. -->
             <action id="Upstack.Checks" class="com.upstack.actions.ChecksAction"/>
@@ -183,6 +188,7 @@
 
         <group id="Upstack.PullRequest.Popup">
             <reference ref="Upstack.ReviewChanges"/>
+            <reference ref="Upstack.ReviewComments"/>
             <reference ref="Upstack.OpenPr"/>
             <reference ref="Upstack.Checks"/>
             <reference ref="Upstack.CopyPrLink"/>

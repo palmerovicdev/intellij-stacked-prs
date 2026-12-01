@@ -49,7 +49,12 @@ import javax.swing.JPanel
 import javax.swing.ListSelectionModel
 
 /** Read-only PR diff, with all conversations retained even if they cannot be placed inline. */
-internal class ReviewChangesDialog(private val project: Project, private val target: PrTarget) : DialogWrapper(project) {
+internal class ReviewChangesDialog(
+    private val project: Project,
+    private val target: PrTarget,
+    /** The file to show once the changes are read (from the review comments window); else the first one. */
+    private var focusFile: String? = null,
+) : DialogWrapper(project) {
     private val service = StackService.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
     private val runGh: suspend (List<String>) -> GhResult = { args ->
@@ -132,7 +137,7 @@ internal class ReviewChangesDialog(private val project: Project, private val tar
                     commentArea.text = formatThreads(result.snapshot.threads)
                     commentArea.caretPosition = 0
                     model.replaceAll(result.snapshot.files)
-                    if (model.size > 0) files.selectedIndex = 0
+                    if (model.size > 0) files.selectedIndex = indexOf(focusFile).takeIf { it >= 0 } ?: 0
                     else {
                         summary.text = message("review.changes.no.files")
                         diff.setRequest(MessageDiffRequest(message("review.changes.no.files")))
@@ -200,6 +205,14 @@ internal class ReviewChangesDialog(private val project: Project, private val tar
         }
     }
 
+    /** Shows [path] once the changes are read, or now if they are. */
+    internal fun showFile(path: String) {
+        focusFile = path
+        indexOf(path).takeIf { it >= 0 }?.let { files.selectedIndex = it }
+    }
+
+    private fun indexOf(path: String?): Int = if (path == null) -1 else model.items.indexOfFirst { it.newPath == path || it.oldPath == path }
+
     override fun dispose() {
         scope.cancel()
         super.dispose()
@@ -208,10 +221,15 @@ internal class ReviewChangesDialog(private val project: Project, private val tar
     companion object {
         private val OPEN = Key.create<MutableMap<String, ReviewChangesDialog>>("upstack.review.changes.open")
 
-        fun show(project: Project, target: PrTarget) {
+        /** [file]: the one to show, as the review comments window asks; else the first one. */
+        fun show(project: Project, target: PrTarget, file: String? = null) {
             val open = project.getUserData(OPEN) ?: HashMap<String, ReviewChangesDialog>().also { project.putUserData(OPEN, it) }
-            open[target.url]?.takeUnless { it.isDisposed }?.let { it.toFront(); return }
-            val dialog = ReviewChangesDialog(project, target)
+            open[target.url]?.takeUnless { it.isDisposed }?.let {
+                file?.let(it::showFile)
+                it.toFront()
+                return
+            }
+            val dialog = ReviewChangesDialog(project, target, file)
             open[target.url] = dialog
             Disposer.register(dialog.disposable) { open.remove(target.url, dialog) }
             dialog.show()

@@ -339,12 +339,12 @@ object GhCommands {
             "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { " +
             "reviewThreads(first: 100, after: \$endCursor) { " +
             "nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isOutdated isResolved " +
-            "comments(first: 100) { totalCount nodes { id body url author { login } } } } " +
+            "comments(first: 100) { totalCount nodes { id body url author { login } createdAt diffHunk } } } " +
             "pageInfo { hasNextPage endCursor } } } } }"
 
     private const val REVIEW_COMMENTS_QUERY =
         "query(\$threadId: ID!, \$endCursor: String) { node(id: \$threadId) { ... on PullRequestReviewThread { " +
-            "id comments(first: 100, after: \$endCursor) { nodes { id body url author { login } } " +
+            "id comments(first: 100, after: \$endCursor) { nodes { id body url author { login } createdAt diffHunk } " +
             "pageInfo { hasNextPage endCursor } } } } }"
 
     fun prRevisions(url: String): List<String> = listOf("pr", "view", url, "--json", "baseRefOid,headRefOid,changedFiles")

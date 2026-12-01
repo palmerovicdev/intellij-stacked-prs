@@ -5,6 +5,7 @@ import com.upstack.gh.GhResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.Instant
 
 class ReviewThreadsTest {
     private val firstPage = """{"data":{"repository":{"pullRequest":{"reviewThreads":{
@@ -100,5 +101,43 @@ class ReviewThreadsTest {
         }
         assertTrue(result is ReviewThreadRead.Failure)
         assertEquals("Permission denied", (result as ReviewThreadRead.Failure).message)
+    }
+
+    @Test
+    fun `comments keep the code they talk about and when they were written`() {
+        val page = """{"data":{"repository":{"pullRequest":{"reviewThreads":{
+          "nodes":[{"id":"T1","path":"a.kt","line":3,"startLine":null,"originalLine":3,"originalStartLine":null,
+            "diffSide":"RIGHT","startDiffSide":null,"isOutdated":false,"isResolved":false,
+            "comments":{"totalCount":1,"nodes":[{"id":"C1","body":"Why?","url":"u1","author":{"login":"a"},
+              "createdAt":"2026-11-28T10:00:00Z","diffHunk":"@@ -1,2 +1,3 @@\n a\n+b\n c"}]}}],
+          "pageInfo":{"hasNextPage":false}}}}}}"""
+        val comment = ReviewThreads.parse("[$page]")!!.single().comments.single()
+        assertEquals("@@ -1,2 +1,3 @@\n a\n+b\n c", comment.diffHunk)
+        assertEquals(Instant.parse("2026-11-28T10:00:00Z"), comment.createdAt)
+
+        val replies = ReviewThreads.parseComments(
+            """[{"data":{"node":{"id":"T1","comments":{"nodes":[{"id":"C2","body":"B","url":"u2","author":null,
+              "createdAt":"2026-11-29T10:00:00Z","diffHunk":"@@ -1 +1 @@\n x"}],"pageInfo":{"hasNextPage":false}}}}}]""", "T1",
+        )!!.single()
+        assertEquals("@@ -1 +1 @@\n x", replies.diffHunk)
+        assertEquals(Instant.parse("2026-11-29T10:00:00Z"), replies.createdAt)
+    }
+
+    @Test
+    fun `a response without the code or the date still reads, without them`() {
+        val comment = ReviewThreads.parse("[$firstPage,$secondPage]")!!.first().comments.single()
+        assertNull(comment.diffHunk)
+        assertNull(comment.createdAt)
+        assertEquals("Please fix this", comment.body)
+    }
+
+    @Test
+    fun `both queries ask for the commented code and the date of every comment`() {
+        val repo = GitHubRepo("github.com", "a", "b")
+        val threads = GhCommands.reviewThreads(repo, 12).single { it.startsWith("query=") }
+        val replies = GhCommands.reviewThreadComments(repo, "T1").single { it.startsWith("query=") }
+        for (query in listOf(threads, replies)) {
+            assertTrue(query, query.contains("nodes { id body url author { login } createdAt diffHunk }"))
+        }
     }
 }

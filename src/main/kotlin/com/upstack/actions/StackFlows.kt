@@ -54,6 +54,7 @@ import com.upstack.stack.repo
 import com.upstack.ui.AddLayerDialog
 import com.upstack.ui.ChecksDialog
 import com.upstack.ui.ReviewChangesDialog
+import com.upstack.ui.ReviewCommentsDialog
 import com.upstack.ui.CloseStackDialog
 import com.upstack.ui.DeleteLayerDialog
 import com.upstack.ui.EditPrDialog
@@ -1059,7 +1060,14 @@ internal object StackFlows {
      */
     fun showChecks(project: Project, target: PrTarget) = ChecksDialog.show(project, target)
 
-    fun showReviewChanges(project: Project, target: PrTarget) = ReviewChangesDialog.show(project, target)
+    /** [file]: the file to show first (from the review comments window); else the first one. */
+    fun showReviewChanges(project: Project, target: PrTarget, file: String? = null) = ReviewChangesDialog.show(project, target, file)
+
+    /**
+     * *Copy Review Comments…*: la ventana con cada conversacion de revision del PR, una por una,
+     * para copiarlas con su contexto (ver ReviewCommentsDialog), una por PR. Solo lee.
+     */
+    fun showReviewComments(project: Project, target: PrTarget) = ReviewCommentsDialog.show(project, target)
 
     /** `gh pr checks` del PR de [target]. */
     fun checksCommand(target: PrTarget): List<String> = checksCommand(target.number, target.url, target.github)

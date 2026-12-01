@@ -23,6 +23,7 @@ import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.actions.StackFlows
 import com.upstack.gh.GhCli
+import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
 import com.upstack.stack.OpenPullRequest
@@ -127,9 +128,14 @@ internal class PullRequestDetailPanel(
                 .setTitle(message("prs.detail.conversations")).setResizable(true).setRequestFocus(true)
                 .createPopup().showInCenterOf(this)
         }
+        // The conversations one by one, to copy them with their file, lines and code.
+        val copyComments = JButton(message("action.Upstack.ReviewComments.text")).apply {
+            showHelp(Help(message("action.Upstack.ReviewComments.description"), listOf(Help.gh(GhCommands.reviewThreads(target.github, target.number)))))
+            addActionListener { StackFlows.showReviewComments(project, target) }
+        }
         val footer = JPanel(BorderLayout()).apply {
             add(status, BorderLayout.CENTER)
-            add(JPanel().apply { add(conversations); add(refresh) }, BorderLayout.SOUTH)
+            add(JPanel().apply { add(conversations); add(copyComments); add(refresh) }, BorderLayout.SOUTH)
         }
         add(header, BorderLayout.NORTH)
         add(ScrollPaneFactory.createScrollPane(tree, true), BorderLayout.CENTER)

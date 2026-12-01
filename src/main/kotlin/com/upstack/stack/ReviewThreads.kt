@@ -8,10 +8,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+import java.time.Instant
+import java.time.format.DateTimeParseException
 
 enum class ReviewSide { LEFT, RIGHT }
 
-data class ReviewComment(val id: String, val body: String, val url: String, val author: String?)
+/** [diffHunk]: the code the comment is on, as GitHub cut it (ending at the commented line); [createdAt]: when it was written. */
+data class ReviewComment(
+    val id: String, val body: String, val url: String, val author: String?,
+    val diffHunk: String? = null, val createdAt: Instant? = null,
+)
 
 data class ReviewThread(
     val id: String,
@@ -97,9 +103,14 @@ object ReviewThreads {
             val comment = element as? JsonObject ?: return null
             val id = comment.string("id") ?: return null
             if (!ids.add(id)) return null
-            ReviewComment(id, comment.string("body") ?: return null, comment.string("url") ?: return null, comment.obj("author")?.string("login"))
+            ReviewComment(
+                id, comment.string("body") ?: return null, comment.string("url") ?: return null, comment.obj("author")?.string("login"),
+                comment.string("diffHunk"), comment.string("createdAt")?.let(::instant),
+            )
         }
     }
+
+    private fun instant(text: String): Instant? = try { Instant.parse(text) } catch (_: DateTimeParseException) { null }
 
     private fun JsonObject.obj(key: String) = this[key] as? JsonObject
     private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content

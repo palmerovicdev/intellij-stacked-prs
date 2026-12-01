@@ -1,0 +1,256 @@
+package com.upstack.flow
+
+import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
+import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.Disposer
+import com.intellij.testFramework.TestActionEvent
+import com.intellij.ui.UiInterceptors
+import com.upstack.actions.PrTarget
+import com.upstack.actions.PullRequestDataKeys
+import com.upstack.gh.GhCommands
+import com.upstack.stack.GitHubRepo
+import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.ReviewReport
+import com.upstack.stack.ReviewSubject
+import com.upstack.stack.ReviewThread
+import com.upstack.stack.ReviewThreads
+import com.upstack.ui.PullRequestDetailPanel
+import com.upstack.ui.ReviewChangesDialog
+import com.upstack.ui.ReviewCommentsDialog
+import java.awt.Component
+import java.awt.Container
+import java.awt.datatransfer.DataFlavor
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicReference
+import javax.swing.JButton
+
+/** *Copy Review Comments…*: the conversations one by one, the selected one on the right, and copied with their context. */
+class ReviewCommentsFlowTest : FlowTestCase() {
+    private val github = GitHubRepo("github.com", "acme", "shop")
+    private val now = Instant.parse("2026-12-01T10:00:00Z")
+    private val pr = OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false)
+    private val subject = ReviewSubject(12, "API", "feat/b", "feat/a", Samples.URL_B)
+    private var dialog: ReviewCommentsDialog? = null
+    private var changes: ReviewChangesDialog? = null
+
+    private val threadsJson = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+      {"id":"T1","path":"src/a.kt","line":4,"startLine":3,"originalLine":4,"originalStartLine":3,"diffSide":"RIGHT","isOutdated":false,"isResolved":false,
+       "comments":{"totalCount":2,"nodes":[
+         {"id":"C1","body":"Please rename this","url":"https://github.com/acme/shop/pull/12#discussion_r1","author":{"login":"alice"},
+          "createdAt":"2026-11-28T10:00:00Z","diffHunk":"@@ -1,2 +1,4 @@\n one\n-two\n+two!\n+three\n+four"},
+         {"id":"C2","body":"Like this?\n```suggestion\nval third = 3\n```","url":"https://github.com/acme/shop/pull/12#discussion_r2","author":{"login":"bob"},
+          "createdAt":"2026-11-30T10:00:00Z","diffHunk":"@@ -1,2 +1,4 @@\n one\n-two\n+two!\n+three\n+four"}]}},
+      {"id":"T2","path":"src/a.kt","line":10,"startLine":null,"originalLine":10,"originalStartLine":null,"diffSide":"RIGHT","isOutdated":false,"isResolved":false,
+       "comments":{"totalCount":1,"nodes":[{"id":"C3","body":"Nit: spacing","url":"https://github.com/acme/shop/pull/12#discussion_r3","author":{"login":"carol"},
+          "createdAt":"2026-11-29T10:00:00Z","diffHunk":"@@ -9,1 +9,2 @@\n nine\n+ten"}]}},
+      {"id":"T3","path":"README.md","line":2,"startLine":null,"originalLine":2,"originalStartLine":null,"diffSide":"RIGHT","isOutdated":false,"isResolved":true,
+       "comments":{"totalCount":1,"nodes":[{"id":"C4","body":"Typo","url":"https://github.com/acme/shop/pull/12#discussion_r4","author":{"login":"alice"},
+          "createdAt":"2026-11-29T10:00:00Z","diffHunk":"@@ -1 +1,2 @@\n # Shop\n+Teh shop"}]}},
+      {"id":"T4","path":"src/b.kt","line":null,"startLine":null,"originalLine":7,"originalStartLine":null,"diffSide":"RIGHT","isOutdated":true,"isResolved":false,
+       "comments":{"totalCount":1,"nodes":[{"id":"C5","body":"Old note","url":"https://github.com/acme/shop/pull/12#discussion_r5","author":null,
+          "createdAt":"2026-11-20T10:00:00Z","diffHunk":"@@ -6,1 +6,2 @@\n six\n+seven"}]}}
+    ],"pageInfo":{"hasNextPage":false}}}}}}]"""
+
+    private val threads: Map<String, ReviewThread> by lazy { ReviewThreads.parse(threadsJson)!!.associateBy { it.id } }
+
+    override fun tearDown() {
+        try {
+            onEdt {
+                listOfNotNull(dialog, changes).forEach { if (!it.isDisposed) it.close(DialogWrapper.CANCEL_EXIT_CODE) }
+            }
+        } finally {
+            super.tearDown()
+        }
+    }
+
+    private fun target(): PrTarget = requireNotNull(PrTarget.fromPullRequest(pr) {})
+
+    private fun intercept(): AtomicReference<ReviewCommentsDialog> {
+        val shown = AtomicReference<ReviewCommentsDialog>()
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<ReviewCommentsDialog>(ReviewCommentsDialog::class.java) {
+            override fun doIntercept(component: ReviewCommentsDialog) = shown.set(component)
+        })
+        return shown
+    }
+
+    /** Opens the window from the action, as the pull request's right-click menu does, and waits for its read. */
+    private fun open(respond: Boolean = true): ReviewCommentsDialog {
+        if (respond) gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson)
+        val shown = intercept()
+        val action = ActionManager.getInstance().getAction("Upstack.ReviewComments")
+        assertNotNull(action)
+        val event = TestActionEvent.createTestEvent(
+            action, SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target()).build(),
+        )
+        onEdt {
+            action.update(event)
+            assertTrue(event.presentation.isEnabledAndVisible)
+            action.actionPerformed(event)
+        }
+        waitUntil("the review comments window opens") { shown.get() != null }
+        val opened = shown.get()
+        dialog = opened
+        onEdt { opened.now = { now } }
+        waitUntil({ "the conversations are read, status: ${onEdt { opened.shownStatus }}" }) { onEdt { !opened.isReading } }
+        return opened
+    }
+
+    private fun rows(dialog: ReviewCommentsDialog): List<String> = onEdt { dialog.shownConversations() }
+
+    private fun texts(dialog: ReviewCommentsDialog): String = onEdt { dialog.detailTexts().joinToString("\n") }
+
+    private fun click(dialog: ReviewCommentsDialog, text: String) = onEdt {
+        assertTrue("“$text” while: ${dialog.shownStatus}", dialog.buttonTexts().contains(text))
+        dialog.click(text)
+    }
+
+    private fun clipboard(): String = CopyPasteManager.getInstance().getContents<String>(DataFlavor.stringFlavor).orEmpty()
+
+    private fun descendants(component: Component): List<Component> =
+        listOf(component) + ((component as? Container)?.components?.flatMap(::descendants) ?: emptyList())
+
+    fun `test the action is in the pull request and layer menus and says what it reads`() {
+        val manager = ActionManager.getInstance()
+        for (group in listOf("Upstack.PullRequest.Popup", "Upstack.Layer.Popup")) {
+            val ids = (manager.getAction(group) as ActionGroup).getChildren(null).mapNotNull(manager::getId)
+            assertTrue("$group: $ids", "Upstack.ReviewComments" in ids)
+        }
+        val action = manager.getAction("Upstack.ReviewComments")
+        val event = TestActionEvent.createTestEvent(
+            action, SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target()).build(),
+        )
+        onEdt { action.update(event) }
+        assertEquals("Copy Review Comments…", event.presentation.text)
+        assertTrue(event.presentation.description, event.presentation.description.contains(GhCommands.display(GhCommands.reviewThreads(github, 12))))
+    }
+
+    fun `test opens with the unresolved conversations by file and the first one on the right`() {
+        val dialog = open()
+        assertEquals("Review Comments of #12", onEdt { dialog.title })
+        assertEquals("feat/b → feat/a · 4 conversations · 3 unresolved · 1 outdated", onEdt { dialog.shownStatus })
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        assertEquals("src/a.kt:3-4", onEdt { dialog.selected })
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), onEdt { dialog.checkedConversations() })
+        val texts = texts(dialog)
+        for (expected in listOf("src/a.kt:3–4", "Unresolved", "three", "four", "alice", "Please rename this", "bob", "Like this?", "val third = 3")) {
+            assertTrue("“$expected” in:\n$texts", texts.contains(expected))
+        }
+        assertFalse(texts, texts.contains("```suggestion"))
+        val links = onEdt { dialog.detailLinks() }
+        assertTrue(links.toString(), links.containsAll(listOf("Open in editor", "Show in diff", "Open on GitHub", "Copy")))
+        assertEquals(2, links.count { it == "Copy" })
+        assertEquals("Copy Selected (3)", onEdt { dialog.copySelectedText })
+        assertEquals("$ ${GhCommands.display(GhCommands.reviewThreads(github, 12))}", onEdt { dialog.shownCommand })
+        assertEquals(emptyList<List<String>>(), gh.writes())
+    }
+
+    fun `test filters by state, outdated and text`() {
+        val dialog = open()
+        click(dialog, "Resolved 1")
+        assertEquals(listOf("README.md:2"), rows(dialog))
+        assertEquals("README.md:2", onEdt { dialog.selected })
+        assertTrue(texts(dialog).contains("Resolved"))
+        click(dialog, "All 4")
+        assertEquals(listOf("README.md:2", "src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
+
+        click(dialog, "Show outdated")
+        assertEquals(listOf("README.md:2", "src/a.kt:3-4", "src/a.kt:10"), rows(dialog))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 2", "Resolved 1", "All 3")))
+        click(dialog, "Show outdated")
+        assertEquals(4, rows(dialog).size)
+
+        onEdt { dialog.search("SPACING") }
+        assertEquals(listOf("src/a.kt:10"), rows(dialog))
+        assertEquals("src/a.kt:10", onEdt { dialog.selected })
+        onEdt { dialog.search("readme") }
+        assertEquals(listOf("README.md:2"), rows(dialog))
+        onEdt { dialog.search("nothing like this") }
+        assertEquals(emptyList<String>(), rows(dialog))
+        assertNull(onEdt { dialog.selected })
+        assertEquals("No conversations match these filters.", onEdt { dialog.emptyText })
+    }
+
+    fun `test copies a conversation, all of its file, a comment and the checked ones with their context`() {
+        val dialog = open()
+        val (t1, t2, t4) = listOf("T1", "T2", "T4").map { threads.getValue(it) }
+
+        click(dialog, "Copy conversation")
+        assertEquals(ReviewReport.conversations(subject, listOf(t1), now), clipboard())
+        assertTrue(clipboard().contains("### src/a.kt:3-4 (unresolved)\n\n```diff\n one\n-two\n+two!\n+three\n+four\n```"))
+        assertEquals("Copied 1 conversation to the clipboard, with the file, lines and code of each one.", onEdt { dialog.shownBanner })
+
+        click(dialog, "Copy all in this file")
+        assertEquals(ReviewReport.conversations(subject, listOf(t1, t2), now), clipboard())
+        assertEquals("Copied 2 conversations of a.kt to the clipboard, with the file, lines and code of each one.", onEdt { dialog.shownBanner })
+
+        click(dialog, "Copy")
+        assertEquals(ReviewReport.comment(t1, t1.comments.first(), now), clipboard())
+
+        onEdt { dialog.copySelected() }
+        assertEquals(ReviewReport.conversations(subject, listOf(t1, t2, t4), now), clipboard())
+
+        onEdt { dialog.toggle("src/a.kt:10") }
+        assertEquals("Copy Selected (2)", onEdt { dialog.copySelectedText })
+        onEdt { dialog.copySelected() }
+        assertEquals(ReviewReport.conversations(subject, listOf(t1, t4), now), clipboard())
+
+        click(dialog, "None")
+        assertEquals("Copy Selected (0)", onEdt { dialog.copySelectedText })
+        assertFalse(onEdt { dialog.canCopySelected })
+        click(dialog, "Unresolved")
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), onEdt { dialog.checkedConversations() })
+        click(dialog, "All 4")
+        click(dialog, "All")
+        assertEquals("Copy Selected (4)", onEdt { dialog.copySelectedText })
+        assertEquals(emptyList<List<String>>(), gh.writes())
+    }
+
+    fun `test a failed read says why and Refresh reads again`() {
+        gh.respond(GhCommands.reviewThreads(github, 12), exit = 1, stderr = "HTTP 502: Bad Gateway", times = 1)
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson)
+        val dialog = open(respond = false)
+        assertEquals("Could not read the review conversations: HTTP 502: Bad Gateway", onEdt { dialog.shownStatus })
+        assertEquals(emptyList<String>(), rows(dialog))
+        onEdt { dialog.refresh() }
+        waitUntil({ "read again: ${onEdt { dialog.shownStatus }}" }) { onEdt { dialog.isLoaded } }
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        assertEquals(2, gh.calls().count { it == GhCommands.reviewThreads(github, 12) })
+    }
+
+    fun `test Show in diff opens the changes of the pull request on that file`() {
+        val base = "a".repeat(40)
+        val head = "b".repeat(40)
+        val mergeBase = "c".repeat(40)
+        gh.respond(GhCommands.prRevisions(Samples.URL_B), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":2}""")
+        gh.respond(GhCommands.prMergeBase(github, base, head), stdout = """{"merge_base_commit":{"sha":"$mergeBase"}}""")
+        gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"README.md","status":"modified"},{"filename":"src/a.kt","status":"modified"}]]""")
+        gh.respond(GhCommands.prFileContent(github, "src/a.kt", mergeBase), stdout = blob("one\\ntwo\\n"))
+        gh.respond(GhCommands.prFileContent(github, "src/a.kt", head), stdout = blob("one\\ntwo!\\nthree\\nfour\\n"))
+        val dialog = open()
+        val shown = AtomicReference<ReviewChangesDialog>()
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<ReviewChangesDialog>(ReviewChangesDialog::class.java) {
+            override fun doIntercept(component: ReviewChangesDialog) = shown.set(component)
+        })
+        click(dialog, "Show in diff")
+        waitUntil("the changes window opens") { shown.get() != null }
+        changes = shown.get()
+        waitUntil({ "src/a.kt is shown, not the first file: ${onEdt { shown.get().loadedFile }}" }) { onEdt { shown.get().loadedFile } == "src/a.kt" }
+    }
+
+    fun `test the pull request detail opens the window`() {
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson)
+        val shown = intercept()
+        val panel = onEdt { PullRequestDetailPanel(project, pr, target()).also { Disposer.register(testRootDisposable, it) } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().firstOrNull { it.text == "Copy Review Comments…" } }
+        assertNotNull(button)
+        onEdt { button!!.doClick() }
+        waitUntil("the review comments window opens") { shown.get() != null }
+        dialog = shown.get()
+    }
+
+    private fun blob(text: String): String = """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":false,"text":"$text"}}}}"""
+}

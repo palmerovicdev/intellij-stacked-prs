@@ -39,7 +39,7 @@ cualquier momento.
   el menú de cada pila: cerrarla (*Close Stack…*) o, si ya no tiene ramas, olvidarla o
   recrearla. Checkout, **ver los
   cambios de la capa** (el diff del IDE contra la de debajo, lo mismo que enseña su PR),
-  abrir o copiar el PR, **ver sus checks** (*Checks…*), **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
+  abrir o copiar el PR, **ver sus checks** (*Checks…*), **copiar sus comentarios de revisión** (*Copy Review Comments…*), **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
   de debajo cuando no coincide, **marcar listo / volver a draft**,
   **labels…** y **marcar como capa final** (`stack-final`). Clic derecho fuera de las filas
   o sobre la base: lo de toda la pila (añadir capa, publicar, fusionar y cerrar).
@@ -74,6 +74,14 @@ cualquier momento.
   diff no admite comentarios en línea, la lista sigue disponible. Se leen revisiones, archivos,
   blobs e hilos de GitHub con `gh`; esta ventana no modifica el repositorio ni publica una
   revisión.
+- **Copy Review Comments…** lista las conversaciones de revisión del PR una por una,
+  agrupadas por archivo, primero las sin resolver (con filtros para las resueltas, todas, las
+  desactualizadas y por texto). La seleccionada muestra su archivo y sus líneas, el código
+  comentado con esas líneas marcadas y cada comentario; una sugerencia se ve como diff. **Copy**
+  copia un comentario, la conversación, todas las de su archivo o las marcadas (al abrir, las sin
+  resolver), en Markdown con el PR, `ruta:líneas`, el código y los comentarios, listo para pegar
+  en un asistente. Se abre desde una capa con PR y desde *Pull Requests* (clic derecho o el botón
+  del detalle). Solo lee.
 - **Cada opción explica lo que hace y el comando que ejecuta** al pasar el ratón: barra,
   menús, botones de las bandas y opciones de los diálogos. Los comandos llevan los datos
   reales (rama, URL del PR), cada uno en su bloque con fondo, y las URLs en azul; los
@@ -187,6 +195,7 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Borrar la capa de arriba sin PR | `git switch <capa de debajo>` si estás en ella, `gh stack unstack --local`, `gh stack init --base <trunk> <demás capas>`, `git branch -D <rama>` (y `git push origin --delete <rama>`) |
 | Renombrar la rama de una capa sin PR | `gh stack unstack --local`, `gh api --method POST repos/OWNER/REPO/branches/<rama>/rename -f new_name=<nueva>` si está en GitHub, `git branch -m`, `gh stack init` con el nombre nuevo |
 | Título de un PR | `gh pr edit <url> --title …` |
+| Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
 | Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (solo lee) |
 | Pasos de un check | `gh run view <run> --repo OWNER/REPO --json jobs` (solo lee; GitHub Actions) |
 | Log de un paso, copiar un fallo o un paso | `gh run view --job <job> --repo OWNER/REPO --log` (solo lee; GitHub Actions) |

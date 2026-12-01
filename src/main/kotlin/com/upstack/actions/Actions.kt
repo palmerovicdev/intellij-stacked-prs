@@ -742,6 +742,16 @@ internal class ReviewChangesAction : PrAction(AllIcons.Actions.Diff) {
 }
 
 /**
+ * La ventana con las conversaciones de revision del PR, una por una, para copiarlas con su
+ * archivo, lineas y codigo (ver ReviewCommentsDialog). Solo lee: no espera a la escritura en curso.
+ */
+internal class ReviewCommentsAction : PrAction(AllIcons.General.Balloon) {
+    override val needsIdle: Boolean get() = false
+    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.reviewThreads(target.github, target.number)))
+    override fun perform(project: Project, target: PrTarget) = StackFlows.showReviewComments(project, target)
+}
+
+/**
  * La ventana con los checks del PR: por que fallo cada uno, volver a lanzarlo (solo GitHub
  * Actions) y su pagina (ver ChecksDialog). Abrirla solo lee: no espera a la escritura en curso.
  */
