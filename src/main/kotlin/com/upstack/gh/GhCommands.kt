@@ -239,10 +239,18 @@ object GhCommands {
     fun prChecks(pr: String, repo: GitHubRepo?): List<String> = listOf("pr", "checks") + prSelector(pr, repo) + listOf("--json", CHECK_FIELDS)
 
     /**
-     * El log de los pasos que fallaron en la ejecucion de GitHub Actions [run]. Solo lee. Con
-     * `--repo` el del enlace del check: gh no tiene que adivinarlo entre varios remotos.
+     * Los jobs de la ejecucion de GitHub Actions [run], con sus pasos, su estado y sus horas. Solo
+     * lee. Con `--repo` el del enlace del check: gh no tiene que adivinarlo entre varios remotos.
+     * Ver StackJson.parseRunJobs.
      */
-    fun failedLog(run: ActionsRun): List<String> = listOf("run", "view", run.id.toString(), "--repo", run.repo.cliName, "--log-failed")
+    fun runJobs(run: ActionsRun): List<String> = listOf("run", "view", run.id.toString(), "--repo", run.repo.cliName, "--json", "jobs")
+
+    /**
+     * El log entero del job [job] de [run]. Solo lee. gh no sabe ya de que paso es cada linea (las
+     * marca `UNKNOWN STEP`): las reparte JobLogs.split. `gh api .../logs` no vale: gh se niega a
+     * imprimir los colores del log sin `--allow-escape-sequences`, que no tienen las versiones viejas.
+     */
+    fun jobLog(run: ActionsRun, job: Long): List<String> = listOf("run", "view", "--job", job.toString(), "--repo", run.repo.cliName, "--log")
 
     /**
      * Vuelve a lanzar los jobs que fallaron (y los cancelados) de la ejecucion [run], no la
@@ -251,7 +259,7 @@ object GhCommands {
     fun rerunFailed(run: ActionsRun): List<String> = listOf("run", "rerun", run.id.toString(), "--failed", "--repo", run.repo.cliName)
 
     /** Los campos de `gh pr checks --json` que usa la ventana de checks. */
-    const val CHECK_FIELDS = "name,state,bucket,link,workflow,description"
+    const val CHECK_FIELDS = "name,state,bucket,link,workflow,description,startedAt,completedAt"
 
     fun openPullRequests(repo: GitHubRepo, states: Set<PullRequestState> = setOf(PullRequestState.OPEN)): List<String> = buildList {
         require(states.isNotEmpty())

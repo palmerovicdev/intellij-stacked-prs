@@ -1089,13 +1089,13 @@ internal object StackFlows {
         return ChecksRead.Failed(result.errorText.ifEmpty { "exit code ${result.exitCode}" })
     }
 
-    /**
-     * El log de los pasos que fallaron en [run]. Solo lee.
-     *
-     * @throws GhNotFoundException si no hay gh.
-     */
-    suspend fun readFailedLog(project: Project, target: PrTarget, run: ActionsRun): GhResult =
-        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.failedLog(run))
+    /** Los jobs de [run] con sus pasos, su estado y sus horas (`gh run view --json jobs`). Solo lee. */
+    suspend fun readRunJobs(project: Project, target: PrTarget, run: ActionsRun): GhResult =
+        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.runJobs(run))
+
+    /** El log entero del job [job] de [run], sin repartir por pasos (lo hace JobLogs.split). Solo lee. */
+    suspend fun readJobLog(project: Project, target: PrTarget, run: ActionsRun, job: Long): GhResult =
+        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.jobLog(run, job))
 
     /**
      * *Re-run*: los jobs que fallaron de la ejecucion de GitHub Actions de [check], como cualquier

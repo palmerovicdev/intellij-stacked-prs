@@ -44,13 +44,20 @@ cualquier momento.
   **labels…** y **marcar como capa final** (`stack-final`). Clic derecho fuera de las filas
   o sobre la base: lo de toda la pila (añadir capa, publicar, fusionar y cerrar).
 - **Checks de un PR**: pulsar la pastilla *Checks* de una capa (o *Checks…* en su menú) abre
-  una ventana con todos los checks de su PR: su estado (✗ falló, ● en marcha, ✓ pasó), quién
-  los lanza (GitHub Actions u otra app) y un resumen arriba. Se leen al abrirla
-  (`gh pr checks`), no en cada refresco; *Refresh* los vuelve a leer. En cada uno que falla:
-  - *Why it failed*: las últimas líneas del log de los pasos que fallaron, dentro de la
-    ventana, sin horas ni colores y solo las del job de ese check
-    (`gh run view <run> --log-failed`). En un check de otra app, lo que esa app publica; el
-    detalle completo está en su página.
+  una ventana como la de una ejecución en GitHub: a la izquierda todos los checks de su PR
+  (los que fallan primero, agrupados por estado, con quién los lanza y cuánto tardaron) y a la
+  derecha el seleccionado. Se leen al abrirla (`gh pr checks`), no en cada refresco; *Refresh*
+  los vuelve a leer.
+  - En un check de GitHub Actions, los pasos de su job (`gh run view <run> --json jobs`), cada
+    uno con su icono y su duración. Al pulsar un paso se despliegan sus líneas del log
+    (`gh run view --job <job> --log`), sin horas ni colores, numeradas como en GitHub y con los
+    errores en rojo. El paso que falló se abre solo, y sus errores salen arriba, cada uno con
+    un enlace a su paso. gh ya no dice de qué paso es cada línea: se reparten por las marcas
+    del runner (`Run …`, `Post job cleanup.`, `Cleaning up orphan processes`) dentro de las
+    horas de cada paso.
+  - *Copy failure* (y el botón de copiar de cada paso): copia el PR, el check, el paso, sus
+    errores y su log, listo para pegar. En un check de otra app, *Copy* copia lo que esa app
+    publica; la ventana lo enseña, y el detalle completo está en su página.
   - *Re-run*: vuelve a lanzar los jobs que fallaron (y los cancelados) de esa ejecución, no
     los que pasaron (`gh run rerun <run> --failed`), y relee la ventana y la pila. **Solo
     los checks de GitHub Actions se pueden relanzar desde aquí**: los de otras apps (Vercel,
@@ -180,8 +187,9 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Borrar la capa de arriba sin PR | `git switch <capa de debajo>` si estás en ella, `gh stack unstack --local`, `gh stack init --base <trunk> <demás capas>`, `git branch -D <rama>` (y `git push origin --delete <rama>`) |
 | Renombrar la rama de una capa sin PR | `gh stack unstack --local`, `gh api --method POST repos/OWNER/REPO/branches/<rama>/rename -f new_name=<nueva>` si está en GitHub, `git branch -m`, `gh stack init` con el nombre nuevo |
 | Título de un PR | `gh pr edit <url> --title …` |
-| Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description` (solo lee) |
-| Por qué falló un check | `gh run view <run> --repo OWNER/REPO --log-failed` (solo lee; GitHub Actions) |
+| Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (solo lee) |
+| Pasos de un check | `gh run view <run> --repo OWNER/REPO --json jobs` (solo lee; GitHub Actions) |
+| Log de un paso, copiar un fallo o un paso | `gh run view --job <job> --repo OWNER/REPO --log` (solo lee; GitHub Actions) |
 | Relanzar un check | `gh run rerun <run> --failed --repo OWNER/REPO` (solo GitHub Actions) |
 | Publicar una capa | `gh stack submit --auto`, `gh pr edit <rama> --title … --body …` y, si es lista, `gh pr ready <rama>`. Con capas sin PR encima, antes `gh stack unstack --local` y `gh stack init --base <trunk> <capas hasta ella>`, y después otra vez con todas |
 | Pregunta de rerere | `git config rerere.enabled true` y `git config rerere.autoupdate true`, o `git config gh-stack.rerere-declined true` |

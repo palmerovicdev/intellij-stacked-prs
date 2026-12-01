@@ -53,7 +53,7 @@ object Samples {
     val DETAILS_FAILING_CHECKS = DETAILS_TWO_LAYERS.replace(""""statusCheckRollup":{"state":"SUCCESS"}""", """"statusCheckRollup":{"state":"FAILURE"}""")
 
     /**
-     * `gh pr checks 12 --json name,state,bucket,link,workflow,description`: un job de GitHub Actions
+     * `gh pr checks 12 --json name,state,bucket,link,workflow,description,startedAt,completedAt` (sin las horas): un job de GitHub Actions
      * que falla (ejecucion 7001), un check de Vercel que falla, uno en marcha y uno que pasa.
      */
     val CHECKS_FAILING = """
@@ -65,11 +65,62 @@ object Samples {
         ]
     """.trimIndent()
 
-    /** `gh run view 7001 --log-failed`: el job `test` y otro job de la misma ejecucion. */
-    val FAILED_LOG = listOf(
-        "test\tRun tests\t2026-11-24T10:01:01.1234567Z FAIL src/cart.test.ts",
-        "test\tRun tests\t2026-11-24T10:01:01.2234567Z   expected 3 items, got 2",
-        "test\tRun tests\t2026-11-24T10:01:01.3234567Z ##[error]Process completed with exit code 1.",
-        "e2e\tRun e2e\t2026-11-24T10:01:00.2234567Z timeout waiting for the server",
-    ).joinToString("\n", postfix = "\n")
+    /** `gh run view 7001 --repo acme/shop --json jobs`: el job `test`, que falla en su tercer paso, y `lint`. */
+    val RUN_7001_JOBS = """
+        {"jobs":[
+          {"completedAt":"2026-11-24T10:01:02Z","conclusion":"failure","databaseId":9001,"name":"test","startedAt":"2026-11-24T10:00:00Z",
+           "status":"completed","url":"https://github.com/acme/shop/actions/runs/7001/job/9001","steps":[
+            {"completedAt":"2026-11-24T10:00:01Z","conclusion":"success","name":"Set up job","number":1,"startedAt":"2026-11-24T10:00:00Z","status":"completed"},
+            {"completedAt":"2026-11-24T10:00:02Z","conclusion":"success","name":"Run actions/checkout@v4","number":2,"startedAt":"2026-11-24T10:00:01Z","status":"completed"},
+            {"completedAt":"2026-11-24T10:01:01Z","conclusion":"failure","name":"Run tests","number":3,"startedAt":"2026-11-24T10:00:02Z","status":"completed"},
+            {"completedAt":"2026-11-24T10:01:01Z","conclusion":"success","name":"Post Run actions/checkout@v4","number":6,"startedAt":"2026-11-24T10:01:01Z","status":"completed"},
+            {"completedAt":"2026-11-24T10:01:01Z","conclusion":"success","name":"Complete job","number":7,"startedAt":"2026-11-24T10:01:01Z","status":"completed"}]},
+          {"completedAt":"2026-11-24T10:00:30Z","conclusion":"success","databaseId":9003,"name":"lint","startedAt":"2026-11-24T10:00:00Z",
+           "status":"completed","url":"https://github.com/acme/shop/actions/runs/7001/job/9003","steps":[
+            {"completedAt":"2026-11-24T10:00:01Z","conclusion":"success","name":"Set up job","number":1,"startedAt":"2026-11-24T10:00:00Z","status":"completed"},
+            {"completedAt":"2026-11-24T10:00:29Z","conclusion":"success","name":"Run lint","number":2,"startedAt":"2026-11-24T10:00:01Z","status":"completed"},
+            {"completedAt":"2026-11-24T10:00:30Z","conclusion":"success","name":"Complete job","number":3,"startedAt":"2026-11-24T10:00:30Z","status":"completed"}]}
+        ]}
+    """.trimIndent()
+
+    /** `gh run view 7002 --repo acme/shop --json jobs`: `deploy-preview`, aun en marcha. */
+    val RUN_7002_JOBS = """
+        {"jobs":[
+          {"completedAt":"0001-01-01T00:00:00Z","conclusion":"","databaseId":9002,"name":"deploy-preview","startedAt":"2026-11-24T10:00:00Z",
+           "status":"in_progress","url":"https://github.com/acme/shop/actions/runs/7002/job/9002","steps":[
+            {"completedAt":"2026-11-24T10:00:01Z","conclusion":"success","name":"Set up job","number":1,"startedAt":"2026-11-24T10:00:00Z","status":"completed"},
+            {"completedAt":"0001-01-01T00:00:00Z","conclusion":"","name":"Deploy","number":2,"startedAt":"2026-11-24T10:00:01Z","status":"in_progress"}]}
+        ]}
+    """.trimIndent()
+
+    /**
+     * `gh run view --job 9001 --repo acme/shop --log`: gh ya no sabe de que paso es cada linea
+     * (`UNKNOWN STEP`); los pasos se reparten por sus marcas y sus horas.
+     */
+    val JOB_9001_LOG = listOf(
+        "\uFEFF2026-11-24T10:00:00.1000000Z Current runner version: '2.320.0'",
+        "2026-11-24T10:00:00.2000000Z Complete job name: test",
+        "2026-11-24T10:00:01.1000000Z ##[group]Run actions/checkout@v4",
+        "2026-11-24T10:00:01.2000000Z with:",
+        "2026-11-24T10:00:01.3000000Z ##[endgroup]",
+        "2026-11-24T10:00:02.1000000Z ##[group]Run npm test",
+        "2026-11-24T10:00:02.2000000Z npm test",
+        "2026-11-24T10:00:02.3000000Z ##[endgroup]",
+        "2026-11-24T10:01:01.1234567Z FAIL src/cart.test.ts",
+        "2026-11-24T10:01:01.2234567Z   expected 3 items, got 2",
+        "2026-11-24T10:01:01.3234567Z ##[error]Process completed with exit code 1.",
+        "2026-11-24T10:01:01.4000000Z Post job cleanup.",
+        "2026-11-24T10:01:01.5000000Z [command]/usr/bin/git version",
+        "2026-11-24T10:01:01.6000000Z Cleaning up orphan processes",
+    ).joinToString("\n", postfix = "\n") { "test\tUNKNOWN STEP\t$it" }
+
+    /** `gh run view --job 9003 --repo acme/shop --log`: `lint`, que pasa. */
+    val JOB_9003_LOG = listOf(
+        "2026-11-24T10:00:00.1000000Z Current runner version: '2.320.0'",
+        "2026-11-24T10:00:01.1000000Z ##[group]Run npm run lint",
+        "2026-11-24T10:00:01.2000000Z npm run lint",
+        "2026-11-24T10:00:01.3000000Z ##[endgroup]",
+        "2026-11-24T10:00:28.1000000Z No problems found.",
+        "2026-11-24T10:00:30.1000000Z Cleaning up orphan processes",
+    ).joinToString("\n", postfix = "\n") { "lint\tUNKNOWN STEP\t$it" }
 }

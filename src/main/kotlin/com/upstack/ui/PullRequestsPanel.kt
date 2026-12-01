@@ -1,10 +1,11 @@
 package com.upstack.ui
 
 import com.intellij.icons.AllIcons
-import com.intellij.ide.BrowserUtil
 import com.intellij.ide.DataManager
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DataContext
@@ -41,14 +42,17 @@ import com.upstack.stack.OpenPullRequestRead
 import com.upstack.stack.OpenPullRequestReader
 import com.upstack.stack.PullRequestPage
 import com.upstack.stack.PullRequestState
+import com.upstack.stack.ReviewDecision
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.StackService
 import git4idea.repo.GitRepository
+import git4idea.repo.GitRepositoryChangeListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
@@ -66,6 +70,7 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.concurrent.TimeUnit
 import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JLabel
@@ -82,7 +87,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
     private val repositories = FilterChip<GitRepository>({ AllIcons.Nodes.Folder to it.root.name }, { it.root.name })
     private val model = CollectionListModel<OpenPullRequest>()
-    private val list = PullRequestList(model).apply { border = JBUI.Borders.empty(0, 6) }
+    private val list = PullRequestList(model) { service.repository()?.currentBranchName }.apply { border = JBUI.Borders.empty(0, 6) }
     private val search = SearchTextField(false)
     private var labelColors: Map<String, String> = emptyMap()
     private val statusFilter = chip<StatusFilter>(null, { false }) { it.icon }
@@ -101,6 +106,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         }
     }
     private val sortOrder = chip<SortOrder>(message("prs.sort"), { it == SortOrder.DEFAULT }) { it.icon }
+    private val reviewFilter = chip<ReviewFilter>(message("prs.review.filter"), { it == ReviewFilter.ALL }) { it.icon }
     private val status = JBLabel()
     private var allPrs: List<OpenPullRequest> = emptyList()
     private var assigneesByPr: Map<Int, List<String>> = emptyMap()
@@ -110,6 +116,10 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private var fillingAssignees = false
     private var load: Job? = null
     private var nextCursor: String? = null
+    private var loadedPages = 0
+    private var lastRead = System.nanoTime()
+    internal var periodicSecondMs = 1_000L
+    internal var periodicVisible: () -> Boolean = { isShowing }
     private val loadMoreButton = JButton(message("prs.load.more"), AllIcons.General.ArrowDown).apply {
         isVisible = false
         addActionListener { loadMore() }
@@ -154,6 +164,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         assignees.addActionListener { if (!fillingAssignees) filterRows() }
         SortOrder.entries.forEach(sortOrder::addItem)
         sortOrder.addActionListener { filterRows() }
+        ReviewFilter.entries.forEach(reviewFilter::addItem)
+        reviewFilter.addActionListener { filterRows() }
         // The search field with Refresh beside it, as the lists of IntelliJ have their toolbar.
         val searchRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             border = JBUI.Borders.empty(6, 6, 2, 6)
@@ -163,7 +175,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val filterRow = FilterRow().apply {
             border = JBUI.Borders.empty(0, 4)
             add(JLabel(AllIcons.General.Filter).apply { border = JBUI.Borders.empty(0, 4, 0, 6) })
-            listOf(statusFilter, authors, labels, assignees, sortOrder).forEach(::add)
+            listOf(statusFilter, authors, labels, assignees, sortOrder, reviewFilter).forEach(::add)
         }
         // One row that scrolls sideways (wheel and trackpad) instead of wrapping onto several lines. A plain
         // viewport with no bars: IntelliJ's scroll pane squeezes a view to the window when it has no bar.
@@ -209,7 +221,11 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean {
                 if (list.checksAt(event.point) != null) return false
-                list.selectedValue?.let { BrowserUtil.browse(it.url) } ?: return false
+                val index = list.locationToIndex(event.point)
+                if (index < 0 || list.getCellBounds(index, index)?.contains(event.point) != true) return false
+                val pr = list.model.getElementAt(index)
+                val target = PrTarget.fromPullRequest(pr) { if (isShowing) refresh() } ?: return false
+                StackToolWindow.showPullRequest(project, pr, target)
                 return true
             }
         }.installOn(list)
@@ -231,7 +247,12 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 refresh()
             }
         }
+        // A branch change (checkout from anywhere) moves the mark of the pull request that comes from it.
+        project.messageBus.connect(this).subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener {
+            ApplicationManager.getApplication().invokeLater({ list.repaint() }, ModalityState.any())
+        })
         scope.launch { service.state.collect { updateRepositories() } }
+        scope.launch { refreshPeriodically() }
     }
 
     override fun uiDataSnapshot(sink: DataSink) {
@@ -255,9 +276,11 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val author = (authors.selectedItem as? String)?.takeUnless { authors.selectedIndex == 0 }
         val label = (labels.selectedItem as? LabelOption)?.name
         val assignee = assignees.selectedItem as? AssigneeOption
+        val review = reviewFilter.selectedItem as? ReviewFilter ?: ReviewFilter.ALL
         val filtered = allPrs.filter { pr ->
             (author == null || pr.author?.equals(author, ignoreCase = true) == true) &&
                 (label == null || pr.details?.hasLabel(label) == true) &&
+                (review == ReviewFilter.ALL || pr.details?.review == review.decision) &&
                 (assignee == null || when {
                     assignee.unassigned -> assigneesByPr[pr.number].isNullOrEmpty()
                     assignee.name != null -> assigneesByPr[pr.number].orEmpty().any { it.equals(assignee.name, ignoreCase = true) }
@@ -273,7 +296,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         }
         model.replaceAll(ordered)
         ordered.firstOrNull { it.url == selectedUrl }?.let { list.setSelectedValue(it, false) }
-        list.emptyText.text = if (query.isEmpty() && author == null && label == null && assignee?.name == null && assignee?.unassigned != true) "" else message("prs.search.empty")
+        list.emptyText.text = if (query.isEmpty() && author == null && label == null && assignee?.name == null && assignee?.unassigned != true && review == ReviewFilter.ALL) "" else message("prs.search.empty")
     }
 
     private fun updateAuthors(reset: Boolean = false) {
@@ -352,6 +375,14 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         override fun toString(): String = message(textKey)
     }
 
+    private enum class ReviewFilter(private val textKey: String, val decision: ReviewDecision?, val icon: Icon) {
+        ALL("prs.review.all", null, AllIcons.General.Filter),
+        APPROVED("prs.review.approved", ReviewDecision.APPROVED, DotsIcon(StackColors.READY)),
+        CHANGES_REQUESTED("prs.review.changes", ReviewDecision.CHANGES_REQUESTED, DotsIcon(StackColors.CLOSED)),
+        REVIEW_REQUIRED("prs.review.required", ReviewDecision.REVIEW_REQUIRED, DotsIcon(StackColors.DRAFT));
+        override fun toString(): String = message(textKey)
+    }
+
     /** Which pull requests GitHub is asked for; changing it reloads the list. */
     private enum class StatusFilter(
         private val textKey: String, val states: Set<PullRequestState>, val icon: Icon, val countKey: String, val emptyKey: String,
@@ -397,10 +428,12 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
             allPrs = emptyList()
             assigneesByPr = emptyMap()
             nextCursor = null
+            loadedPages = 0
             model.removeAll()
             updateAuthors(reset = true)
             updateLabels(reset = true)
             updateAssignees(reset = true)
+            reviewFilter.selectedIndex = 0
         }
         shownRoot = root
         shownGithub = github
@@ -430,21 +463,59 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         fetch(repository, github, after)
     }
 
-    private fun fetch(repository: GitRepository, github: GitHubRepo, after: String?) {
+    private suspend fun refreshPeriodically() {
+        while (true) {
+            delay(periodicSecondMs)
+            val seconds = UpstackSettings.getInstance().refreshIntervalSeconds
+            if (seconds <= 0 || !periodicVisible() || loadedPages == 0 || load?.isActive == true || service.running.value != null) continue
+            if (System.nanoTime() - lastRead < TimeUnit.MILLISECONDS.toNanos(seconds * periodicSecondMs)) continue
+            val repository = service.repository() ?: continue
+            val github = service.githubOf(repository) ?: continue
+            if (repository.root.path != shownRoot || github != shownGithub || github.isSshAlias) continue
+            fetch(repository, github, after = null, pages = loadedPages)
+        }
+    }
+
+    private fun fetch(repository: GitRepository, github: GitHubRepo, after: String?, pages: Int = 1) {
         status.text = message("prs.loading")
         loadMoreButton.isEnabled = false
+        lastRead = System.nanoTime()
         val filter = statusFilter.selectedItem as? StatusFilter ?: StatusFilter.OPEN
-        val page = PullRequestPage(after, UpstackSettings.getInstance().pullRequestsPageSize)
+        val pageSize = UpstackSettings.getInstance().pullRequestsPageSize
         load = scope.launch {
-            val result = try {
+            val (result, pagesRead) = try {
                 withContext(Dispatchers.IO) {
-                    OpenPullRequestReader.read(github, filter.states, page) { args -> GhCli.run(repository.root.toNioPath(), args) }
+                    var cursor = after
+                    var count = 0
+                    val seenCursors = mutableSetOf<String>()
+                    val prs = mutableListOf<OpenPullRequest>()
+                    val assignees = mutableMapOf<Int, List<String>>()
+                    var failure: OpenPullRequestRead.Failure? = null
+                    do {
+                        val page = OpenPullRequestReader.read(github, filter.states, PullRequestPage(cursor, pageSize)) { args ->
+                            GhCli.run(repository.root.toNioPath(), args)
+                        }
+                        if (page is OpenPullRequestRead.Failure) { failure = page; break }
+                        page as OpenPullRequestRead.Success
+                        val known = prs.mapTo(HashSet()) { it.number }
+                        prs += page.pullRequests.filter { it.number !in known }
+                        assignees.putAll(page.assignees)
+                        count++
+                        cursor = page.nextCursor
+                        if (cursor != null && !seenCursors.add(cursor)) {
+                            failure = OpenPullRequestRead.Failure("Repeated pull request page cursor", invalid = true)
+                            break
+                        }
+                    } while (cursor != null && count < pages)
+                    (failure ?: OpenPullRequestRead.Success(prs, assignees, cursor)) to count
                 }
             } catch (_: GhNotFoundException) {
                 status.text = message("prs.no.gh")
                 updateLoadMore()
+                lastRead = System.nanoTime()
                 return@launch
             }
+            lastRead = System.nanoTime()
             if (result is OpenPullRequestRead.Failure) {
                 status.text = if (result.invalid) message("prs.invalid") else message("prs.failed", result.message)
                 updateLoadMore()
@@ -454,11 +525,13 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
             if (after == null) {
                 allPrs = success.pullRequests
                 assigneesByPr = success.assignees
+                loadedPages = pagesRead
             } else {
                 // A PR opened meanwhile shifts the pages: skip what is already listed.
                 val known = allPrs.mapTo(HashSet()) { it.number }
                 allPrs = allPrs + success.pullRequests.filter { it.number !in known }
                 assigneesByPr = assigneesByPr + success.assignees
+                loadedPages += pagesRead
             }
             nextCursor = success.nextCursor
             updateAuthors()

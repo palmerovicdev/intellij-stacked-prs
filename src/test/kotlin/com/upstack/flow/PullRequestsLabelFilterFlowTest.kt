@@ -33,7 +33,7 @@ class PullRequestsLabelFilterFlowTest : FlowTestCase() {
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
         val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
-        val combos = onEdt { chips(panel).also { assertEquals(6, it.size) } }
+        val combos = onEdt { chips(panel).also { assertEquals(7, it.size) } }
         val authors = combos[1]
         val labelFilter = combos[2]
         try {

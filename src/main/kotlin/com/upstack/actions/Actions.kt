@@ -24,6 +24,7 @@ import com.upstack.stack.RenameBlock
 import com.upstack.stack.ClosePlans
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.MergePlans
+import com.upstack.Notifier
 import com.upstack.stack.MissingBranch
 import com.upstack.stack.Position
 import com.upstack.stack.PrState
@@ -758,6 +759,40 @@ internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
 internal class CopyPrLinkAction : PrAction(AllIcons.Actions.Copy) {
     override val needsIdle: Boolean get() = false
     override fun perform(project: Project, target: PrTarget) = CopyPasteManager.getInstance().setContents(StringSelection(target.url))
+}
+
+/** Solo en Pull Requests (la rama sale de la lista): cambia a la rama de origen del PR con el checkout del IDE. */
+internal class CheckoutPrBranchAction : PrAction(AllIcons.Actions.CheckOut) {
+
+    override fun isVisible(target: PrTarget): Boolean = target.listBranch != null && isOpen(target)
+
+    override fun updateText(e: AnActionEvent, target: PrTarget) {
+        if (!e.presentation.isVisible) return
+        val repository = e.project?.getServiceIfCreated(StackService::class.java)?.repositoryFor(target.github)
+        if (repository == null) e.presentation.isVisible = false
+        else if (repository.currentBranchName == target.listBranch) e.presentation.isEnabled = false
+    }
+
+    override fun commands(target: PrTarget): List<String> = listOfNotNull(target.listBranch?.let(Help::checkout))
+
+    override fun perform(project: Project, target: PrTarget) {
+        val branch = target.listBranch ?: return
+        val service = StackService.getInstance(project)
+        val repository = service.repositoryFor(target.github)
+        if (repository == null) {
+            Notifier.error(project, message("op.checkout.branch", branch), message("checkout.no.repository", target.github.cliName))
+            return
+        }
+        service.checkout(repository, branch)
+    }
+}
+
+internal class CopyPrBranchAction : PrAction(AllIcons.Actions.Copy) {
+    override val needsIdle: Boolean get() = false
+    override fun isVisible(target: PrTarget): Boolean = target.listBranch != null
+    override fun perform(project: Project, target: PrTarget) {
+        CopyPasteManager.getInstance().setContents(StringSelection(target.listBranch ?: return))
+    }
 }
 
 internal class MarkReadyAction : PrAction(AllIcons.Actions.Checked) {

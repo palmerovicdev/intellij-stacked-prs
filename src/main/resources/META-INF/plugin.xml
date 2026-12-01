@@ -82,6 +82,7 @@
         <diff.DiffExtension implementation="com.upstack.ui.ReviewDiffExtension"/>
         <toolWindow id="Upstack"
                     anchor="right"
+                    canCloseContents="true"
                     icon="/icons/upstack.svg"
                     factoryClass="com.upstack.ui.StackToolWindowFactory"/>
         <notificationGroup id="Upstack" displayType="BALLOON" key="notification.group"/>
@@ -185,6 +186,10 @@
             <reference ref="Upstack.OpenPr"/>
             <reference ref="Upstack.Checks"/>
             <reference ref="Upstack.CopyPrLink"/>
+            <separator/>
+            <!-- Solo en Pull Requests: la rama de origen del PR. -->
+            <action id="Upstack.CheckoutPrBranch" class="com.upstack.actions.CheckoutPrBranchAction"/>
+            <action id="Upstack.CopyPrBranch" class="com.upstack.actions.CopyPrBranchAction"/>
             <separator/>
             <reference ref="Upstack.MarkReady"/>
             <reference ref="Upstack.MarkDraft"/>

@@ -41,6 +41,19 @@ class PullRequestRowRendererTest : BasePlatformTestCase() {
         assertEquals(pr, list.checksAt(Point(bounds.x + position.x, bounds.y + position.y)))
     }
 
+    fun `test the card shows the source branch and marks the one checked out`() {
+        val pr = OpenPullRequest(7, "Title", "https://github.com/a/b/pull/7", "feat/x", "main", false, "victor", "2026-11-25T10:00:00Z")
+        val other = OpenPullRequest(8, "Other", "https://github.com/a/b/pull/8", "feat/y", "main", false, "victor", "2026-11-25T10:00:00Z")
+        val list = PullRequestList(CollectionListModel(listOf(pr, other))) { "feat/x" }
+        list.setSize(400, 300)
+        fun texts(value: OpenPullRequest) =
+            descendants(list.cellRenderer.getListCellRendererComponent(list, value, 0, false, false)).filterIsInstance<JLabel>().map { it.text.orEmpty() }
+        assertTrue(texts(pr).contains("feat/x"))
+        assertTrue(texts(pr).contains("Checked out"))
+        assertTrue(texts(other).contains("feat/y"))
+        assertFalse(texts(other).contains("Checked out"))
+    }
+
     private fun descendants(component: Component): List<Component> =
         listOf(component) + ((component as? Container)?.components?.flatMap(::descendants) ?: emptyList())
 

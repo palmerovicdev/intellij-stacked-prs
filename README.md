@@ -54,12 +54,16 @@ is approved, why did the rebase stop.
 - Hover a layer for its position in the stack, review, CI, files changed, labels and link.
   On top, a summary: `5 layers on main · 1 draft · 1 not published`.
 - Click a layer's **Checks** badge (or right-click it → **Checks…**) to see every check of
-  its pull request: failed, running or passed, and whether GitHub Actions or another app
-  runs it. On a failed one, **Why it failed** shows the last lines of the log of the failed
-  steps right there (`gh run view <run> --log-failed`), **Re-run** runs the failed jobs again
+  its pull request as GitHub shows a run: the checks on the left (failed first, with who runs
+  them and how long they took) and the selected one on the right. A GitHub Actions check lists
+  the steps of its job (`gh run view <run> --json jobs`); click a step to open its own lines of
+  the log (`gh run view --job <job> --log`), numbered as on GitHub, errors in red. The failed
+  step opens by itself and its errors are listed at the top, each linked to its step.
+  **Copy failure** (or the copy button of any step) puts on the clipboard the pull request, the
+  check, the step, its errors and its log, ready to paste. **Re-run** runs the failed jobs again
   (`gh run rerun <run> --failed`) and **Open on GitHub** opens its page. Only GitHub Actions
   checks can be re-run from here: other apps (Vercel, CircleCI…) re-run their own checks, and
-  the window says so instead of offering the button.
+  the window says so instead of offering the button; for them it shows what the app published.
 - The data of every pull request in the stack comes in one GraphQL call, and it refreshes
   when git changes: branch, commits or refs. While the **Stack** tab is on screen it also
   refreshes on its own every 60 seconds (`gh stack view --json` and that GraphQL call), so
@@ -262,8 +266,9 @@ It needs:
 | Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations and exact Git blobs (read only) |
 | Labels…, final layer | `gh pr edit <url> --add-label … --remove-label …` |
 | Edit Title and Description… | `gh pr view <url> --json body` (read only), then `gh pr edit <url> --title …` (with `--body …` if the description changed) |
-| Checks… (or the Checks badge) | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description` (read only) |
-| Why it failed | `gh run view <run> --repo OWNER/REPO --log-failed` (read only; GitHub Actions) |
+| Checks… (or the Checks badge) | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (read only) |
+| Steps of a check | `gh run view <run> --repo OWNER/REPO --json jobs` (read only; GitHub Actions) |
+| Log of a step, Copy failure, copy a step | `gh run view --job <job> --repo OWNER/REPO --log` (read only; GitHub Actions) |
 | Re-run | `gh run rerun <run> --failed --repo OWNER/REPO` (GitHub Actions only) |
 | Sync / Rebase | `gh stack sync` / `gh stack rebase` (`--continue`, `--abort`) |
 | Rebase Upstack | `gh stack rebase --upstack --no-trunk` |

@@ -11,7 +11,7 @@ internal fun pullRequestsPage(
     size: Int = UpstackSettings.DEFAULT_PAGE_SIZE,
 ): List<String> = GhCommands.pullRequestsPage(repo, states, after, size)
 
-/** The filter chips of the Pull Requests tab, in the order they are on screen: status, author, label, assignee, sort, then the repository. */
+/** The filter chips of the Pull Requests tab: status, author, label, assignee, sort, review, then repository. */
 @Suppress("UNCHECKED_CAST")
 internal fun chips(root: java.awt.Component): List<com.upstack.ui.FilterChip<Any>> {
     fun walk(component: java.awt.Component): List<java.awt.Component> =

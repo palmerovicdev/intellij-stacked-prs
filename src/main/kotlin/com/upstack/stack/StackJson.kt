@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import java.time.Instant
 
 /**
  * Lectura de las salidas JSON de `gh`. Con el arbol de kotlinx.serialization que ya trae
@@ -87,7 +89,7 @@ object StackJson {
     }
 
     /**
-     * `gh pr checks --json name,state,bucket,link,workflow,description`. null si no es una
+     * `gh pr checks --json name,state,bucket,link,workflow,description,startedAt,completedAt`. null si no es una
      * lista JSON (gh fallo, o no hay checks y lo dijo por stderr).
      */
     fun parsePrChecks(text: String): List<PrCheck>? =
@@ -101,8 +103,39 @@ object StackJson {
                 link = link,
                 description = check.string("description").orEmpty(),
                 run = ActionsRun.fromLink(link),
+                startedAt = check.instant("startedAt"),
+                completedAt = check.instant("completedAt"),
             )
         }
+
+    /**
+     * `gh run view RUN --json jobs`: cada job con sus pasos, su estado y sus horas. null si no es
+     * esa salida (gh fallo).
+     */
+    fun parseRunJobs(text: String): List<ActionsJob>? {
+        val jobs = ((parse(text) as? JsonObject)?.get("jobs") as? JsonArray) ?: return null
+        return jobs.mapNotNull { element ->
+            val job = element as? JsonObject ?: return@mapNotNull null
+            ActionsJob(
+                id = job.long("databaseId") ?: return@mapNotNull null,
+                name = job.string("name") ?: return@mapNotNull null,
+                status = StepStatus.of(job.string("status"), job.string("conclusion")),
+                url = job.string("url").orEmpty(),
+                steps = (job["steps"] as? JsonArray).orEmpty().mapNotNull { stepElement ->
+                    val step = stepElement as? JsonObject ?: return@mapNotNull null
+                    JobStep(
+                        number = step.int("number") ?: return@mapNotNull null,
+                        name = step.string("name") ?: return@mapNotNull null,
+                        status = StepStatus.of(step.string("status"), step.string("conclusion")),
+                        startedAt = step.instant("startedAt"),
+                        completedAt = step.instant("completedAt"),
+                    )
+                },
+                startedAt = job.instant("startedAt"),
+                completedAt = job.instant("completedAt"),
+            )
+        }
+    }
 
     /** `gh pr view --json body`: la descripcion, o null si no es la salida esperada. */
     fun parsePrBody(text: String): String? = runCatching { (parse(text) as? JsonObject)?.string("body") }.getOrNull()
@@ -224,4 +257,10 @@ object StackJson {
     private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
+    // GitHub da 0001-01-01T00:00:00Z a lo que aun no empezo o no acabo.
+    private fun JsonObject.instant(key: String): Instant? =
+        string(key)?.let { runCatching { Instant.parse(it) }.getOrNull() }?.takeIf { it.isAfter(Instant.EPOCH) }
 }

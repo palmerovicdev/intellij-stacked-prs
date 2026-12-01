@@ -200,7 +200,8 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         val loaded = state as? StackState.Loaded ?: return null
         val number = row.layer.pr?.number ?: return null
         val command = StackFlows.checksCommand(LayerSelection(loaded, row.layer)) ?: return null
-        return Help(message("help.checks.chip", number), listOf(Help.gh(command))).html
+        // The number as text: MessageFormat would group its digits (#1,459).
+        return Help(message("help.checks.chip", number.toString()), listOf(Help.gh(command))).html
     }
 
     override fun uiDataSnapshot(sink: DataSink) {

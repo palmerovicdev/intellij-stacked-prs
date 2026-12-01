@@ -1,6 +1,7 @@
 package com.upstack.stack
 
 import java.net.URI
+import java.time.Instant
 
 /** How a check ended (or is going), in the groups of `bucket` from `gh pr checks --json`. */
 enum class CheckStatus {
@@ -55,12 +56,17 @@ data class PrCheck(
     val description: String,
     /** null: it is not a GitHub Actions check, so it cannot be re-run from here. */
     val run: ActionsRun?,
+    val startedAt: Instant? = null,
+    val completedAt: Instant? = null,
 ) {
     /** `workflow / job` for Actions, as GitHub lists them; the bare name for other apps. */
     val title: String get() = if (workflow.isEmpty()) name else "$workflow / $name"
 
-    /** Failed or cancelled: what *Why it failed* and *Re-run* are for. */
+    /** Failed or cancelled: what *Copy failure* and *Re-run* are for. */
     val needsAttention: Boolean get() = status == CheckStatus.FAIL || status == CheckStatus.CANCELLED
+
+    /** How long it took, as GitHub shows it; null while it runs or when gh does not say. */
+    val duration: String? get() = if (status == CheckStatus.PENDING) null else Durations.between(startedAt, completedAt)
 
     /** Who reported it: GitHub Actions, the app its link points to, or null if the link does not say. */
     val app: String? get() = if (run != null) ACTIONS else CheckApps.of(link)
@@ -120,62 +126,66 @@ sealed interface RerunOutcome {
     data object NotRun : RerunOutcome
 }
 
-/** What the window shows of `gh run view --log-failed`: the last lines, readable. */
-data class FailedLog(val text: String, val omitted: Int)
+/** How a job of GitHub Actions, or one of its steps, ended or is going: `status` and `conclusion` of `gh run view --json jobs`. */
+enum class StepStatus {
+    SUCCESS, FAILURE, CANCELLED, SKIPPED, IN_PROGRESS, QUEUED;
 
-/**
- * Makes `gh run view --log-failed` readable. gh prints every line as `JOB<TAB>STEP<TAB>TIMESTAMP
- * TEXT`; here each step gets one header line (`▶ job › step`) and its lines keep only the text,
- * without the timestamp or terminal colours. A run can have several failed jobs: only the lines of
- * [job] (the check's name, which is the job's name) are kept, if gh printed any.
- */
-object FailedLogs {
+    /** It ended, whichever way: its log can be read. */
+    val finished: Boolean get() = this != IN_PROGRESS && this != QUEUED
 
-    const val MAX_LINES = 300
-
-    private val TIMESTAMP = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?""")
-    private val ANSI = Regex("""\u001B\[[0-9;?]*[A-Za-z]""")
-    private const val GROUP = "##[group]"
-    private const val END_GROUP = "##[endgroup]"
-
-    private class Line(val job: String, val step: String, val text: String)
-
-    /** The last [max] lines of [output] (of [job] when gh printed any), each after its step's header. */
-    fun tail(output: String, job: String? = null, max: Int = MAX_LINES): FailedLog {
-        val all = parse(output)
-        val lines = all.filter { it.job == job }.ifEmpty { all }
-        val kept = lines.takeLast(max)
-        val text = buildList {
-            var section: Pair<String, String>? = null
-            for (line in kept) {
-                val current = line.job to line.step
-                if (current != section && (line.job.isNotEmpty() || line.step.isNotEmpty())) add("▶ ${line.job} › ${line.step}")
-                section = current
-                add(line.text)
+    companion object {
+        fun of(status: String?, conclusion: String?): StepStatus = when (status?.lowercase()) {
+            "completed" -> when (conclusion?.lowercase()) {
+                "success" -> SUCCESS
+                "failure", "timed_out", "startup_failure", "action_required" -> FAILURE
+                "cancelled" -> CANCELLED
+                // skipped, neutral, stale: it did nothing that passed or failed.
+                else -> SKIPPED
             }
-        }.joinToString("\n")
-        return FailedLog(text, lines.size - kept.size)
+            "in_progress" -> IN_PROGRESS
+            // queued, waiting, pending, requested.
+            else -> QUEUED
+        }
     }
+}
 
-    private fun parse(output: String): List<Line> {
-        var job = ""
-        var step = ""
-        return output.lineSequence().mapNotNull { raw ->
-            val parts = raw.split('\t', limit = 3)
-            // A line without the columns continues the previous one (a message gh printed, or a cut line).
-            val text = if (parts.size == 3) {
-                job = parts[0]
-                step = parts[1]
-                parts[2]
-            } else {
-                raw
-            }
-            val clean = text.removePrefix("﻿").replace(TIMESTAMP, "").replace(ANSI, "").removePrefix("﻿").trimEnd()
-            when {
-                clean.startsWith(END_GROUP) -> null
-                parts.size != 3 && clean.isEmpty() -> null
-                else -> Line(job, step, clean.removePrefix(GROUP))
-            }
-        }.toList()
+/** One step of a job, as `gh run view --json jobs` lists it. [number]: GitHub's, with gaps (post steps go last). */
+data class JobStep(
+    val number: Int,
+    val name: String,
+    val status: StepStatus,
+    val startedAt: Instant? = null,
+    val completedAt: Instant? = null,
+) {
+    /** It printed something: it was not skipped, and it started. */
+    val ran: Boolean
+        get() = status != StepStatus.SKIPPED && status != StepStatus.QUEUED && !(status == StepStatus.CANCELLED && startedAt == null)
+
+    /** How long it took, as GitHub shows it; null until it ends. */
+    val duration: String? get() = Durations.between(startedAt, completedAt)
+}
+
+/** One job of a GitHub Actions run, with its steps: what a check of GitHub Actions is. */
+data class ActionsJob(
+    val id: Long,
+    val name: String,
+    val status: StepStatus,
+    /** Its page on GitHub. */
+    val url: String,
+    val steps: List<JobStep>,
+    val startedAt: Instant? = null,
+    val completedAt: Instant? = null,
+)
+
+/** Times as GitHub shows them: `5s`, `3m 12s`, `1h 5m`. */
+object Durations {
+    fun between(start: Instant?, end: Instant?): String? {
+        if (start == null || end == null) return null
+        val seconds = maxOf(0L, end.epochSecond - start.epochSecond)
+        return when {
+            seconds < 60 -> "${seconds}s"
+            seconds < 3600 -> "${seconds / 60}m ${seconds % 60}s"
+            else -> "${seconds / 3600}h ${seconds % 3600 / 60}m"
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.upstack.ui
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.components.JBList
@@ -13,6 +14,7 @@ import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestState
 import java.awt.BorderLayout
 import java.awt.Component
+import java.awt.Color
 import java.awt.Container
 import java.awt.Point
 import java.time.Instant
@@ -29,11 +31,15 @@ import javax.swing.ListCellRenderer
 import javax.swing.SwingUtilities
 
 /** A viewport-width list, remeasured whenever the tool window is resized. */
-internal class PullRequestList(private val rows: CollectionListModel<OpenPullRequest>) : JBList<OpenPullRequest>(rows) {
+internal class PullRequestList(
+    private val rows: CollectionListModel<OpenPullRequest>,
+    /** The branch checked out in the repository shown, to mark the pull request that comes from it. */
+    currentBranch: () -> String? = { null },
+) : JBList<OpenPullRequest>(rows) {
     private var measuredWidth = -1
 
     init {
-        cellRenderer = PullRequestRowRenderer()
+        cellRenderer = PullRequestRowRenderer(currentBranch)
         setExpandableItemsEnabled(false)
         toolTipText = ""
     }
@@ -72,7 +78,7 @@ internal class PullRequestList(private val rows: CollectionListModel<OpenPullReq
     }
 }
 
-internal class PullRequestRowRenderer : ListCellRenderer<OpenPullRequest> {
+internal class PullRequestRowRenderer(private val currentBranch: () -> String? = { null }) : ListCellRenderer<OpenPullRequest> {
     override fun getListCellRendererComponent(
         list: JList<out OpenPullRequest>, value: OpenPullRequest, index: Int, isSelected: Boolean, cellHasFocus: Boolean,
     ): Component {
@@ -99,6 +105,8 @@ internal class PullRequestRowRenderer : ListCellRenderer<OpenPullRequest> {
             value.author?.let { message("prs.author", it) },
         ).joinToString(" · ")
         val subtitle = JLabel().apply { font = JBFont.small(); foreground = secondary; text = fit(metadata, width, this) }
+        val isCurrent = currentBranch()?.let { it == value.head } == true
+        val branch = branchRow(value.head, isCurrent, width, secondary)
         val chips = mutableListOf<JComponent>()
         value.details?.let { details ->
             details.review?.let { chips += Chip.review(it) }
@@ -127,10 +135,29 @@ internal class PullRequestRowRenderer : ListCellRenderer<OpenPullRequest> {
             add(header.apply { alignmentX = Component.LEFT_ALIGNMENT })
             add(Box.createVerticalStrut(JBUI.scale(3)))
             add(subtitle.apply { alignmentX = Component.LEFT_ALIGNMENT })
+            add(Box.createVerticalStrut(JBUI.scale(3)))
+            add(branch.apply { alignmentX = Component.LEFT_ALIGNMENT })
             if (chips.isNotEmpty()) {
                 add(Box.createVerticalStrut(JBUI.scale(5)))
                 add(chipRows(chips, width).apply { alignmentX = Component.LEFT_ALIGNMENT })
             }
+        }
+    }
+
+    /** The source branch with its icon; the one checked out is in bold and carries a badge. */
+    private fun branchRow(head: String, current: Boolean, width: Int, secondary: Color): JComponent {
+        val gap = JBUI.scale(6)
+        val badge = if (current) Chip.status(message("pr.branch.current"), StackColors.CURRENT) else null
+        val label = JLabel(AllIcons.Vcs.Branch).apply {
+            font = if (current) JBFont.small().asBold() else JBFont.small()
+            foreground = if (current) StackColors.CURRENT else secondary
+            iconTextGap = JBUI.scale(3)
+        }
+        label.text = fit(head, (width - (badge?.preferredSize?.width?.plus(gap) ?: 0)).coerceAtLeast(1), label)
+        return JPanel(HorizontalLayout(gap)).apply {
+            isOpaque = false
+            add(label)
+            badge?.let(::add)
         }
     }
 

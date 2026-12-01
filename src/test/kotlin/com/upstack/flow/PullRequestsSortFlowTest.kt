@@ -30,7 +30,7 @@ class PullRequestsSortFlowTest : FlowTestCase() {
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
         val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
         val combos = onEdt { chips(panel) }
-        assertEquals(6, combos.size)
+        assertEquals(7, combos.size)
         val authors = combos[1]
         val sort = combos[4]
         fun numbers() = (0 until list.model.size).map { list.model.getElementAt(it).number }
