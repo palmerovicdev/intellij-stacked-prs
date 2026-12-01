@@ -334,6 +334,18 @@ object GhCommands {
         "-f", "threadId=$threadId", "-f", "query=$REVIEW_COMMENTS_QUERY",
     )
 
+    /** Marks a review conversation as resolved on GitHub, or [resolved] false: open again. */
+    fun setThreadResolved(repo: GitHubRepo, threadId: String, resolved: Boolean): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host,
+        "-f", "threadId=$threadId", "-f", "query=" + if (resolved) RESOLVE_THREAD_MUTATION else UNRESOLVE_THREAD_MUTATION,
+    )
+
+    private const val RESOLVE_THREAD_MUTATION =
+        "mutation(\$threadId: ID!) { resolveReviewThread(input: {threadId: \$threadId}) { thread { id isResolved } } }"
+
+    private const val UNRESOLVE_THREAD_MUTATION =
+        "mutation(\$threadId: ID!) { unresolveReviewThread(input: {threadId: \$threadId}) { thread { id isResolved } } }"
+
     private const val REVIEW_THREADS_QUERY =
         "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
             "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { " +

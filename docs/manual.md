@@ -77,12 +77,16 @@ cualquier momento.
 - **Copy Review Comments…** lista las conversaciones de revisión del PR una por una,
   agrupadas por archivo, primero las sin resolver (con filtros para las resueltas, todas, las
   desactualizadas y por texto). La seleccionada muestra su archivo y sus líneas, el código
-  comentado con esas líneas marcadas y cada comentario; una sugerencia se ve como diff. **Copy**
+  comentado con esas líneas marcadas y cada comentario como lo muestra GitHub (Markdown: negrita,
+  `código`, listas, citas, enlaces; una imagen es un chip con su nombre y no se descarga nada),
+  con las respuestas debajo del primero; una sugerencia se ve como diff. **Resolve conversation**
+  / **Unresolve conversation** la marca en GitHub como su propio botón; sigue en la lista hasta
+  que cambian los filtros. **Copy**
   copia un comentario, la conversación, todas las de su archivo o las marcadas (al abrir, las sin
   resolver), en Markdown con el PR, `ruta:líneas`, el código y los comentarios, listo para pegar
   en un asistente. Se abre desde una capa con PR y desde *Pull Requests*: clic derecho, el botón
   del detalle o el icono de comentarios de su tarjeta, que dice cuántas conversaciones tiene,
-  como la lista del propio IDE. Solo lee.
+  como la lista del propio IDE. Lo único que cambia en GitHub es resolver o reabrir.
 - **Cada opción explica lo que hace y el comando que ejecuta** al pasar el ratón: barra,
   menús, botones de las bandas y opciones de los diálogos. Los comandos llevan los datos
   reales (rama, URL del PR), cada uno en su bloque con fondo, y las URLs en azul; los
@@ -197,6 +201,7 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Renombrar la rama de una capa sin PR | `gh stack unstack --local`, `gh api --method POST repos/OWNER/REPO/branches/<rama>/rename -f new_name=<nueva>` si está en GitHub, `git branch -m`, `gh stack init` con el nombre nuevo |
 | Título de un PR | `gh pr edit <url> --title …` |
 | Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
+| Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |
 | Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (solo lee) |
 | Pasos de un check | `gh run view <run> --repo OWNER/REPO --json jobs` (solo lee; GitHub Actions) |
 | Log de un paso, copiar un fallo o un paso | `gh run view --job <job> --repo OWNER/REPO --log` (solo lee; GitHub Actions) |

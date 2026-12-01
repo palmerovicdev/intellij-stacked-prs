@@ -13,6 +13,18 @@ import java.time.format.DateTimeParseException
 
 enum class ReviewSide { LEFT, RIGHT }
 
+/** How a *Resolve conversation* or *Unresolve conversation* asked from the review comments window ended. */
+sealed interface ResolveOutcome {
+    /** GitHub changed it. */
+    data object Done : ResolveOutcome
+
+    /** gh refused it (no write access, a thread that no longer exists…): [error] is what gh said. */
+    data class Refused(val error: String) : ResolveOutcome
+
+    /** It did not run: another operation was running, or there is no gh. A notification says which. */
+    data object NotRun : ResolveOutcome
+}
+
 /** [diffHunk]: the code the comment is on, as GitHub cut it (ending at the commented line); [createdAt]: when it was written. */
 data class ReviewComment(
     val id: String, val body: String, val url: String, val author: String?,

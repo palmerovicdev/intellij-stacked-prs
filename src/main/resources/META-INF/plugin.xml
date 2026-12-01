@@ -38,7 +38,8 @@
                 <b>re-run</b> it (GitHub Actions only, <code>gh run rerun --failed</code>; other apps
                 re-run their own checks) or open it on GitHub.</li>
             <li><b>Copy Review Comments</b>: the review conversations of a pull request one by one, by
-                file, with the code each one is on. Copy one comment, a conversation, a file's or the
+                file, with the code each one is on and each comment rendered as on GitHub. Resolve or
+                unresolve a conversation, and copy one comment, a conversation, a file's or the
                 checked ones as Markdown with the file, lines and code, ready to paste into an assistant.</li>
             <li><b>Merge a stack</b>, whole or up to a layer, with GitHub's atomic stack merge
                 (<code>gh stack merge</code>): the dialog shows which pull requests go in, their

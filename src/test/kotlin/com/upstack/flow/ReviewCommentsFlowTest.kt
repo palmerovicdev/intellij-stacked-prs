@@ -15,7 +15,9 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
+import com.upstack.stack.GhCall
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.Operation
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewSubject
@@ -387,6 +389,211 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         assertFalse(clipboard().contains('\r'))
         assertTrue(clipboard().contains("**@dan** (1 day ago):\nsecond"))
         assertTrue(clipboard().contains("**@ghost** (23 hours ago):\nthird\n```suggestion\nlet x\n```"))
+    }
+
+    fun `test a comment shows its Markdown as GitHub does, with its image as a chip`() {
+        val icon = "https://github.com/acme/shop/blob/61efd63/.github/review/icons/light/pills/media.svg?raw=true"
+        val body = """Sugerencia: <picture><img src=\"$icon\" align=\"absmiddle\"></picture> Conviene `tryGet(name) != null`.\n\n**Falla cuando:** abres `Arial`"""
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson.replace("\"body\":\"Please rename this\"", "\"body\":\"$body\""))
+        val dialog = open(respond = false)
+
+        val texts = texts(dialog)
+        for (expected in listOf("Sugerencia:", "Media", "Conviene tryGet(name) != null.", "Falla cuando: abres Arial")) {
+            assertTrue("“$expected” in:\n$texts", texts.contains(expected))
+        }
+        for (raw in listOf("**", "`", "<picture", "<img", "media.svg")) assertFalse("“$raw” in:\n$texts", texts.contains(raw))
+        // The row on the left starts with the same words, without the Markdown.
+        assertEquals("Sugerencia: Media Conviene tryGet(name) != null.", onEdt { dialog.openings() }.first())
+        // What is copied is what GitHub has, as written.
+        click(dialog, "Copy conversation")
+        assertTrue(clipboard(), clipboard().contains("**Falla cuando:** abres `Arial`"))
+    }
+
+    private fun resolve(id: String) = GhCommands.setThreadResolved(github, id, resolved = true)
+
+    private fun unresolve(id: String) = GhCommands.setThreadResolved(github, id, resolved = false)
+
+    private fun resolvedJson(id: String, resolved: Boolean): String {
+        val field = if (resolved) "resolveReviewThread" else "unresolveReviewThread"
+        return """{"data":{"$field":{"thread":{"id":"$id","isResolved":$resolved}}}}"""
+    }
+
+    fun `test Resolve conversation resolves it on GitHub and it stays listed until the filter changes`() {
+        gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
+        val dialog = open()
+        val help = onEdt { dialog.helpOf(message("comments.resolve")) }
+        assertTrue(help, help.contains("resolveReviewThread"))
+        assertTrue(help, help.contains("threadId=T1"))
+
+        click(dialog, message("comments.resolve"))
+        waitUntil({ "it is resolved: ${onEdt { dialog.shownBanner }}" }) {
+            onEdt { dialog.shownBanner } == message("comments.banner.resolved", "src/a.kt:3–4")
+        }
+        awaitIdle()
+        awaitQuiet()
+
+        assertEquals(listOf(resolve("T1")), gh.writes())
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        assertEquals("src/a.kt:3-4", onEdt { dialog.selected })
+        assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.resolved")))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.unresolve"), "Unresolved 2", "Resolved 2", "All 4")))
+        assertFalse(onEdt { dialog.buttonTexts() }.contains(message("comments.resolve")))
+        assertEquals("feat/b → feat/a · 4 conversations · 2 unresolved · 1 outdated", onEdt { dialog.shownStatus })
+        assertEquals("$ ${GhCommands.display(resolve("T1"))}", onEdt { dialog.shownCommand })
+
+        click(dialog, "Unresolved 2")
+        assertEquals(listOf("src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        click(dialog, "Resolved 2")
+        assertEquals(listOf("README.md:2", "src/a.kt:3-4"), rows(dialog))
+    }
+
+    fun `test Unresolve conversation opens a resolved one again`() {
+        gh.respond(unresolve("T3"), stdout = resolvedJson("T3", false))
+        val dialog = open()
+        click(dialog, "Resolved 1")
+        assertTrue(onEdt { dialog.helpOf(message("comments.unresolve")) }.contains("unresolveReviewThread"))
+
+        click(dialog, message("comments.unresolve"))
+        waitUntil({ "it is unresolved: ${onEdt { dialog.shownBanner }}" }) {
+            onEdt { dialog.shownBanner } == message("comments.banner.unresolved", "README.md:2")
+        }
+        awaitIdle()
+        awaitQuiet()
+
+        assertEquals(listOf(unresolve("T3")), gh.writes())
+        assertEquals(listOf("README.md:2"), rows(dialog))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.resolve"), "Unresolved 4", "Resolved 0")))
+        assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.unresolved")))
+    }
+
+    fun `test a refused Resolve keeps the conversation as it was, says why and can be tried again`() {
+        val refusal = "GraphQL: Resource not accessible by integration (resolveReviewThread)"
+        gh.respond(resolve("T1"), exit = 1, stderr = "$refusal\n", times = 1)
+        gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
+        val dialog = open()
+
+        click(dialog, message("comments.resolve"))
+        waitUntil({ "the error is shown: ${onEdt { dialog.shownBanner }}" }) { onEdt { dialog.shownBanner }?.contains(refusal) == true }
+        awaitIdle()
+        awaitQuiet()
+
+        assertEquals(message("comments.resolve.failed", "src/a.kt:3–4", refusal), onEdt { dialog.shownBanner })
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.resolve"), "Unresolved 3", "Resolved 1")))
+        assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.unresolved")))
+
+        click(dialog, message("comments.resolve"))
+        waitUntil({ "resolved on the second try: ${onEdt { dialog.shownBanner }}" }) {
+            onEdt { dialog.shownBanner } == message("comments.banner.resolved", "src/a.kt:3–4")
+        }
+        awaitIdle()
+        assertEquals(listOf(resolve("T1"), resolve("T1")), gh.writes())
+    }
+
+    fun `test a Resolve changes nothing until GitHub answers and a second click asks once`() {
+        val held = gh.respond(resolve("T1"), stdout = resolvedJson("T1", true), hold = true)
+        val dialog = open()
+        val button = onEdt { dialog.buttonOf(message("comments.resolve")) }
+        onEdt {
+            button.doClick()
+            button.doClick()
+        }
+        waitUntil("the write reaches gh") { resolve("T1") in gh.writes() }
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.resolving"), "Unresolved 3", "Resolved 1")))
+        assertFalse(onEdt { dialog.buttonTexts() }.contains(message("comments.resolve")))
+        assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.unresolved")))
+        assertEquals("$ ${GhCommands.display(resolve("T1"))}", onEdt { dialog.shownCommand })
+
+        held.release()
+        waitUntil({ "it is resolved: ${onEdt { dialog.shownBanner }}" }) {
+            onEdt { dialog.shownBanner } == message("comments.banner.resolved", "src/a.kt:3–4")
+        }
+        awaitIdle()
+        awaitQuiet()
+        assertEquals(listOf(resolve("T1")), gh.writes())
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 2", "Resolved 2")))
+    }
+
+    fun `test a Resolve while another write runs does nothing and gives the button back`() {
+        val first = gh.respond(listOf("pr", "ready", "1"), hold = true)
+        val running = service.execute(Operation("First", listOf(GhCall(listOf("pr", "ready", "1")))))
+        waitUntil("the first write reaches gh") { listOf("pr", "ready", "1") in gh.writes() }
+        gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
+        val dialog = open()
+
+        click(dialog, message("comments.resolve"))
+        waitUntil({ "the button is back: ${onEdt { dialog.buttonTexts() }}" }) {
+            onEdt { dialog.buttonTexts() }.let { message("comments.resolve") in it && message("comments.resolving") !in it }
+        }
+        assertNull(onEdt { dialog.shownBanner })
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 3", "Resolved 1")))
+        assertFalse(gh.writes().contains(resolve("T1")))
+        first.release()
+        awaitIdle(running)
+    }
+
+    private fun resolved(respond: Boolean = true): ReviewCommentsDialog {
+        gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
+        val dialog = open(respond)
+        click(dialog, message("comments.resolve"))
+        waitUntil({ "it is resolved: ${onEdt { dialog.shownBanner }}" }) { onEdt { dialog.shownBanner } != null }
+        awaitIdle()
+        awaitQuiet()
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        return dialog
+    }
+
+    fun `test a resolved conversation leaves the Unresolved list once Show outdated changes`() {
+        val dialog = resolved()
+        click(dialog, "Show outdated")
+        assertEquals(listOf("src/a.kt:10"), rows(dialog))
+    }
+
+    fun `test a resolved conversation leaves the Unresolved list once the text filter changes`() {
+        val dialog = resolved()
+        onEdt { dialog.search("src") }
+        assertEquals(listOf("src/a.kt:10", "src/b.kt:7"), rows(dialog))
+    }
+
+    fun `test after Refresh the conversations show what GitHub says`() {
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson, times = 1)
+        val dialog = resolved(respond = false)
+        val resolvedOnGitHub = threadsJson.replace(
+            "\"id\":\"T1\",\"path\":\"src/a.kt\",\"line\":4,\"startLine\":3,\"originalLine\":4,\"originalStartLine\":3,\"diffSide\":\"RIGHT\",\"isOutdated\":false,\"isResolved\":false",
+            "\"id\":\"T1\",\"path\":\"src/a.kt\",\"line\":4,\"startLine\":3,\"originalLine\":4,\"originalStartLine\":3,\"diffSide\":\"RIGHT\",\"isOutdated\":false,\"isResolved\":true",
+        )
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = resolvedOnGitHub)
+        onEdt { dialog.refresh() }
+        waitUntil({ "read again: ${onEdt { dialog.shownStatus }}" }) { onEdt { dialog.isLoaded } }
+        assertEquals(listOf("src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 2", "Resolved 2")))
+    }
+
+    fun `test a conversation can be unresolved and resolved again, and is copied with its state`() {
+        gh.respond(unresolve("T3"), stdout = resolvedJson("T3", false))
+        gh.respond(resolve("T3"), stdout = resolvedJson("T3", true))
+        val dialog = open()
+        click(dialog, "Resolved 1")
+        click(dialog, message("comments.unresolve"))
+        waitUntil("unresolved") { onEdt { dialog.shownBanner } == message("comments.banner.unresolved", "README.md:2") }
+        awaitIdle()
+        click(dialog, message("comments.resolve"))
+        waitUntil("resolved again") { onEdt { dialog.shownBanner } == message("comments.banner.resolved", "README.md:2") }
+        awaitIdle()
+        awaitQuiet()
+
+        assertEquals(listOf(unresolve("T3"), resolve("T3")), gh.writes())
+        assertEquals(listOf("README.md:2"), rows(dialog))
+        click(dialog, "Copy conversation")
+        assertTrue(clipboard(), clipboard().contains("### README.md:2 (resolved)"))
+    }
+
+    fun `test a comment that starts with html shows as text in its row`() {
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson.replace("\"body\":\"Please rename this\"", "\"body\":\"&lt;html&gt;&lt;b&gt;bold&lt;/b&gt;\""))
+        val dialog = open(respond = false)
+
+        assertEquals("<html><b>bold</b>", onEdt { dialog.openings() }.first())
+        val label = onEdt { descendants(dialog.rowComponent(0)).filterIsInstance<JLabel>().single { it.text == "<html><b>bold</b>" } }
+        assertEquals(true, label.getClientProperty("html.disable"))
     }
 
     private fun blob(text: String): String = """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":false,"text":"$text"}}}}"""

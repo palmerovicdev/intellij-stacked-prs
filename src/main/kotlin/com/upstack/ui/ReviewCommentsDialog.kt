@@ -45,7 +45,9 @@ import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
 import com.upstack.stack.HunkKind
 import com.upstack.stack.HunkLine
+import com.upstack.stack.ResolveOutcome
 import com.upstack.stack.ReviewComment
+import com.upstack.stack.ReviewMarkdown
 import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewSide
 import com.upstack.stack.ReviewSubject
@@ -96,9 +98,10 @@ import javax.swing.SwingUtilities
  * `gh api graphql` (ReviewThreadReader) when the window opens, as the checks window shows its
  * checks: the conversations on the left, by file, and the selected one on the right with the code
  * it is on and every comment. Each can be copied with its context (ReviewReport): one comment, the
- * conversation, every one of its file, or the checked ones. Only reads: nothing changes on GitHub.
- * Every option says on hover what it does and the command it runs, and the line at the bottom
- * shows the command that read the conversations.
+ * conversation, every one of its file, or the checked ones. Each comment shows its Markdown as
+ * GitHub does (MarkdownView). The only change it makes on GitHub is *Resolve conversation* /
+ * *Unresolve conversation*, through the write queue. Every option says on hover what it does and
+ * the command it runs, and the line at the bottom shows the last command.
  */
 internal class ReviewCommentsDialog(private val project: Project, private val target: PrTarget) : DialogWrapper(project) {
 
@@ -153,6 +156,12 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private var selectedId: String? = null
     private var builtId: String? = null
 
+    /** The conversations being resolved or unresolved now, by id. */
+    private val changing = HashSet<String>()
+
+    /** The conversations resolved or unresolved here: listed whatever their state until the filters change. */
+    private val kept = HashSet<String>()
+
     /** When "3 days ago" is counted from. */
     internal var now: () -> Instant = Instant::now
 
@@ -172,6 +181,19 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
 
     internal fun checkedConversations(): List<String> = model.items.filter { it.id in checked }.map(::locationOf)
 
+    /** What each row on the left starts with. */
+    internal fun openings(): List<String> = model.items.map(::openingOf)
+
+    /** The first button, link, toggle or box of the window that says [text]. */
+    internal fun buttonOf(text: String): AbstractButton = buttons(root).firstOrNull { it.text == text } ?: error("no button “$text” in ${buttonTexts()}")
+
+    /** What the first button or link of the window that says [text] tells on hover. */
+    internal fun helpOf(text: String): String = buttonOf(text).toolTipText.orEmpty()
+
+    /** The row of the conversation at [index] on the left, as the list paints it. */
+    internal fun rowComponent(index: Int): Component =
+        list.cellRenderer.getListCellRendererComponent(list, model.getElementAt(index), index, false, false)
+
     internal fun detailTexts(): List<String> = texts(detail)
 
     internal fun detailLinks(): List<String> = buttons(detail).filterIsInstance<ActionLink>().map { it.text }.filter { it.isNotEmpty() }
@@ -180,10 +202,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     internal fun buttonTexts(): List<String> = buttons(root).map { it.text }
 
     /** A click on the first button, link, toggle or box of the window that says [text]. */
-    internal fun click(text: String) {
-        val button = buttons(root).firstOrNull { it.text == text } ?: error("no button “$text” in ${buttonTexts()}")
-        button.doClick()
-    }
+    internal fun click(text: String) = buttonOf(text).doClick()
 
     /** Selects the conversation at [location] (`path:lines`), as a click on it does. */
     internal fun select(location: String) {
@@ -308,18 +327,25 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
             button.showHelp(Help(message("help.comments.${filter.key}")))
             button.addActionListener {
                 this.filter = filter
+                kept.clear()
                 refilter()
             }
         }
         outdatedBox.apply {
             isOpaque = false
             showHelp(Help(message("help.comments.outdated")))
-            addActionListener { refilter() }
+            addActionListener {
+                kept.clear()
+                refilter()
+            }
         }
         search.apply {
             textEditor.emptyText.text = message("comments.search")
             textEditor.showHelp(Help(message("help.comments.search")))
-            textEditor.onChange { refilter() }
+            textEditor.onChange {
+                kept.clear()
+                refilter()
+            }
             preferredSize = Dimension(JBUI.scale(SEARCH_WIDTH), preferredSize.height)
         }
         val files = "${target.url}/files"
@@ -392,6 +418,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
                 val first = threads == null
                 val sorted = result.threads.sortedWith(compareBy<ReviewThread> { it.path }.thenBy { it.line ?: it.originalLine ?: 0 })
                 threads = sorted
+                kept.clear()
                 if (first) sorted.filter { !it.resolved }.forEach { checked += it.id }
                 else checked.retainAll(sorted.map { it.id }.toSet())
                 showStatus(null, summary(sorted))
@@ -414,8 +441,8 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     // ---------------------------------------------------------------- filtering
 
     private fun matches(thread: ReviewThread): Boolean {
-        if (filter == Filter.UNRESOLVED && thread.resolved) return false
-        if (filter == Filter.RESOLVED && !thread.resolved) return false
+        if (filter == Filter.UNRESOLVED && thread.resolved && thread.id !in kept) return false
+        if (filter == Filter.RESOLVED && !thread.resolved && thread.id !in kept) return false
         if (!outdatedBox.isSelected && thread.outdated) return false
         val query = search.text.trim()
         return query.isEmpty() || thread.path.contains(query, ignoreCase = true) ||
@@ -505,7 +532,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
             }
             lines == null -> add(small(message("comments.code.file")))
         }
-        thread.comments.forEach { add(card(thread, it, code)) }
+        add(conversationBox(thread, code))
         add(JPanel(HorizontalLayout(JBUI.scale(8))).apply {
             isOpaque = false
             add(copyButton(message("comments.copy.conversation"), Help(message("help.comments.copy.conversation"))) {
@@ -536,7 +563,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private fun locationRow(thread: ReviewThread): JComponent = JPanel(HorizontalLayout(JBUI.scale(8))).apply {
         isOpaque = false
         border = JBUI.Borders.emptyTop(4)
-        add(JBLabel(locationOf(thread).let { location -> ReviewReport.lines(thread)?.let { location.replace(":$it", ":" + dashed(it)) } ?: location }, iconOf(thread), SwingConstants.LEADING).apply {
+        add(JBLabel(shownLocation(thread), iconOf(thread), SwingConstants.LEADING).apply {
             font = JBFont.label().asBold()
         })
         add(if (thread.resolved) badge(message("comments.state.resolved"), StackColors.READY) else badge(message("comments.state.unresolved"), StackColors.WARNING))
@@ -584,15 +611,39 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }
     }
 
-    /** A comment: who and when, *Copy*, and what it says, with a suggested change as a diff of the commented lines. */
-    private fun card(thread: ReviewThread, comment: ReviewComment, code: List<HunkLine>): JComponent {
+    /**
+     * The conversation as on GitHub: one box with the first comment and, under it, the replies with
+     * a line on their left; at its end, *Resolve conversation* or *Unresolve conversation*.
+     */
+    private fun conversationBox(thread: ReviewThread, code: List<HunkLine>): JComponent = JPanel(VerticalLayout(JBUI.scale(10))).apply {
+        isOpaque = false
+        border = BorderFactory.createCompoundBorder(RoundedLineBorder(JBColor.border(), JBUI.scale(10)), JBUI.Borders.empty(10, 12))
+        thread.comments.forEachIndexed { index, comment ->
+            val view = comment(thread, comment, code)
+            add(if (index == 0) view else JPanel(BorderLayout()).apply {
+                isOpaque = false
+                border = BorderFactory.createCompoundBorder(
+                    JBUI.Borders.emptyLeft(AVATAR / 2),
+                    BorderFactory.createCompoundBorder(JBUI.Borders.customLine(JBColor.border(), 0, 2, 0, 0), JBUI.Borders.emptyLeft(14)),
+                )
+                add(view, BorderLayout.CENTER)
+            })
+        }
+        add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(resolveButton(thread), BorderLayout.EAST)
+        })
+    }
+
+    /** A comment: who and when, *Copy*, and what it says as GitHub shows it, with a suggested change as a diff of the commented lines. */
+    private fun comment(thread: ReviewThread, comment: ReviewComment, code: List<HunkLine>): JComponent {
         val author = comment.author ?: message("review.thread.deleted.author")
         val copyLink = ActionLink(message("comments.copy")) { event ->
             copy(ReviewReport.comment(thread, comment, now()), event.source as? AbstractButton, message("comments.copied.comment", author))
         }.apply { showHelp(Help(message("help.comments.copy.comment", author))) }
         val who = JPanel(HorizontalLayout(JBUI.scale(8))).apply {
             isOpaque = false
-            add(JBLabel(author).apply { font = JBFont.label().asBold() })
+            add(JBLabel(author, Avatar(author), SwingConstants.LEADING).apply { font = JBFont.label().asBold(); iconTextGap = JBUI.scale(8) })
             ReviewReport.ago(comment.createdAt, now())?.let { add(JBLabel(it).apply { font = JBFont.small(); foreground = NamedColorUtil.getInactiveTextColor() }) }
         }
         val top = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
@@ -602,17 +653,64 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }
         return JPanel(VerticalLayout(JBUI.scale(6))).apply {
             isOpaque = false
-            border = BorderFactory.createCompoundBorder(RoundedLineBorder(JBColor.border(), JBUI.scale(10)), JBUI.Borders.empty(6, 10, 8, 10))
             add(top)
             ReviewReport.parts(comment.body).forEach { part ->
                 when (part) {
-                    is ReviewReport.BodyPart.Text -> add(WrappingText(part.text))
+                    is ReviewReport.BodyPart.Text -> add(MarkdownView(part.text))
                     is ReviewReport.BodyPart.Suggestion -> {
                         val removed = code.filter { it.commented }.map { HunkLine(HunkKind.REMOVED, it.newLine ?: it.oldLine, null, it.text) }
                         val added = part.lines.map { HunkLine(HunkKind.ADDED, null, null, it) }
                         add(small(message("comments.suggestion")))
                         add(codeBlock(removed + added))
                     }
+                }
+            }
+        }
+    }
+
+    /** *Resolve conversation* or *Unresolve conversation*, as on GitHub; while it runs, it says so. */
+    private fun resolveButton(thread: ReviewThread): JComponent {
+        val resolve = !thread.resolved
+        val running = thread.id in changing
+        val label = when {
+            running && resolve -> message("comments.resolving")
+            running -> message("comments.unresolving")
+            resolve -> message("comments.resolve")
+            else -> message("comments.unresolve")
+        }
+        return javax.swing.JButton(label).apply {
+            isEnabled = !running
+            showHelp(Help(
+                message(if (resolve) "help.comments.resolve" else "help.comments.unresolve"),
+                listOf(Help.gh(GhCommands.setThreadResolved(target.github, thread.id, resolve))),
+            ))
+            addActionListener { setResolved(thread, resolve) }
+        }
+    }
+
+    /** Resolves [thread] on GitHub ([resolved] false: opens it again); it changes here once GitHub says so. */
+    private fun setResolved(thread: ReviewThread, resolved: Boolean) {
+        if (!changing.add(thread.id)) return
+        val where = shownLocation(thread)
+        preview.show(listOf(GhCommands.setThreadResolved(target.github, thread.id, resolved)))
+        rebuild()
+        StackFlows.setThreadResolved(project, target, thread.id, resolved, where) { outcome ->
+            onEdt {
+                changing.remove(thread.id)
+                when (outcome) {
+                    ResolveOutcome.Done -> {
+                        val changed = threads?.map { if (it.id == thread.id) it.copy(resolved = resolved) else it }
+                        threads = changed
+                        kept += thread.id
+                        changed?.let { showStatus(null, summary(it)) }
+                        showBanner(message(if (resolved) "comments.banner.resolved" else "comments.banner.unresolved", where))
+                        refilter()
+                    }
+                    is ResolveOutcome.Refused -> {
+                        showBanner(message("comments.resolve.failed", where, outcome.error), EditorNotificationPanel.Status.Error)
+                        rebuild()
+                    }
+                    ResolveOutcome.NotRun -> rebuild()
                 }
             }
         }
@@ -668,10 +766,10 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }.apply { isRepeats = false; start() }
     }
 
-    private fun showBanner(text: String) {
+    private fun showBanner(text: String, status: EditorNotificationPanel.Status = EditorNotificationPanel.Status.Info) {
         shownBanner = text
         bannerHolder.removeAll()
-        bannerHolder.add(InlineBanner(text, EditorNotificationPanel.Status.Info).showCloseButton(false).apply {
+        bannerHolder.add(InlineBanner(text, status).showCloseButton(false).apply {
             addAction(message("comments.banner.dismiss"), null) {
                 shownBanner = null
                 bannerHolder.removeAll()
@@ -690,6 +788,15 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private fun selectedThread(): ReviewThread? = model.items.firstOrNull { it.id == selectedId }
 
     private fun locationOf(thread: ReviewThread): String = thread.path + (ReviewReport.lines(thread)?.let { ":$it" } ?: "")
+
+    /** `path:3–4`, as the window shows it. */
+    private fun shownLocation(thread: ReviewThread): String = thread.path + (ReviewReport.lines(thread)?.let { ":" + dashed(it) } ?: "")
+
+    /** The first words of [thread] without their Markdown, or "Suggested change" when it only suggests one. */
+    private fun openingOf(thread: ReviewThread): String = thread.comments.firstOrNull()?.let { comment ->
+        ReviewReport.parts(comment.body).filterIsInstance<ReviewReport.BodyPart.Text>().firstOrNull()
+            ?.text?.lineSequence()?.map(ReviewMarkdown::plain)?.firstOrNull { it.isNotBlank() }
+    } ?: message("comments.suggestion")
 
     private fun dashed(lines: String): String = lines.replace('-', '–')
 
@@ -722,6 +829,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private fun texts(component: Component): List<String> = when (component) {
         is AbstractButton -> emptyList()
         is WrappingText -> listOf(component.text)
+        is MarkdownView -> listOf(component.shownText)
         is CodeView -> listOf(component.text)
         is JLabel -> listOfNotNull(component.text?.takeIf { it.isNotBlank() })
         is Container -> component.components.flatMap(::texts)
@@ -746,14 +854,12 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
             val secondary = if (selected) foreground else NamedColorUtil.getInactiveTextColor()
             val first = value.comments.firstOrNull()
             val lines = ReviewReport.lines(value)?.let { "L" + dashed(it) } ?: message("comments.file.level")
-            val opening = first?.let { comment ->
-                ReviewReport.parts(comment.body).filterIsInstance<ReviewReport.BodyPart.Text>().firstOrNull()
-                    ?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
-            } ?: message("comments.suggestion")
+            val opening = openingOf(value)
             val firstLine = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
                 isOpaque = false
                 add(JBLabel(lines).apply { font = JBFont.small(); this.foreground = secondary }, BorderLayout.WEST)
-                add(JBLabel(opening).apply { this.foreground = foreground }, BorderLayout.CENTER)
+                // What someone wrote: shown as text even when it starts with <html>.
+                add(JBLabel(opening).apply { this.foreground = foreground; putClientProperty(HTML_DISABLE, true) }, BorderLayout.CENTER)
             }
             val replies = value.comments.size - 1
             val about = listOfNotNull(
@@ -795,6 +901,32 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
                 background = UIUtil.getListBackground()
                 add(title, BorderLayout.NORTH)
                 add(row, BorderLayout.CENTER)
+            }
+        }
+    }
+
+    /** Who wrote a comment, as a round badge with the first letter of their name, in a colour of their own. */
+    private class Avatar(private val name: String) : Icon {
+        private val color = AVATAR_COLORS[Math.floorMod(name.hashCode(), AVATAR_COLORS.size)]
+
+        override fun getIconWidth(): Int = JBUI.scale(AVATAR)
+        override fun getIconHeight(): Int = JBUI.scale(AVATAR)
+
+        override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            try {
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+                val size = iconWidth
+                g2.color = color
+                g2.fillOval(x, y, size, size)
+                val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+                g2.font = JBFont.label().asBold().deriveFont(size * 0.5f)
+                val metrics = g2.fontMetrics
+                g2.color = Color.WHITE
+                g2.drawString(letter, x + (size - metrics.stringWidth(letter)) / 2, y + (size - metrics.height) / 2 + metrics.ascent)
+            } finally {
+                g2.dispose()
             }
         }
     }
@@ -884,6 +1016,12 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         private const val SEARCH_WIDTH = 230
         private const val MIN_CODE_WIDTH = 80
         private const val LINK_GAP = 12
+        private const val AVATAR = 22
+        /** Swing's switch that makes a label show `<html>…` as text. */
+        private const val HTML_DISABLE = "html.disable"
+        private val AVATAR_COLORS = listOf(
+            Color(0x4C8DF6), Color(0x3FA66B), Color(0xC4733B), Color(0xA45BC4), Color(0xD0546B), Color(0x2E9AA6), Color(0x7A7F8C),
+        )
         private const val COPIED_MILLIS = 1500
         private const val TOGGLE = "upstack.comments.toggle"
         private const val BEFORE_COPY = "upstack.comments.beforeCopy"

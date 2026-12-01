@@ -44,6 +44,7 @@ import com.upstack.stack.Position
 import com.upstack.stack.PrCheck
 import com.upstack.stack.PublishPlans
 import com.upstack.stack.RerunOutcome
+import com.upstack.stack.ResolveOutcome
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
@@ -1133,6 +1134,32 @@ internal object StackFlows {
         )
         // Otra escritura en marcha, o sin gh: no se ejecuto nada y el aviso ya dice por que.
         job.invokeOnCompletion { report(RerunOutcome.NotRun) }
+    }
+
+    /**
+     * Marks the review conversation [threadId] of [target] as resolved on GitHub ([resolved] false:
+     * opens it again), through the write queue. [location] (`path:lines`) names it; [done] gets how
+     * it ended.
+     */
+    fun setThreadResolved(project: Project, target: PrTarget, threadId: String, resolved: Boolean, location: String, done: (ResolveOutcome) -> Unit) {
+        val service = StackService.getInstance(project)
+        val reported = AtomicBoolean(false)
+        val report = { outcome: ResolveOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
+        val job = service.execute(
+            Operation(
+                title = message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", location),
+                calls = listOf(GhCall(GhCommands.setThreadResolved(target.github, threadId, resolved))),
+                repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
+                workDir = workDirFor(service, target),
+                onSuccess = { report(ResolveOutcome.Done) },
+                onFailure = { result ->
+                    report(ResolveOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
+                    !result.needsLogin
+                },
+            )
+        )
+        // Otra escritura en marcha, o sin gh: no se ejecuto nada y el aviso ya dice por que.
+        job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
     }
 
     private fun executeOnPr(

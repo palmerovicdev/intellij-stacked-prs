@@ -154,12 +154,15 @@ is approved, why did the rebase stop.
 - **Copy Review Comments…** lists the review conversations of a pull request one by one,
   grouped by file, the unresolved ones first (filters for resolved, all, outdated and any text).
   The selected one shows its file and lines, the code it is on with the commented lines marked,
-  and every comment; a suggested change shows as a diff. **Copy** takes one comment, the
+  and every comment as GitHub shows it (Markdown: bold, `code`, lists, quotes, links; an image is
+  a small chip with its name, nothing is loaded from the web), the replies under the first one;
+  a suggested change shows as a diff. **Resolve conversation** / **Unresolve conversation** marks
+  it on GitHub, as its own button does; it stays in the list until the filters change. **Copy** takes one comment, the
   conversation, every conversation of its file, or the checked ones (the unresolved ones when it
   opens), as Markdown with the pull request, `path:lines`, the code and the comments, ready to
   paste into an assistant. From a layer with a pull request and from the Pull Requests tab
   (right-click, the button in its details, or the comment icon on its card, which shows how
-  many conversations it has, as the IDE's own list does). It only reads.
+  many conversations it has, as the IDE's own list does). Resolving is the only thing it changes.
 - **Change Pull Request Base** points a *Wrong base* pull request back to the layer below
   (`gh pr edit <url> --base <branch>`).
 
@@ -274,6 +277,7 @@ It needs:
 | Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
 | Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations and exact Git blobs (read only) |
 | Copy Review Comments… | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (read only) |
+| Resolve / Unresolve conversation | `gh api graphql --hostname <host> -f threadId=<thread> -f query=…resolveReviewThread…` (or `unresolveReviewThread`) |
 | Labels…, final layer | `gh pr edit <url> --add-label … --remove-label …` |
 | Edit Title and Description… | `gh pr view <url> --json body` (read only), then `gh pr edit <url> --title …` (with `--body …` if the description changed) |
 | Checks… (or the Checks badge) | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (read only) |
