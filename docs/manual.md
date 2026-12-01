@@ -80,8 +80,9 @@ cualquier momento.
   comentado con esas líneas marcadas y cada comentario; una sugerencia se ve como diff. **Copy**
   copia un comentario, la conversación, todas las de su archivo o las marcadas (al abrir, las sin
   resolver), en Markdown con el PR, `ruta:líneas`, el código y los comentarios, listo para pegar
-  en un asistente. Se abre desde una capa con PR y desde *Pull Requests* (clic derecho o el botón
-  del detalle). Solo lee.
+  en un asistente. Se abre desde una capa con PR y desde *Pull Requests*: clic derecho, el botón
+  del detalle o el icono de comentarios de su tarjeta, que dice cuántas conversaciones tiene,
+  como la lista del propio IDE. Solo lee.
 - **Cada opción explica lo que hace y el comando que ejecuta** al pasar el ratón: barra,
   menús, botones de las bandas y opciones de los diálogos. Los comandos llevan los datos
   reales (rama, URL del PR), cada uno en su bloque con fondo, y las URLs en azul; los

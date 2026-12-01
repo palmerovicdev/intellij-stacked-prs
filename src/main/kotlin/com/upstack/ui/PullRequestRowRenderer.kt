@@ -10,6 +10,8 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.NamedColorUtil
 import com.upstack.UpstackBundle.message
+import com.upstack.gh.GhCommands
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestState
 import java.awt.BorderLayout
@@ -46,7 +48,13 @@ internal class PullRequestList(
 
     override fun getScrollableTracksViewportWidth() = true
 
-    fun checksAt(point: Point): OpenPullRequest? {
+    fun checksAt(point: Point): OpenPullRequest? = at(point)?.takeIf { Chip.isChecks(it.second) }?.first
+
+    /** The pull request whose review conversations icon is under [point]: a click there opens them. */
+    fun reviewCommentsAt(point: Point): OpenPullRequest? = at(point)?.takeIf { Chip.isReviewComments(it.second) }?.first
+
+    /** The row under [point] and the component of its drawing there: the row is laid out as it is painted. */
+    private fun at(point: Point): Pair<OpenPullRequest, Component?>? {
         val index = locationToIndex(point)
         if (index < 0) return null
         val bounds = getCellBounds(index, index)?.takeIf { it.contains(point) } ?: return null
@@ -57,8 +65,9 @@ internal class PullRequestList(
             if (component is Container) { component.doLayout(); component.components.forEach(::layout) }
         }
         layout(cell)
+        // The label is found also over its icon or the gap between them.
         val under = SwingUtilities.getDeepestComponentAt(cell, point.x - bounds.x, point.y - bounds.y)
-        return pr.takeIf { Chip.isChecks(under) }
+        return pr to under
     }
 
     override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
@@ -73,6 +82,7 @@ internal class PullRequestList(
         val index = locationToIndex(event.point)
         if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
         val pr = model.getElementAt(index)
+        reviewCommentsAt(event.point)?.let { return reviewCommentsHelp(it).html }
         fun escape(text: String) = StringUtil.escapeXmlEntities(text)
         return "<html><b>#${pr.number} ${escape(pr.title)}</b><br>${escape(pr.head)} → ${escape(pr.base)}</html>"
     }
@@ -90,15 +100,21 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
             PullRequestState.CLOSED -> Chip.status(message("status.closed"), StackColors.CLOSED)
             PullRequestState.OPEN -> Chip.status(message(if (value.draft) "status.draft" else "status.open"), if (value.draft) StackColors.DRAFT else StackColors.READY)
         }
+        // Its conversations on the code, as the IDE's own list shows them: only when there are some.
+        val end = JPanel(HorizontalLayout(JBUI.scale(8))).apply {
+            isOpaque = false
+            value.details?.reviewThreads?.takeIf { it > 0 }?.let { add(Chip.reviewComments(it, secondary)) }
+            add(status)
+        }
         val title = JLabel().apply {
             font = JBFont.label().asBold()
             foreground = primary
-            text = fit(value.title, (width - status.preferredSize.width - JBUI.scale(8)).coerceAtLeast(1), this)
+            text = fit(value.title, (width - end.preferredSize.width - JBUI.scale(8)).coerceAtLeast(1), this)
         }
         val header = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             isOpaque = false
             add(title, BorderLayout.CENTER)
-            add(status, BorderLayout.EAST)
+            add(end, BorderLayout.EAST)
         }
         val metadata = listOfNotNull(
             "#${value.number}", value.createdAt?.let(::formatDate)?.let { message("prs.created", it) },
@@ -188,4 +204,11 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
     private fun formatDate(value: String): String = try {
         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.parse(value).atZone(ZoneId.systemDefault()))
     } catch (_: java.time.DateTimeException) { value.take(10) }
+}
+
+/** What the review conversations icon of [pr] says on hover: how many, what a click does and the command it reads with. */
+internal fun reviewCommentsHelp(pr: OpenPullRequest): Help {
+    val count = pr.details?.reviewThreads ?: 0
+    val commands = GitHubRepo.fromPullRequestUrl(pr.url)?.let { listOf(Help.gh(GhCommands.reviewThreads(it, pr.number))) }.orEmpty()
+    return Help(message("help.prs.review.comments", count), commands)
 }

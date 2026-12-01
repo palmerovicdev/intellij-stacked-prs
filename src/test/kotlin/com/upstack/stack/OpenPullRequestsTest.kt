@@ -28,6 +28,16 @@ class OpenPullRequestsTest {
         assertTrue(pr.details!!.hasConflicts)
     }
     @Test
+    fun `reads how many review conversations each pull request has`() {
+        fun node(number: Int, threads: String) = """{"number":$number,"title":"T$number","url":"https://github.com/a/b/pull/$number",
+          "headRefName":"f$number","baseRefName":"dev","isDraft":false,"state":"OPEN"$threads}"""
+        val response = """[{"data":{"repository":{"pullRequests":{"nodes":[${node(1, ",\"reviewThreads\":{\"totalCount\":4}")},${node(2, ",\"reviewThreads\":{\"totalCount\":0}")},${node(3, "")}],"pageInfo":{"hasNextPage":false}}}}}]"""
+        assertEquals(listOf(4, 0, null), OpenPullRequests.parse(response)!!.map { it.details?.reviewThreads })
+        val query = GhCommands.openPullRequests(GitHubRepo("github.com", "a", "b")).single { it.startsWith("query=") }
+        assertTrue(query, query.contains("reviewThreads { totalCount }"))
+    }
+
+    @Test
     fun `listing explicitly selects repository host and paginates`() {
         val args = GhCommands.openPullRequests(GitHubRepo("ghe.example.com", "acme", "store"))
         assertEquals(listOf("api", "graphql", "--paginate", "--slurp", "--hostname", "ghe.example.com"), args.take(6))

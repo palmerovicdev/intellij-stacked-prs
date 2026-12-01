@@ -1,5 +1,6 @@
 package com.upstack.ui
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.util.Key
 import com.intellij.ui.ColorUtil
 import com.intellij.ui.JBColor
@@ -18,6 +19,7 @@ import java.awt.Graphics
 import java.awt.Graphics2D
 import javax.swing.JComponent
 import javax.swing.JLabel
+import javax.swing.SwingConstants
 
 /** Los colores de estado de GitHub, en sus variantes clara y oscura. */
 internal object StackColors {
@@ -126,6 +128,22 @@ internal class Chip(text: String, fg: Color, private val fill: Color, private va
         val CHECKS: Key<Boolean> = Key.create("upstack.checks.chip")
 
         fun isChecks(component: Component?): Boolean = (component as? JComponent)?.getClientProperty(CHECKS) == true
+
+        /**
+         * How many review conversations a pull request has on its code, with the comment icon, as the
+         * IDE's own list shows it. Carries [REVIEW_COMMENTS]: a click on it opens them one by one.
+         */
+        fun reviewComments(count: Int, color: Color): JLabel = JLabel(count.toString(), AllIcons.General.Balloon, SwingConstants.LEADING).apply {
+            font = JBFont.small()
+            foreground = color
+            iconTextGap = JBUI.scale(3)
+            putClientProperty(REVIEW_COMMENTS, true)
+        }
+
+        /** Marks the review conversations of a row, which the list finds under the mouse. */
+        val REVIEW_COMMENTS: Key<Boolean> = Key.create("upstack.review.comments")
+
+        fun isReviewComments(component: Component?): Boolean = (component as? JComponent)?.getClientProperty(REVIEW_COMMENTS) == true
 
         /** Una label de GitHub con su color, pintada como la pinta GitHub. Ver [LabelStyle]. */
         fun label(name: String, hex: String): Chip {

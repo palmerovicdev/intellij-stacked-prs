@@ -7,8 +7,11 @@ import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.wm.RegisterToolWindowTask
+import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.ui.UiInterceptors
+import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
@@ -18,15 +21,26 @@ import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewSubject
 import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreads
+import com.upstack.ui.ChecksDialog
+import com.upstack.ui.Chip
 import com.upstack.ui.PullRequestDetailPanel
+import com.upstack.ui.PullRequestList
+import com.upstack.ui.PullRequestsPanel
 import com.upstack.ui.ReviewChangesDialog
 import com.upstack.ui.ReviewCommentsDialog
+import com.upstack.ui.StackToolWindow
 import java.awt.Component
 import java.awt.Container
+import java.awt.Point
 import java.awt.datatransfer.DataFlavor
+import java.awt.event.ActionEvent
+import java.awt.event.InputEvent
+import java.awt.event.MouseEvent
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JButton
+import javax.swing.JLabel
+import javax.swing.SwingUtilities
 
 /** *Copy Review Comments…*: the conversations one by one, the selected one on the right, and copied with their context. */
 class ReviewCommentsFlowTest : FlowTestCase() {
@@ -36,6 +50,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     private val subject = ReviewSubject(12, "API", "feat/b", "feat/a", Samples.URL_B)
     private var dialog: ReviewCommentsDialog? = null
     private var changes: ReviewChangesDialog? = null
+    private var checks: ChecksDialog? = null
 
     private val threadsJson = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
       {"id":"T1","path":"src/a.kt","line":4,"startLine":3,"originalLine":4,"originalStartLine":3,"diffSide":"RIGHT","isOutdated":false,"isResolved":false,
@@ -60,7 +75,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     override fun tearDown() {
         try {
             onEdt {
-                listOfNotNull(dialog, changes).forEach { if (!it.isDisposed) it.close(DialogWrapper.CANCEL_EXIT_CODE) }
+                listOfNotNull(dialog, changes, checks).forEach { if (!it.isDisposed) it.close(DialogWrapper.CANCEL_EXIT_CODE) }
             }
         } finally {
             super.tearDown()
@@ -239,6 +254,11 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         waitUntil("the changes window opens") { shown.get() != null }
         changes = shown.get()
         waitUntil({ "src/a.kt is shown, not the first file: ${onEdt { shown.get().loadedFile }}" }) { onEdt { shown.get().loadedFile } == "src/a.kt" }
+        gh.respond(GhCommands.prFileContent(github, "README.md", mergeBase), stdout = blob("# Shop\\n"))
+        gh.respond(GhCommands.prFileContent(github, "README.md", head), stdout = blob("# Shop\\nTeh shop\\n"))
+        // Its own Refresh goes back to the first file, as it always did.
+        onEdt { shown.get().refreshAction.actionPerformed(ActionEvent(shown.get(), ActionEvent.ACTION_PERFORMED, "refresh")) }
+        waitUntil({ "Refresh shows the first file: ${onEdt { shown.get().loadedFile }}" }) { onEdt { shown.get().loadedFile } == "README.md" }
     }
 
     fun `test the pull request detail opens the window`() {
@@ -250,6 +270,123 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         onEdt { button!!.doClick() }
         waitUntil("the review comments window opens") { shown.get() != null }
         dialog = shown.get()
+    }
+
+    fun `test the review conversations icon of a pull request row opens the window`() {
+        val list = listedPullRequest()
+        val shown = intercept()
+        val icon = centerOf(list) { Chip.isReviewComments(it) }
+        onEdt {
+            assertTrue(list.getToolTipText(MouseEvent(list, MouseEvent.MOUSE_MOVED, 0, 0, icon.x, icon.y, 0, false))!!.contains("4 review conversations"))
+            click(list, icon, clicks = 1)
+        }
+        waitUntil("the review comments window opens") { shown.get() != null }
+        dialog = shown.get()
+        waitUntil("its conversations are read") { onEdt { dialog!!.isLoaded } }
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog!!))
+    }
+
+    fun `test a double click on the icon opens no detail tab, on the title it does`() {
+        val list = listedPullRequest()
+        val manager = ToolWindowManager.getInstance(project)
+        onEdt { if (manager.getToolWindow(StackToolWindow.ID) == null) manager.registerToolWindow(RegisterToolWindowTask.notClosable(StackToolWindow.ID)) }
+        fun tabs(): Int = onEdt { manager.getToolWindow(StackToolWindow.ID)!!.contentManager.contentCount }
+        val before = tabs()
+        val shown = intercept()
+        val icon = centerOf(list) { Chip.isReviewComments(it) }
+        val title = centerOf(list) { it is JLabel && it.text == "API" }
+        onEdt { click(list, icon, clicks = 2) }
+        waitUntil("the first click opens the review comments window") { shown.get() != null }
+        dialog = shown.get()
+        onEdt { click(list, title, clicks = 2) }
+        // Events run in order: a tab from the icon would have come before the title's one.
+        waitUntil({ "the title opens its detail tab: ${tabs()}" }) { tabs() > before }
+        assertEquals(before + 1, tabs())
+    }
+
+    fun `test the checks chip of a row with the icon still opens the checks`() {
+        val list = listedPullRequest()
+        val shown = AtomicReference<ChecksDialog>()
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<ChecksDialog>(ChecksDialog::class.java) {
+            override fun doIntercept(component: ChecksDialog) = shown.set(component)
+        })
+        val chip = centerOf(list) { Chip.isChecks(it) }
+        onEdt { click(list, chip, clicks = 1) }
+        waitUntil("the checks window opens") { shown.get() != null }
+        checks = shown.get()
+    }
+
+    /** The Pull Requests tab with #12, which has 4 review conversations and failed checks. */
+    private fun listedPullRequest(): PullRequestList {
+        val node = """{"number":12,"title":"API","url":"${Samples.URL_B}","headRefName":"feat/b","baseRefName":"feat/a","isDraft":false,"state":"OPEN",
+          "author":{"login":"alice"},"reviewThreads":{"totalCount":4},
+          "labels":{"nodes":[],"labelPageInfo":{"hasNextPage":false}},"assignees":{"nodes":[],"assigneePageInfo":{"hasNextPage":false}},
+          "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}"""
+        gh.respond(pullRequestsPage(github), stdout = """[{"data":{"repository":{"pullRequests":{"nodes":[$node],"pageInfo":{"hasNextPage":false}}}}}]""")
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson)
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
+        val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        onEdt { refresh.doClick() }
+        waitUntil("the pull request is listed") { onEdt { list.model.size == 1 } }
+        return list
+    }
+
+    /** The middle of the first part of row 0 that [pick] chooses, laid out as the row is painted. */
+    private fun centerOf(list: PullRequestList, pick: (Component) -> Boolean): Point = onEdt {
+        list.setSize(360, 400)
+        val bounds = requireNotNull(list.getCellBounds(0, 0))
+        val cell = list.cellRenderer.getListCellRendererComponent(list, list.model.getElementAt(0), 0, false, false)
+        cell.setBounds(0, 0, bounds.width, bounds.height)
+        fun layout(component: Component) {
+            if (component is Container) { component.doLayout(); component.components.forEach(::layout) }
+        }
+        layout(cell)
+        val part = descendants(cell).first(pick)
+        val center = SwingUtilities.convertPoint(part, part.width / 2, part.height / 2, cell)
+        Point(bounds.x + center.x, bounds.y + center.y)
+    }
+
+    /** Presses, releases and clicks the left button [clicks] times at [point], as a real click does. */
+    private fun click(list: Component, point: Point, clicks: Int) {
+        val time = System.currentTimeMillis()
+        for (count in 1..clicks) {
+            list.dispatchEvent(MouseEvent(list, MouseEvent.MOUSE_PRESSED, time, InputEvent.BUTTON1_DOWN_MASK, point.x, point.y, count, false, MouseEvent.BUTTON1))
+            list.dispatchEvent(MouseEvent(list, MouseEvent.MOUSE_RELEASED, time, 0, point.x, point.y, count, false, MouseEvent.BUTTON1))
+            list.dispatchEvent(MouseEvent(list, MouseEvent.MOUSE_CLICKED, time, 0, point.x, point.y, count, false, MouseEvent.BUTTON1))
+        }
+    }
+
+    fun `test a failed Refresh keeps the conversations, the selection and the checks`() {
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson, times = 1)
+        gh.respond(GhCommands.reviewThreads(github, 12), exit = 1, stderr = "HTTP 502: Bad Gateway")
+        val dialog = open(respond = false)
+        onEdt { dialog.select("src/a.kt:10"); dialog.toggle("src/a.kt:3-4") }
+        assertEquals("Copy Selected (2)", onEdt { dialog.copySelectedText })
+        onEdt { dialog.refresh() }
+        waitUntil({ "the refresh fails: ${onEdt { dialog.shownStatus }}" }) { onEdt { dialog.shownStatus }.startsWith("Could not") }
+        assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
+        assertEquals("src/a.kt:10", onEdt { dialog.selected })
+        assertEquals("Copy Selected (2)", onEdt { dialog.copySelectedText })
+    }
+
+    fun `test the comments read from a second page are shown and copied`() {
+        val first = threadsJson.replace(""""totalCount":1,"nodes":[{"id":"C3",""", """"totalCount":3,"nodes":[{"id":"C3",""")
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = first)
+        gh.respond(GhCommands.reviewThreadComments(github, "T2"), stdout = """[{"data":{"node":{"id":"T2","comments":{"nodes":[
+          {"id":"C3","body":"Nit: spacing","url":"https://github.com/acme/shop/pull/12#discussion_r3","author":{"login":"carol"},"createdAt":"2026-11-29T10:00:00Z","diffHunk":"@@ -9,1 +9,2 @@\n nine\n+ten"},
+          {"id":"C10","body":"second","url":"u10","author":{"login":"dan"},"createdAt":"2026-11-30T10:00:00Z","diffHunk":"@@ -9,1 +9,2 @@\n nine\n+ten"},
+          {"id":"C11","body":"third\r\n```suggestion\r\nlet x\r\n```","url":"u11","author":null,"createdAt":"2026-11-30T11:00:00Z","diffHunk":"@@ -9,1 +9,2 @@\n nine\n+ten"}],
+          "pageInfo":{"hasNextPage":false}}}}}]""")
+        val dialog = open(respond = false)
+        onEdt { dialog.select("src/a.kt:10") }
+        val texts = texts(dialog)
+        for (expected in listOf("carol", "second", "dan", "third", "Deleted user", "let x", "ten")) assertTrue("“$expected” in\n$texts", texts.contains(expected))
+        assertFalse(texts.contains('\r'))
+        click(dialog, "Copy conversation")
+        assertFalse(clipboard().contains('\r'))
+        assertTrue(clipboard().contains("**@dan** (1 day ago):\nsecond"))
+        assertTrue(clipboard().contains("**@ghost** (23 hours ago):\nthird\n```suggestion\nlet x\n```"))
     }
 
     private fun blob(text: String): String = """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":false,"text":"$text"}}}}"""

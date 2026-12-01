@@ -158,7 +158,8 @@ is approved, why did the rebase stop.
   conversation, every conversation of its file, or the checked ones (the unresolved ones when it
   opens), as Markdown with the pull request, `path:lines`, the code and the comments, ready to
   paste into an assistant. From a layer with a pull request and from the Pull Requests tab
-  (right-click, or the button in its details). It only reads.
+  (right-click, the button in its details, or the comment icon on its card, which shows how
+  many conversations it has, as the IDE's own list does). It only reads.
 - **Change Pull Request Base** points a *Wrong base* pull request back to the layer below
   (`gh pr edit <url> --base <branch>`).
 

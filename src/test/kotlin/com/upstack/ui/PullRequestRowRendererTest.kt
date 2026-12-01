@@ -41,6 +41,36 @@ class PullRequestRowRendererTest : BasePlatformTestCase() {
         assertEquals(pr, list.checksAt(Point(bounds.x + position.x, bounds.y + position.y)))
     }
 
+    fun `test the card shows its review conversations and a click on them is found`() {
+        fun pr(threads: Int?) = OpenPullRequest(
+            7, "Editor", "https://github.com/a/b/pull/7", "feature/editor", "dev", false, "victor", "2026-11-25T10:00:00Z",
+            PrDetails(7, "Editor", "https://github.com/a/b/pull/7", PrState.OPEN, false, null, ChecksState.SUCCESS, emptyList(), "dev", reviewThreads = threads),
+        )
+        val list = PullRequestList(CollectionListModel(listOf(pr(3))))
+        list.setSize(320, 300)
+        val cell = list.cellRenderer.getListCellRendererComponent(list, pr(3), 0, false, false)
+        val bounds = requireNotNull(list.getCellBounds(0, 0))
+        cell.setBounds(0, 0, bounds.width, bounds.height)
+        fun layout(component: Component) {
+            if (component is Container) { component.doLayout(); component.components.forEach(::layout) }
+        }
+        layout(cell)
+        val comments = descendants(cell).single { Chip.isReviewComments(it) } as JLabel
+        assertEquals("3", comments.text)
+        assertNotNull(comments.icon)
+        val position = SwingUtilities.convertPoint(comments, comments.width / 2, comments.height / 2, cell)
+        val point = Point(bounds.x + position.x, bounds.y + position.y)
+        assertEquals(pr(3), list.reviewCommentsAt(point))
+        assertNull(list.checksAt(point))
+        val checks = descendants(cell).single { Chip.isChecks(it) }
+        val onChecks = SwingUtilities.convertPoint(checks, checks.width / 2, checks.height / 2, cell)
+        assertNull(list.reviewCommentsAt(Point(bounds.x + onChecks.x, bounds.y + onChecks.y)))
+        for (none in listOf(0, null)) {
+            val other = list.cellRenderer.getListCellRendererComponent(list, pr(none), 0, false, false)
+            assertTrue(descendants(other).none { Chip.isReviewComments(it) })
+        }
+    }
+
     fun `test the card shows the source branch and marks the one checked out`() {
         val pr = OpenPullRequest(7, "Title", "https://github.com/a/b/pull/7", "feat/x", "main", false, "victor", "2026-11-25T10:00:00Z")
         val other = OpenPullRequest(8, "Other", "https://github.com/a/b/pull/8", "feat/y", "main", false, "victor", "2026-11-25T10:00:00Z")

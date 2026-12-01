@@ -292,7 +292,7 @@ object GhCommands {
         "query(\$owner: String!, \$name: String!, \$endCursor: String) { " +
             "repository(owner: \$owner, name: \$name) { pullRequests(states: OPEN, first: 100, after: \$endCursor) { " +
             "nodes { number title url state headRefName baseRefName isDraft author { login } createdAt " +
-            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } " +
             "labels(first: 100) { nodes { name color } labelPageInfo: pageInfo { hasNextPage endCursor } } " +
             "assignees(first: 100) { nodes { login } assigneePageInfo: pageInfo { hasNextPage endCursor } } " +
             "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } " +

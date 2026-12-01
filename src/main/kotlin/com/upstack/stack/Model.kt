@@ -143,6 +143,8 @@ data class PrDetails(
      * (`mergeStateStatus: BEHIND`).
      */
     val isBehind: Boolean = false,
+    /** Its review conversations on the code (`reviewThreads.totalCount`); null when the read did not ask for them. */
+    val reviewThreads: Int? = null,
 ) {
     fun hasLabel(name: String): Boolean = labels.any { it.name.equals(name, ignoreCase = true) }
 }

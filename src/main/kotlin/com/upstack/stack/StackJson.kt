@@ -85,6 +85,7 @@ object StackJson {
             // GitHub calcula las dos cosas en segundo plano: mientras tanto dice UNKNOWN.
             hasConflicts = pr.string("mergeable") == "CONFLICTING",
             isBehind = pr.string("mergeStateStatus") == "BEHIND",
+            reviewThreads = pr.obj("reviewThreads")?.int("totalCount"),
         )
     }
 

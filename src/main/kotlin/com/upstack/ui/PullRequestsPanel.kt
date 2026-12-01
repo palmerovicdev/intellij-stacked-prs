@@ -212,6 +212,12 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         list.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(event: MouseEvent) {
                 if (event.clickCount != 1 || !SwingUtilities.isLeftMouseButton(event)) return
+                list.reviewCommentsAt(event.point)?.let { pr ->
+                    list.setSelectedValue(pr, false)
+                    currentTarget()?.let { StackFlows.showReviewComments(project, it) }
+                    event.consume()
+                    return
+                }
                 val pr = list.checksAt(event.point) ?: return
                 list.setSelectedValue(pr, false)
                 currentTarget()?.let { StackFlows.showChecks(project, it) }
@@ -220,7 +226,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         })
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean {
-                if (list.checksAt(event.point) != null) return false
+                if (list.checksAt(event.point) != null || list.reviewCommentsAt(event.point) != null) return false
                 val index = list.locationToIndex(event.point)
                 if (index < 0 || list.getCellBounds(index, index)?.contains(event.point) != true) return false
                 val pr = list.model.getElementAt(index)
