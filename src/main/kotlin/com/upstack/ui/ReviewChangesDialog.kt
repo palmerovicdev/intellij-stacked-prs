@@ -137,7 +137,10 @@ internal class ReviewChangesDialog(
                     commentArea.text = formatThreads(result.snapshot.threads)
                     commentArea.caretPosition = 0
                     model.replaceAll(result.snapshot.files)
-                    if (model.size > 0) files.selectedIndex = indexOf(focusFile).takeIf { it >= 0 } ?: 0
+                    // The file asked for, once: the next Refresh goes back to the first one.
+                    val asked = indexOf(focusFile)
+                    focusFile = null
+                    if (model.size > 0) files.selectedIndex = asked.takeIf { it >= 0 } ?: 0
                     else {
                         summary.text = message("review.changes.no.files")
                         diff.setRequest(MessageDiffRequest(message("review.changes.no.files")))
@@ -205,10 +208,10 @@ internal class ReviewChangesDialog(
         }
     }
 
-    /** Shows [path] once the changes are read, or now if they are. */
+    /** Shows [path] now if the changes are read, else once they are. A Refresh goes back to the first file. */
     internal fun showFile(path: String) {
-        focusFile = path
-        indexOf(path).takeIf { it >= 0 }?.let { files.selectedIndex = it }
+        if (snapshot == null) focusFile = path
+        else indexOf(path).takeIf { it >= 0 }?.let { files.selectedIndex = it }
     }
 
     private fun indexOf(path: String?): Int = if (path == null) -1 else model.items.indexOfFirst { it.newPath == path || it.oldPath == path }

@@ -172,6 +172,12 @@ class ReviewReportTest {
         )
         assertEquals(listOf(ReviewReport.BodyPart.Text("```kotlin\nval a = 1\n```")), ReviewReport.parts("```kotlin\nval a = 1\n```"))
         assertEquals(listOf(ReviewReport.BodyPart.Suggestion(emptyList())), ReviewReport.parts("```suggestion\n```"))
+        // The older form GitHub still keeps in some comments: the range after a colon.
+        assertEquals(listOf(ReviewReport.BodyPart.Suggestion(listOf("x"))), ReviewReport.parts("```suggestion:-0+0\nx\n```"))
+        // Anything else after the word is another block, kept in the text.
+        for (other in listOf("```suggestionx\nx\n```", "```suggestion:abc\nx\n```")) {
+            assertEquals(listOf(ReviewReport.BodyPart.Text(other)), ReviewReport.parts(other))
+        }
     }
 
     @Test

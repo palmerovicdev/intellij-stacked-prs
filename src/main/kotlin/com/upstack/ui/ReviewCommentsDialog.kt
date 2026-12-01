@@ -112,7 +112,9 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private val number = target.number.toString()
     private val prTitle = (target.details?.title ?: target.listTitle)?.takeIf { it.isNotBlank() }
     private val head: String? = target.listBranch ?: target.selection?.layer?.branch
-    private val base: String? = target.listBase ?: target.selection?.let { it.state.snapshot.parentOf(it.layer) }
+    // The base on GitHub when known; for a layer, else the one below it.
+    private val base: String? = target.details?.baseRef?.takeIf { it.isNotBlank() } ?: target.listBase
+        ?: target.selection?.let { it.state.snapshot.parentOf(it.layer) }
     private val subject = ReviewSubject(target.number, prTitle, head, base, target.url)
 
     private val header = WrappingText(listOfNotNull("#$number", prTitle).joinToString(" · "))
@@ -149,6 +151,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
 
     /** The conversation shown on the right, by id; it stays selected when they are read again or filtered. */
     private var selectedId: String? = null
+    private var builtId: String? = null
 
     /** When "3 days ago" is counted from. */
     internal var now: () -> Instant = Instant::now
@@ -466,12 +469,23 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         rebuild()
     }
 
+    /** Shows the selected conversation on the right: from the top for another one, where it was for the same one. */
     private fun rebuild() {
+        val id = selectedId
+        val viewport = detailScroll?.viewport
+        val position = viewport?.viewPosition?.takeIf { id != null && id == builtId }
         detail.removeAll()
         selectedThread()?.let { detailOf(it).forEach(detail::add) }
+        builtId = id
         detail.revalidate()
         detail.repaint()
-        detailScroll?.viewport?.let { viewport -> onEdt { viewport.viewPosition = Point(0, 0) } }
+        if (viewport != null) {
+            val y = position?.y ?: 0
+            onEdt {
+                val most = (viewport.view?.height ?: 0) - viewport.height
+                viewport.viewPosition = Point(0, y.coerceIn(0, maxOf(0, most)))
+            }
+        }
     }
 
     private fun detailOf(thread: ReviewThread): List<JComponent> = buildList {

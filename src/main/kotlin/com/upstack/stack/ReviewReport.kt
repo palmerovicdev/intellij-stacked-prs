@@ -25,7 +25,8 @@ object ReviewReport {
 
     private const val DELETED_AUTHOR = "ghost"
     private val HEADER = Regex("""^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@""")
-    private val SUGGESTION = Regex("""(`{3,})suggestion""")
+    // `suggestion:-0+0` is the older form, with the range it replaces.
+    private val SUGGESTION = Regex("""(`{3,})suggestion(?::[-+0-9]*)?""")
 
     fun conversations(subject: ReviewSubject, threads: List<ReviewThread>, now: Instant): String {
         val head = buildList {
