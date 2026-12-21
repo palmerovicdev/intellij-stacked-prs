@@ -71,6 +71,21 @@ is approved, why did the rebase stop.
   **Refresh**; never while a command runs. Set the interval in *Settings → Version Control →
   Upstack → Refresh the stack every*: 0 turns it off, otherwise at least 10 seconds.
 
+### Every pull request, and its stack
+
+![The Pull Requests tab with the cards of the repository's pull requests, and the layers of stack #485 listed over it: #484, #483, #482, which is the one it was opened from, and #481, with main as the base](docs/marketplace/11-every-pull-request-and-its-stack.png)
+
+- The **Pull Requests** tab lists the pull requests of the repository as cards: state, author,
+  branch (the one checked out is marked), review, checks, conflicts, size, labels and how many
+  review conversations each has. Search, filter by status, author, label, assignee or review,
+  sort by date, and **Load more**. It refreshes on its own at the same interval as the stack.
+- A pull request in a stack shows where it is, as on GitHub: **1/4**. Click it to see every
+  layer, from the top one down to the base branch, and choose one to check out its branch. The
+  stack is read from GitHub, so it doesn't have to be on your machine: a branch you don't have
+  yet is fetched.
+- Double-click a card to open the pull request in its own tab: its changed files as a tree, each
+  diff with the review conversations next to their lines.
+
 ### Start a stack, add layers
 
 ![The New Stack dialog based on main with three layers, search/fuzzy-matching, search/typo-tolerance and search/results-page, drawn as a graph above the gh stack init command it will run; below it, Add Layer creating refunds/refund-emails on top of refunds/audit-log and committing all current changes, with its gh stack top && gh stack add command](docs/marketplace/03-start-a-stack.png)
@@ -276,6 +291,9 @@ It needs:
 | Change Pull Request Base | `gh pr edit <url> --base <layer below>` |
 | Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
 | Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations and exact Git blobs (read only) |
+| Pull Requests tab | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (read only) |
+| Layers of a pull request's stack (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (read only) |
+| Check out one of those layers | `git checkout <branch>`, or `gh pr checkout <url>` if the branch isn't local |
 | Copy Review Comments… | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (read only) |
 | Resolve / Unresolve conversation | `gh api graphql --hostname <host> -f threadId=<thread> -f query=…resolveReviewThread…` (or `unresolveReviewThread`) |
 | Labels…, final layer | `gh pr edit <url> --add-label … --remove-label …` |

@@ -103,6 +103,25 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.16.0 &mdash; Every pull request of the repository, and its stack</h3>
+            <ul>
+              <li><b>Pull Requests tab.</b> The pull requests of the repository as cards: state, author,
+                branch, review, checks, conflicts, size, labels and review conversations. Search, filter by
+                status, author, label, assignee or review, sort by date, and <b>Load more</b>. It refreshes on
+                its own while it is on screen.</li>
+              <li><b>Go through a stack as on GitHub.</b> A pull request in a stack shows where it is
+                (<i>1/4</i>). Click it to see every layer, from the top one down to the base branch, and check
+                out any of them (<code>git checkout</code>, or <code>gh pr checkout</code> when its branch is
+                not on your machine yet).</li>
+              <li><b>A tab per pull request.</b> Double-click a card to see its changed files as a tree and
+                open each diff with the review conversations next to their lines.</li>
+              <li><b>Copy Review Comments&hellip;</b> The review conversations one by one, by file, with their
+                code and rendered as on GitHub. Resolve or unresolve them, and copy one, a file's or the checked
+                ones as Markdown, ready to paste into an assistant.</li>
+              <li><b>Checks step by step.</b> The checks window lists the steps of each GitHub Actions job and
+                opens the log of each one, with the errors of the failed step at the top. <b>Copy failure</b>
+                copies them with their context.</li>
+            </ul>
             <h3>0.15.12 &mdash; Pull request templates and a Markdown file per layer</h3>
             <ul>
               <li><b>Templates.</b> <b>Settings | Version Control | Upstack | Pull request templates</b>

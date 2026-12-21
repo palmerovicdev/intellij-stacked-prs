@@ -49,6 +49,12 @@
       "labels": ["ux", "stack-final"]
     }
   },
+  "otherPulls": [
+    {"number": 479, "head": "search/typo-tolerance", "title": "Find products when the name has a typo", "author": "noa-lin",
+     "review": "APPROVED", "checks": "SUCCESS", "labels": ["ux"], "additions": 86, "deletions": 12, "threads": 2},
+    {"number": 476, "head": "cart/keep-after-login", "title": "Keep the cart after signing in", "author": "teo-marsh",
+     "review": "REVIEW_REQUIRED", "checks": "FAILURE", "labels": ["bug"], "additions": 31, "deletions": 9}
+  ],
   "scenarios": {
     "default": {},
     "publish": {

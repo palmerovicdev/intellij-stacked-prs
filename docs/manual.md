@@ -74,6 +74,16 @@ cualquier momento.
   diff no admite comentarios en línea, la lista sigue disponible. Se leen revisiones, archivos,
   blobs e hilos de GitHub con `gh`; esta ventana no modifica el repositorio ni publica una
   revisión.
+- **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
+  autor, label, asignado y review), orden por fecha y *Load more*. Doble clic abre el PR en su
+  propia pestaña, con sus archivos en árbol y sus diffs.
+- **La pila de un PR, como en GitHub**: un PR apilado enseña su posición (**1/4**, contando desde
+  la base) en su tarjeta. Al pulsarla salen todas las capas, la de arriba primero
+  y la rama base al final; con las flechas e Intro, o con un clic, se hace checkout de la rama
+  de la elegida. Se lee de GitHub en ese momento: vale para pilas que no están en local y para
+  capas que la lista no ha cargado u oculta un filtro. Una rama local cambia con el checkout del
+  IDE; una que aún no está la trae `gh pr checkout`. Si el servidor no tiene pilas (un GitHub Enterprise anterior), la lista se vuelve a
+  pedir sin esos campos y las tarjetas salen sin posición.
 - **Copy Review Comments…** lista las conversaciones de revisión del PR una por una,
   agrupadas por archivo, primero las sin resolver (con filtros para las resueltas, todas, las
   desactualizadas y por texto). La seleccionada muestra su archivo y sus líneas, el código
@@ -200,6 +210,9 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Borrar la capa de arriba sin PR | `git switch <capa de debajo>` si estás en ella, `gh stack unstack --local`, `gh stack init --base <trunk> <demás capas>`, `git branch -D <rama>` (y `git push origin --delete <rama>`) |
 | Renombrar la rama de una capa sin PR | `gh stack unstack --local`, `gh api --method POST repos/OWNER/REPO/branches/<rama>/rename -f new_name=<nueva>` si está en GitHub, `git branch -m`, `gh stack init` con el nombre nuevo |
 | Título de un PR | `gh pr edit <url> --title …` |
+| Pestaña Pull Requests | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (solo lee) |
+| Capas de la pila de un PR (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (solo lee) |
+| Checkout de una de esas capas | `git checkout <rama>`, o `gh pr checkout <url>` si la rama no está en local |
 | Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
 | Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |
 | Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (solo lee) |

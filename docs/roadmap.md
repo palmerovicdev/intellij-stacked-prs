@@ -70,6 +70,7 @@ hecha y el plugin salga al Marketplace (P40).
 | *Back to Stacks*: de las capas a la lista de pilas sin cambiar de rama; en el trunk, la lista de entrada                                               | `0.13.0`                |
 | *Publish as Draft / Ready…* en cualquier capa sin PR, aunque haya capas sin PR encima                                                                  | `0.14.0`                |
 | *Add Layer…* sugiere todas las ramas, locales y remotas, sin pedirlas; una solo remota se sigue en local antes de adoptarla                            | `0.14.0`                |
+| Pestaña Pull Requests, con la pila de cada PR (*1/4*) para el checkout de una capa, y una pestaña por PR                                                  | `0.16.0`                |
 
 ---
 

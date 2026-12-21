@@ -14,6 +14,11 @@
                 trunk, with each layer's pull request, draft or ready state, labels, review
                 decision and CI status. <b>Back to Stacks</b> lists every local stack without
                 changing branch.</li>
+            <li><b>Pull Requests tab</b>: every pull request of the repository as a card, with search,
+                filters and sorting. One that is in a stack shows where (<i>1/4</i>): click it to see
+                every layer as on GitHub and check out any of them, even if the stack is not on your machine.
+                Each pull request opens in its own tab, with its files and the review conversations
+                next to their lines.</li>
             <li><b>Start a stack</b>, <b>add a layer</b> on top (a new branch or an existing
                 one, local or remote, optionally committing your changes), <b>publish</b> choosing layer by layer which pull requests are ready for
                 review and the title of the new ones, a single layer from its menu, or in one go as <b>drafts</b>
@@ -34,9 +39,9 @@
                 below, the same changes its pull request shows. A pull request whose base on GitHub is
                 not the layer below is marked <i>Wrong base</i>, and one click points it back.</li>
             <li><b>Checks</b>: click a layer's Checks badge to see every check of its pull request.
-                On a failed one, <b>why it failed</b> (the last lines of the log of the failed steps),
-                <b>re-run</b> it (GitHub Actions only, <code>gh run rerun --failed</code>; other apps
-                re-run their own checks) or open it on GitHub.</li>
+                For GitHub Actions, the steps of the job and the log of each one, with the errors of the
+                failed step at the top and <b>Copy failure</b> to copy them. <b>Re-run</b> a failed one (GitHub Actions only, <code>gh run rerun --failed</code>; other apps
+                re-run their own checks) or open any on GitHub.</li>
             <li><b>Copy Review Comments</b>: the review conversations of a pull request one by one, by
                 file, with the code each one is on and each comment rendered as on GitHub. Resolve or
                 unresolve a conversation, and copy one comment, a conversation, a file's or the

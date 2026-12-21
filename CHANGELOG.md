@@ -3,6 +3,25 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.16.0 — Todos los PRs del repositorio, y su pila
+
+- **Pestaña Pull Requests.** Los PRs del repositorio en tarjetas: estado, autor, rama, review,
+  checks, conflictos, tamaño, labels y conversaciones de revisión. Con búsqueda, filtros (estado,
+  autor, label, asignado y review), orden por fecha y *Load more*; se refresca sola mientras está
+  en pantalla. Cuántos PRs lee cada vez se elige en Settings.
+- **Recorrer la pila como en GitHub.** Un PR apilado enseña su posición (*1/4*). Al pulsarla sale
+  la pila entera, de la capa de arriba a la rama base, leída de GitHub: no hace falta tenerla en
+  local. Elegir una capa hace checkout de su rama (`git checkout`, o `gh pr checkout` si aún no está en
+  local), aunque la lista no la tenga cargada o la oculte un filtro. En un GitHub Enterprise sin
+  pilas la lista funciona igual, sin la posición.
+- **Una pestaña por PR.** Doble clic en una tarjeta: sus archivos en árbol y el diff de cada uno,
+  con las conversaciones de revisión junto a sus líneas.
+- **Copy Review Comments…** Las conversaciones de revisión una por una, por archivo, con su código
+  y como las muestra GitHub. Se resuelven o se reabren, y se copian (una, las de un archivo o las
+  marcadas) en Markdown para pegarlas en un asistente.
+- **Checks paso a paso.** La ventana de checks lista los pasos de cada job de GitHub Actions y abre
+  el log de cada uno, con los errores del que falló arriba. *Copy failure* los copia con su contexto.
+
 ## 0.15.12 — Plantillas de PR y un md por capa
 
 - **Plantillas.** *Settings → Version Control → Upstack → Pull request templates*: una lista de

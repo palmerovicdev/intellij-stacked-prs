@@ -240,6 +240,13 @@ Thread.start("upstack-shots") {
             say("dialog '$part': ${d != null}; windows ${windows()}")
             d
         }
+        // The branch fields are editors with completion, not JTextField.
+        def branchField = { Component d -> edt { all(d).find { it.getClass().name.endsWith("TextFieldWithCompletion") && it.showing } } }
+        def setBranches = { Component d, String text ->
+            def f = branchField(d)
+            say("branch field: ${f?.getClass()?.simpleName}")
+            edt { f?.text = text }
+        }
         def closeDialog = { Window d ->
             if (d == null) return
             edt {
@@ -385,8 +392,12 @@ Thread.start("upstack-shots") {
                 edt { pl.selectedIndex = i ?: 0 }
                 pause(600)
                 def b = edt { pl.getCellBounds(i ?: 0, i ?: 0) }
-                edt { hover(pl, (int) b.x + 60, (int) b.y + 8) }
-                pause(2500)
+                // The real mouse over the menu takes the selection away: again until the help is up.
+                for (int n = 0; n < 4; n++) {
+                    edt { pl.selectedIndex = i ?: 0; hover(pl, (int) b.x + 60 + n, (int) b.y + 8) }
+                    pause(2500)
+                    if (edt { Window.windows.count { it.showing && it.getClass().simpleName == "HeavyWeightWindow" } } > 1 && edt { pl.selectedIndex } == i) break
+                }
                 say("windows with menu: ${windows()}")
                 shot("03-layer-menu", frame)
                 i = itemIndex(pl, "Merge Up to Here")
@@ -397,6 +408,41 @@ Thread.start("upstack-shots") {
                 shot("03-layer-menu-merge", frame)
             }
             closePopups()
+        }
+
+        step("pull requests") {
+            def cm = tw.contentManager
+            edt { cm.setSelectedContent(cm.contents.find { it.displayName == "Pull Requests" }); tw.stretchWidth(160) }
+            def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+            for (int i = 0; i < 40 && !(edt { prs()?.model?.size }); i++) pause(500)
+            def l = prs()
+            def row = edt { (0..<l.model.size).find { l.model.getElementAt(it).number == 482 } }
+            edt { l.selectedIndex = row }
+            pause(1500)
+            geom("pr-window", toolRect())
+            geom("pr-rows", edt { SwingUtilities.convertRectangle(l, l.getCellBounds(0, 4), frame.rootPane) })
+            shot("17-pull-requests", frame)
+            // The stack pill of that card, wherever its row is laid out.
+            def at = edt {
+                def r = l.getCellBounds(row, row)
+                def hits = []
+                for (int x = r.x; x < r.x + r.width; x += 2) for (int y = r.y; y < r.y + r.height; y += 2) {
+                    if (l.stackAt(new Point(x, y)) != null) hits << new Point(x, y)
+                }
+                hits ? hits[hits.size().intdiv(2)] : null
+            }
+            say("stack pill at $at")
+            press(l, (int) at.x, (int) at.y, MouseEvent.BUTTON1, false)
+            def layers = null
+            for (int i = 0; i < 40 && !layers; i++) { pause(500); def pl = popupList(); if (edt { pl?.model?.size } == 4) layers = pl }
+            pause(800)
+            shot("18-stack-popup", frame)
+            closePopups()
+            edt {
+                cm.setSelectedContent(cm.contents.find { it.displayName == "Stack" })
+                tw.stretchWidth(-160)
+            }
+            pause(1000)
         }
 
         step("toolbar tooltip") {
@@ -417,10 +463,9 @@ Thread.start("upstack-shots") {
             later { flows.initStack(project, null) }
             def d = dialogTitled("New Stack")
             if (d != null) {
-                def fieldOf = edt { all(d).find { it instanceof JTextField && it.showing && it.editable } }
-                edt { fieldOf?.text = "search/fuzzy-matching search/typo-tolerance search/results-page" }
+                setBranches(d, "search/fuzzy-matching search/typo-tolerance search/results-page")
                 pause(500)
-                edt { d.setSize((int) d.width + 140, (int) d.height); d.validate(); fieldOf?.caretPosition = 0 }
+                edt { d.setSize((int) d.width + 140, (int) d.height); d.validate() }
                 pause(1500)
                 dumpTree("new stack", d)
                 shot("05-new-stack", d)
@@ -434,15 +479,14 @@ Thread.start("upstack-shots") {
             later { flows.addLayer(project) }
             def d = dialogTitled("Add Layer")
             if (d != null) {
-                def fields = edt { all(d).findAll { it instanceof JTextField && it.showing } }
                 def box = edt { all(d).find { it instanceof JCheckBox && it.showing } }
-                edt {
-                    if (fields) fields[0].text = "refunds/refund-emails"
-                    box?.doClick()
-                }
+                setBranches(d, "refunds/refund-emails")
+                edt { box?.doClick() }
                 pause(500)
-                fields = edt { all(d).findAll { it instanceof JTextField && it.showing } }
-                edt { if (fields.size() > 1) fields[1].text = "Email the customer when a refund goes through" }
+                def subject = edt { all(d).find { it instanceof JTextField && it.showing } }
+                edt { subject?.text = "Email the customer when a refund goes through" }
+                pause(500)
+                edt { d.setSize(Math.max((int) d.width, 672), (int) d.height); d.validate() }
                 pause(1500)
                 dumpTree("add layer", d)
                 shot("06-add-layer", d)
@@ -641,10 +685,23 @@ Thread.start("upstack-shots") {
                     all(d).each { c ->
                         def t = textOf(c)
                         if (t != null && t.contains("$TOOLS/gh") && c.metaClass.respondsTo(c, "setText", String)) {
-                            c.text = t.replace("$TOOLS/gh", "/opt/homebrew/bin/gh")
+                            // The settings labels add the <html> themselves and refuse a text that has it.
+                            c.text = t.replace("$TOOLS/gh", "/opt/homebrew/bin/gh").replaceAll(/(?s)<head>.*?<\/head>|<\/?(html|body)[^>]*>/, "").trim()
                         }
                     }
                     d.validate()
+                }
+                pause(800)
+                // Down to the last section, with the row where the crop starts at the top.
+                edt {
+                    def content = all(d).findAll { it.getClass().simpleName == "DialogPanel" }.max { it.height }
+                    def view = SwingUtilities.getAncestorOfClass(JViewport, content)
+                    def first = all(content).find { textOf(it)?.startsWith("After a commit on a lower layer") }
+                    int top = SwingUtilities.convertPoint(first.parent, first.location, content).y - 14
+                    d.setSize(860, (int) d.height - (int) view.height + content.height - top)
+                    d.validate()
+                    view.viewPosition = new Point(0, content.height - view.height)
+                    say("settings from $top of ${content.height}, view ${view.height}")
                 }
                 pause(800)
                 dumpTree("settings", d)
