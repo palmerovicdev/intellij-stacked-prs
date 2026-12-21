@@ -188,6 +188,13 @@ internal class PagePanel(private val top: JComponent, private val side: JCompone
         listOf(top, side, bottom).forEach(::add)
     }
 
+    /** With its side folded to one line, the rest takes the whole width under it. */
+    var sideFolded = false
+        set(value) {
+            field = value
+            revalidate()
+        }
+
     val isWide: Boolean get() = width >= JBUI.scale(WIDE)
 
     private fun arrange(width: Int, apply: Boolean): Int {
@@ -201,6 +208,10 @@ internal class PagePanel(private val top: JComponent, private val side: JCompone
         }
         if (width >= JBUI.scale(WIDE)) {
             val sideWidth = JBUI.scale(SIDE)
+            if (sideFolded) {
+                val under = place(side, width - pad - sideWidth, pad, sideWidth) + gap
+                return place(bottom, pad, place(top, pad, under, width - 2 * pad) + gap, width - 2 * pad) + pad
+            }
             val main = width - 2 * pad - 2 * gap - sideWidth
             val below = place(bottom, pad, place(top, pad, pad, main) + gap, main)
             return maxOf(below, place(side, width - pad - sideWidth, pad, sideWidth)) + pad

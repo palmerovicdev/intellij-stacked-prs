@@ -15,15 +15,25 @@ import com.upstack.stack.ReviewThread
 import java.time.Instant
 import javax.swing.JComponent
 
+/** What of the side can be folded: all of it, or only its activity. */
+internal enum class SidePart { ALL, ACTIVITY }
+
 /** The right side of the page of a pull request: who and what it is linked to, and what can be done with it. */
-internal class PageSide(private val page: PrPage) {
+internal class PageSide(private val page: PrPage, private val onToggle: (SidePart) -> Unit) {
 
     /** [projects] null: they could not be read. */
-    data class Data(val pr: PullRequestOverview, val threads: List<ReviewThread>?, val projects: List<PrLink>?, val projectsRead: Boolean, val busy: Set<String>)
+    data class Data(
+        val pr: PullRequestOverview, val threads: List<ReviewThread>?, val projects: List<PrLink>?, val projectsRead: Boolean, val busy: Set<String>,
+        val folded: Set<SidePart>,
+    )
 
     fun build(data: Data): JComponent {
         val pr = data.pr
         val content = column(gap = 14)
+        val folded = SidePart.ALL in data.folded
+        content.add(row(textLink(message("page.side.details"), Help(message(if (folded) "help.page.side.expand" else "help.page.side.collapse")),
+            chevron(folded)) { onToggle(SidePart.ALL) }))
+        if (folded) return content
         content.add(activity(data))
         content.add(section(message("page.side.reviewers"), if (pr.canEdit) edit("reviewers", GhCommands.editReviewers(pr.url, listOf("USER"), emptyList())) { page.editReviewers() } else null,
             pr.reviewers.map { ends(textLabel(it.name, page.avatar(it.name)), textLabel("", PageStatusBox.reviewIcon(it.state)).apply { toolTipText = PageStatusBox.reviewText(it.state) }) },
@@ -41,7 +51,7 @@ internal class PageSide(private val page: PrPage) {
             listOfNotNull(pr.milestone?.let { webLink(it.title, it.url) }), message("page.milestone.none")))
         content.add(section(message("page.side.development"), onGitHub("development", pr), pr.issues.map { webLink(it.title, it.url) }, message("page.side.none")))
         if (pr.deployments.isNotEmpty()) content.add(section(message("page.side.deployments"), null, pr.deployments.map(::deployment), ""))
-        content.add(section(message("page.side.participants", pr.participantCount.toString()), null,
+        content.add(section(if (pr.participantCount == 1) message("page.side.participant") else message("page.side.participants", pr.participantCount.toString()), null,
             listOf(WrapRow(*pr.participants.map { login -> textLabel("", page.avatar(login)).apply { toolTipText = Help(login).html; accessibleContext.accessibleName = login } }.toTypedArray())), ""))
         content.add(actions(data))
         return content
@@ -52,13 +62,18 @@ internal class PageSide(private val page: PrPage) {
         val since = pr.readyAt ?: Instant.MIN
         fun count(times: List<Instant?>): String = times.count { it != null && it >= since }.toString()
         fun line(key: String, count: String) = ends(textLabel(message(key)), hint(count))
-        return section(message(if (pr.readyAt != null) "page.side.activity.ready" else "page.side.activity"), null, listOf(
+        val folded = SidePart.ACTIVITY in data.folded
+        val fold = iconLink(chevron(folded), message("page.side.fold", message("page.side.activity")),
+            Help(message(if (folded) "help.page.activity.expand" else "help.page.activity.collapse"))) { onToggle(SidePart.ACTIVITY) }
+        return section(message(if (pr.readyAt != null) "page.side.activity.ready" else "page.side.activity"), fold, if (folded) emptyList() else listOf(
             line("page.activity.review.comments", data.threads?.let { threads -> count(threads.flatMap { it.comments }.map { it.createdAt }) } ?: "—"),
             line("page.activity.comments", count(pr.comments.map { it.createdAt })),
             line("page.activity.requests", count(pr.reviewRequestedAt)),
             webLink(message("page.activity.all"), pr.url),
         ), "")
     }
+
+    private fun chevron(folded: Boolean) = if (folded) AllIcons.General.ArrowRight else AllIcons.General.ArrowDown
 
     private fun deployment(item: PrDeployment): JComponent {
         val icon = when (item.state) {

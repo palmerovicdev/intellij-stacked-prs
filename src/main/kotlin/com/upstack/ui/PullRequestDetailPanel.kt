@@ -1,6 +1,7 @@
 package com.upstack.ui
 
 import com.intellij.icons.AllIcons
+import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.DataSink
 import com.intellij.openapi.actionSystem.UiDataProvider
@@ -127,7 +128,7 @@ internal class PullRequestDetailPanel(
     private val reader = PullRequestOverviewReader(openedWith.github, openedWith.number, runGh)
     private val avatars = AvatarCache(PageConversation.AVATAR) { repaint() }
     private val conversation = PageConversation(this)
-    private val sideBuilder = PageSide(this)
+    private val sideBuilder = PageSide(this, ::toggleSide)
     private val statusBuilder = PageStatusBox(this) { part -> openPart = part; render() }
 
     override val web = with(openedWith.github) { "https://$host/$owner/$name" }
@@ -154,6 +155,8 @@ internal class PullRequestDetailPanel(
     private val expanded = HashMap<String, Boolean>()
     private var filter = Filter.ALL
     private var newestFirst = false
+    /** Remembered in the project: the next pull request opens the same. */
+    private val folded = SidePart.entries.filterTo(HashSet()) { PropertiesComponent.getInstance(project).getBoolean(FOLDED + it.name) }
     private val replies = HashMap<String, PageConversation.Reply>()
 
     // What was accepted in a dialog and has not reached GitHub: it is there again when it is opened.
@@ -315,7 +318,8 @@ internal class PullRequestDetailPanel(
             }
         }
         descriptionSlot.show(listOf(read.body, read.editor, read.editedAt, read.reactions, read.canEdit)) { description(read) }
-        val side = PageSide.Data(read, threads, projects, projectsRead, busy.toSet())
+        val side = PageSide.Data(read, threads, projects, projectsRead, busy.toSet(), folded.toSet())
+        page.sideFolded = SidePart.ALL in folded
         sideSlot.show(side) { sideBuilder.build(side) }
         val unresolved = threads.orEmpty().count { !it.resolved }
         commentsHeadSlot.show(listOf(unresolved, filter, newestFirst)) { commentsHead(unresolved) }
@@ -331,6 +335,12 @@ internal class PullRequestDetailPanel(
     }
 
     private class Item(val id: String, val at: Instant?, val data: Any, val build: () -> JComponent)
+
+    private fun toggleSide(part: SidePart) {
+        if (!folded.add(part)) folded -= part
+        PropertiesComponent.getInstance(project).setValue(FOLDED + part.name, part in folded)
+        render()
+    }
 
     private fun renderItems(read: PullRequestOverview) {
         val viewer = read.viewer
@@ -642,6 +652,7 @@ internal class PullRequestDetailPanel(
         const val REFRESH_MILLIS = 30_000L
         const val TIMEOUT_MILLIS = 60_000L
         private const val COMMENT = "comment"
+        private const val FOLDED = "upstack.pull.request.page.folded."
         private const val REVIEW = "review"
         private const val OPENING = 90
         private val TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")

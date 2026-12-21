@@ -83,6 +83,7 @@ cualquier momento.
   *Approvals*) que se despliegan al pulsarlos. Siguen la descripción y los comentarios, revisiones
   y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
+  Ese lateral se pliega entero con *Details*, y *Activity* también por separado; se recuerda para los demás PRs.
   Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea.
   Cada pestaña abierta vuelve a leer GitHub cada 30 segundos y al pulsar *Refresh*; lo que se está
   escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen

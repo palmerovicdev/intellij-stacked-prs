@@ -357,6 +357,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
             tile(panel, StatusPart.CHECKS).toggle()
             panel.setSize(1000, 900)
             layOut()
+            assertEquals("it opens at the first check", 0, scroll().viewport.viewPosition.y)
             scroll().viewport.viewPosition = Point(0, 300)
             assertEquals(300, scroll().viewport.viewPosition.y)
         }
@@ -402,6 +403,43 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         held.release()
         waitUntil("the list reads again") { listReads.get() == 1 }
         awaitIdle()
+    }
+
+    fun `test the details fold, give their room to the rest and stay folded`() {
+        gh.answerPage()
+        val panel = loaded()
+        fun composerWidth(width: Int): Int = onEdt {
+            panel.setSize(width, 900)
+            repeat(8) { componentsOf(panel).toList().forEach { it.invalidate() }; componentsOf(panel).toList().forEach { it.doLayout() } }
+            panel.composerArea.width
+        }
+        val before = composerWidth(1000)
+        click(panel, "Details")
+        val shown = texts(panel)
+        assertFalse("$shown", "Reviewers" in shown || "Review requests" in shown || "Lock conversation" in shown)
+        assertTrue("First comment" in shown)
+        assertTrue("wide: the rest takes its column", composerWidth(1000) > before + 150)
+        click(panel, message("checks.refresh"))
+        awaitQuiet()
+        assertFalse("a refresh does not open it", "Reviewers" in texts(panel))
+        assertFalse("the next one opens the same", "Reviewers" in texts(loaded()))
+        click(panel, "Details")
+        assertTrue("Reviewers" in texts(panel) && "Review requests" in texts(panel))
+        assertEquals(before, composerWidth(1000))
+        awaitQuiet()
+    }
+
+    fun `test the activity folds on its own`() {
+        gh.answerPage()
+        val panel = loaded()
+        fun toggle() = onEdt { componentsOf(panel).filterIsInstance<ActionLink>().first { it.accessibleContext.accessibleName == "Show or hide: Activity" }.doClick() }
+        toggle()
+        var shown = texts(panel)
+        assertTrue("$shown", "Review requests" !in shown && "Reviewers" in shown && "Activity (since marked ready for review)" in shown)
+        toggle()
+        shown = texts(panel)
+        assertTrue("$shown", "Review requests" in shown)
+        awaitQuiet()
     }
 
     fun `test every option says what it does`() {
