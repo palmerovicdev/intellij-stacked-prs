@@ -268,8 +268,14 @@ object GhCommands {
         addAll(listOf("-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-f", "query=${pullRequestsQuery(states)}"))
     }
 
-    /** The Pull Requests list reads [pageSize] pull requests at a time, newest first, from the cursor of the previous page. */
-    fun pullRequestsPage(repo: GitHubRepo, states: Set<PullRequestState>, after: String?, pageSize: Int): List<String> = buildList {
+    /**
+     * The Pull Requests list reads [pageSize] pull requests at a time, newest first, from the cursor of the previous page.
+     * [stacks]: also where each one is in its stack. A GitHub Enterprise Server without stacked pull requests
+     * rejects the whole query for those fields: OpenPullRequestReader asks again without them.
+     */
+    fun pullRequestsPage(
+        repo: GitHubRepo, states: Set<PullRequestState>, after: String?, pageSize: Int, stacks: Boolean = true,
+    ): List<String> = buildList {
         require(states.isNotEmpty() && pageSize in 1..100)
         addAll(listOf("api", "graphql"))
         if (!repo.isSshAlias) addAll(listOf("--hostname", repo.host))
@@ -278,8 +284,28 @@ object GhCommands {
         val query = pullRequestsQuery(states).replace(
             "first: 100, after:", "first: $pageSize, orderBy: {field: CREATED_AT, direction: DESC}, after:",
         )
-        addAll(listOf("-f", "query=$query"))
+        addAll(listOf("-f", "query=${if (stacks) query.replace("nodes { number title", "nodes { $STACK_POSITION_FIELDS number title") else query}"))
     }
+
+    private const val STACK_POSITION_FIELDS = "stack { number size } stackEntry { position }"
+
+    /** The stack pull request [number] belongs to, with every layer as the Pull Requests list reads it. Only reads. */
+    fun pullRequestStack(repo: GitHubRepo, number: Int): List<String> {
+        require(number > 0)
+        return listOf(
+            "api", "graphql", "--hostname", repo.host,
+            "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$PULL_REQUEST_STACK_QUERY",
+        )
+    }
+
+    private const val PULL_REQUEST_STACK_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { stack { number size baseRefName " +
+            "entries(first: 100) { nodes { position pullRequest { " +
+            "number title url state headRefName baseRefName isDraft author { login } createdAt " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } " +
+            "labels(first: 100) { nodes { name color } } " +
+            "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } } } } }"
 
     /** A single state keeps the scalar form (`states: OPEN`); several become a list. */
     private fun pullRequestsQuery(states: Set<PullRequestState>): String {

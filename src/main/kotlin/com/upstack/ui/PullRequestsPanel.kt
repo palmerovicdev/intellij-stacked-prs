@@ -218,6 +218,12 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                     event.consume()
                     return
                 }
+                list.stackAt(event.point)?.let { pr ->
+                    list.setSelectedValue(pr, false)
+                    showStack(pr, event.point)
+                    event.consume()
+                    return
+                }
                 val pr = list.checksAt(event.point) ?: return
                 list.setSelectedValue(pr, false)
                 currentTarget()?.let { StackFlows.showChecks(project, it) }
@@ -226,7 +232,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         })
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean {
-                if (list.checksAt(event.point) != null || list.reviewCommentsAt(event.point) != null) return false
+                if (list.checksAt(event.point) != null || list.reviewCommentsAt(event.point) != null ||
+                    list.stackAt(event.point) != null) return false
                 val index = list.locationToIndex(event.point)
                 if (index < 0 || list.getCellBounds(index, index)?.contains(event.point) != true) return false
                 val pr = list.model.getElementAt(index)
@@ -274,6 +281,20 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
 
     private fun currentTarget(): PrTarget? = list.selectedValue?.let { pr ->
         PrTarget.fromPullRequest(pr) { if (isShowing) refresh() }
+    }
+
+    private fun showStack(pr: OpenPullRequest, point: Point) {
+        val github = GitHubRepo.fromPullRequestUrl(pr.url) ?: return
+        val root = service.repository()?.root?.toNioPath() ?: return
+        val navigator = StackNavigator(pr, ::openLayer) { args -> withContext(Dispatchers.IO) { GhCli.run(root, args) } }
+        navigator.popup(github).show(RelativePoint(list, point))
+    }
+
+    /** Opens a layer of a stack, also one this list has not loaded or filters out; its card is selected when it is here. */
+    internal fun openLayer(pr: OpenPullRequest) {
+        model.items.firstOrNull { it.url == pr.url }?.let { list.setSelectedValue(it, true) }
+        val target = PrTarget.fromPullRequest(pr) { if (isShowing) refresh() } ?: return
+        StackToolWindow.showPullRequest(project, pr, target)
     }
 
     private fun filterRows() {

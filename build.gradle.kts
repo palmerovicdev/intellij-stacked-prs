@@ -47,7 +47,13 @@ dependencies {
     intellijPlatform {
         // Los tests de flujo (StackService con un `gh` falso) corren dentro de una aplicacion
         // headless: son unas librerias, no otro IDE.
-        testFramework(TestFrameworkType.Platform)
+        // -PplatformLibsVersion=263.x fija unas ya descargadas: tras actualizar la IDEA, las de su
+        // build pueden no estar en la cache y --offline falla.
+        val platformLibsVersion = providers.gradleProperty("platformLibsVersion").orNull
+        if (platformLibsVersion != null) {
+            testFramework(TestFrameworkType.Platform, platformLibsVersion)
+            javaCompiler(platformLibsVersion)
+        } else testFramework(TestFrameworkType.Platform)
         // Obligatorio: la pila vive en un repositorio Git y el plugin la lee con git4idea.
         bundledPlugin("Git4Idea")
         // GitRepository y GitRepositoryManager exponen tipos de dvcs (Repository.State,

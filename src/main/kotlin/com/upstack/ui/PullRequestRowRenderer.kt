@@ -53,6 +53,9 @@ internal class PullRequestList(
     /** The pull request whose review conversations icon is under [point]: a click there opens them. */
     fun reviewCommentsAt(point: Point): OpenPullRequest? = at(point)?.takeIf { Chip.isReviewComments(it.second) }?.first
 
+    /** The pull request whose stack pill is under [point]: a click there lists the layers of its stack. */
+    fun stackAt(point: Point): OpenPullRequest? = at(point)?.takeIf { Chip.isStack(it.second) }?.first
+
     /** The row under [point] and the component of its drawing there: the row is laid out as it is painted. */
     private fun at(point: Point): Pair<OpenPullRequest, Component?>? {
         val index = locationToIndex(point)
@@ -83,6 +86,7 @@ internal class PullRequestList(
         if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
         val pr = model.getElementAt(index)
         reviewCommentsAt(event.point)?.let { return reviewCommentsHelp(it).html }
+        stackAt(event.point)?.let { hit -> stackHelp(hit)?.let { return it.html } }
         fun escape(text: String) = StringUtil.escapeXmlEntities(text)
         return "<html><b>#${pr.number} ${escape(pr.title)}</b><br>${escape(pr.head)} → ${escape(pr.base)}</html>"
     }
@@ -104,6 +108,7 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
         val end = JPanel(HorizontalLayout(JBUI.scale(8))).apply {
             isOpaque = false
             value.details?.reviewThreads?.takeIf { it > 0 }?.let { add(Chip.reviewComments(it, secondary)) }
+            value.stack?.let { add(Chip.stack(it)) }
             add(status)
         }
         val title = JLabel().apply {

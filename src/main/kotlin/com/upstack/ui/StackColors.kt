@@ -1,6 +1,7 @@
 package com.upstack.ui
 
 import com.intellij.icons.AllIcons
+import com.intellij.openapi.util.IconLoader
 import com.intellij.openapi.util.Key
 import com.intellij.ui.ColorUtil
 import com.intellij.ui.JBColor
@@ -13,6 +14,7 @@ import com.upstack.stack.PrDetails
 import com.upstack.stack.PrState
 import com.upstack.stack.ReviewDecision
 import com.upstack.stack.StackLayer
+import com.upstack.stack.StackPosition
 import java.awt.Color
 import java.awt.Component
 import java.awt.Graphics
@@ -144,6 +146,20 @@ internal class Chip(text: String, fg: Color, private val fill: Color, private va
         val REVIEW_COMMENTS: Key<Boolean> = Key.create("upstack.review.comments")
 
         fun isReviewComments(component: Component?): Boolean = (component as? JComponent)?.getClientProperty(REVIEW_COMMENTS) == true
+
+        /** Where a pull request is in its stack, as on GitHub (`1/4`). Carries [STACK]: a click on it lists the layers. */
+        fun stack(position: StackPosition): Chip = status("${position.position}/${position.size}", StackColors.DRAFT).apply {
+            icon = STACK_ICON
+            iconTextGap = JBUI.scale(4)
+            putClientProperty(STACK, true)
+        }
+
+        private val STACK_ICON = IconLoader.getIcon("/icons/upstack.svg", Chip::class.java)
+
+        /** Marks the stack pill, which the list finds under the mouse. */
+        val STACK: Key<Boolean> = Key.create("upstack.stack.position")
+
+        fun isStack(component: Component?): Boolean = (component as? JComponent)?.getClientProperty(STACK) == true
 
         /** Una label de GitHub con su color, pintada como la pinta GitHub. Ver [LabelStyle]. */
         fun label(name: String, hex: String): Chip {

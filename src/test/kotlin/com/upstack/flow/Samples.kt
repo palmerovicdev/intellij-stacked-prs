@@ -123,4 +123,12 @@ object Samples {
         "2026-11-24T10:00:28.1000000Z No problems found.",
         "2026-11-24T10:00:30.1000000Z Cleaning up orphan processes",
     ).joinToString("\n", postfix = "\n") { "lint\tUNKNOWN STEP\t$it" }
+
+    /** `GhCommands.pullRequestStack`: stack #40 on `main`, with the pull requests [numbers] from the base up. */
+    fun stack(vararg numbers: Int): String = numbers.withIndex().joinToString(
+        ",", """{"data":{"repository":{"pullRequest":{"stack":{"number":40,"size":${numbers.size},"baseRefName":"main","entries":{"nodes":[""", "]}}}}}}",
+    ) { (index, number) ->
+        """{"position":${index + 1},"pullRequest":{"number":$number,"title":"PR $number","url":"https://github.com/acme/shop/pull/$number",
+            "state":"OPEN","headRefName":"feat/$number","baseRefName":"main","isDraft":false}}"""
+    }
 }

@@ -26,7 +26,10 @@ object OpenPullRequestReader {
         repo: GitHubRepo, states: Set<PullRequestState> = setOf(PullRequestState.OPEN), page: PullRequestPage? = null,
         run: suspend (List<String>) -> GhResult,
     ): OpenPullRequestRead {
-        val result = run(if (page == null) GhCommands.openPullRequests(repo, states) else GhCommands.pullRequestsPage(repo, states, page.after, page.size))
+        var result = run(if (page == null) GhCommands.openPullRequests(repo, states) else GhCommands.pullRequestsPage(repo, states, page.after, page.size))
+        if (page != null && !result.ok && NO_STACKS.containsMatchIn(result.errorText)) {
+            result = run(GhCommands.pullRequestsPage(repo, states, page.after, page.size, stacks = false))
+        }
         if (!result.ok) return OpenPullRequestRead.Failure(result.errorText)
         // Without --paginate/--slurp gh prints the single response object; the parsers expect the slurped array.
         val text = if (page == null || result.stdout.trimStart().startsWith("[")) result.stdout else "[${result.stdout.trim()}]"
@@ -61,6 +64,9 @@ object OpenPullRequestReader {
         }
         return OpenPullRequestRead.Success(completed, allAssignees, parsed.nextCursor)
     }
+
+    /** What a GitHub without stacked pull requests answers to the fields of [StackPosition]. */
+    private val NO_STACKS = Regex("Field '(stack|stackEntry)' doesn't exist on type 'PullRequest'")
 
     private data class InitialState(val labelsMore: Boolean, val assignees: List<String>, val assigneesMore: Boolean)
 
