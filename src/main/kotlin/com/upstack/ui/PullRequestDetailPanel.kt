@@ -4,10 +4,12 @@ import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffManager
 import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.CustomShortcutSet
 import com.intellij.openapi.actionSystem.DataSink
 import com.intellij.openapi.actionSystem.UiDataProvider
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.ScrollPaneFactory
@@ -27,6 +29,8 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PullRequestStackRead
+import com.upstack.stack.PullRequestStackReader
 import com.upstack.stack.ReviewDiffRead
 import com.upstack.stack.ReviewDiffReader
 import com.upstack.stack.ReviewFile
@@ -44,10 +48,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
+import java.awt.Cursor
 import java.awt.Font
+import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JButton
+import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.SwingUtilities
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreeCellRenderer
@@ -57,6 +65,8 @@ internal class PullRequestDetailPanel(
     private val project: Project,
     private val pr: OpenPullRequest,
     private val target: PrTarget,
+    /** Goes to another layer of its stack, in this same tab. */
+    private val onNavigate: (OpenPullRequest) -> Unit = {},
 ) : JPanel(BorderLayout()), Disposable, UiDataProvider {
     private val service = StackService.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
@@ -68,6 +78,7 @@ internal class PullRequestDetailPanel(
     private var snapshot: ReviewSnapshot? = null
     private var loadJob: Job? = null
     private var fileJob: Job? = null
+    private var stackJob: Job? = null
     private var generation = 0
     private val runGh: suspend (List<String>) -> GhResult = { args ->
         withContext(Dispatchers.IO) { GhCli.run(StackFlows.workDirFor(service, target), args) }
@@ -90,7 +101,15 @@ internal class PullRequestDetailPanel(
         }
         val header = JPanel(BorderLayout()).apply {
             add(heading, BorderLayout.NORTH)
-            add(JBLabel(branchesText).apply { border = JBUI.Borders.empty(4, 8, 10, 8) }, BorderLayout.CENTER)
+            add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
+                border = JBUI.Borders.empty(4, 8, 10, 8)
+                stackPill()?.let { add(it, BorderLayout.WEST) }
+                add(JBLabel(branchesText), BorderLayout.CENTER)
+            }, BorderLayout.CENTER)
+        }
+        if (pr.stack != null) {
+            DumbAwareAction.create { goTo(1) }.registerCustomShortcutSet(CustomShortcutSet.fromString(UP), this)
+            DumbAwareAction.create { goTo(-1) }.registerCustomShortcutSet(CustomShortcutSet.fromString(DOWN), this)
         }
         tree.isRootVisible = false
         tree.showsRootHandles = true
@@ -141,6 +160,40 @@ internal class PullRequestDetailPanel(
         add(ScrollPaneFactory.createScrollPane(tree, true), BorderLayout.CENTER)
         add(footer, BorderLayout.SOUTH)
         reload()
+    }
+
+    /** What takes the focus when the tab opens, so the shortcuts work right away. */
+    internal val focusComponent: JComponent get() = tree
+
+    /** Where the pull request is in its stack; a click lists the layers, as on its card. */
+    private fun stackPill(): JComponent? {
+        val help = stackHelp(pr) ?: return null
+        return Chip.stack(requireNotNull(pr.stack)).apply {
+            showHelp(Help(message("help.prs.stack.detail", help.text), help.commands))
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            addMouseListener(object : MouseAdapter() {
+                override fun mouseClicked(event: MouseEvent) {
+                    if (!SwingUtilities.isLeftMouseButton(event)) return
+                    StackNavigator(pr, { if (it.number != pr.number) onNavigate(it) }, runGh).popup(target.github).showUnderneathOf(this@apply)
+                }
+            })
+        }
+    }
+
+    /** One layer up (away from the base) or down. The stack is read each time: it may have changed on GitHub. */
+    internal fun goTo(step: Int) {
+        if (stackJob?.isActive == true) return
+        stackJob = scope.launch {
+            val read = try { PullRequestStackReader.read(target.github, pr.number, runGh) }
+            catch (_: GhNotFoundException) { status.text = message("prs.no.gh"); return@launch }
+            val stack = (read as? PullRequestStackRead.Success)?.stack
+            val layer = stack?.neighbor(pr.number, step)
+            when {
+                layer != null -> onNavigate(layer)
+                stack == null -> status.text = stackProblem(read)
+                else -> status.text = message(if (step > 0) "prs.stack.top" else "prs.stack.bottom")
+            }
+        }
     }
 
     override fun uiDataSnapshot(sink: DataSink) { sink[PullRequestDataKeys.TARGET] = target }
@@ -232,4 +285,10 @@ internal class PullRequestDetailPanel(
     }
 
     override fun dispose() { generation++; scope.cancel() }
+
+    private companion object {
+        // The ones GitHub uses on the page of a stacked pull request.
+        const val UP = "shift K"
+        const val DOWN = "shift J"
+    }
 }

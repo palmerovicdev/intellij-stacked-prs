@@ -5,7 +5,9 @@ import com.upstack.actions.PrTarget
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.StackPosition
 import com.upstack.ui.PullRequestDetailPanel
+import com.upstack.ui.StackToolWindow
 import com.upstack.UpstackBundle.message
 import java.awt.Component
 import java.awt.Container
@@ -105,5 +107,59 @@ class PullRequestDetailFlowTest : FlowTestCase() {
             Disposer.dispose(detail)
             Disposer.dispose(persistent)
         }
+    }
+
+    private fun layer(number: Int, position: Int) = OpenPullRequest(
+        number, "PR $number", "https://github.com/acme/shop/pull/$number", "feat/$number", "main", false, stack = StackPosition(40, 3, position),
+    )
+
+    fun `test going through the stack asks for the layer above or below and stops at both ends`() {
+        val github = GitHubRepo("github.com", "acme", "shop")
+        for (number in 12..14) gh.respond(GhCommands.pullRequestStack(github, number), stdout = Samples.stack(12, 13, 14))
+        val visited = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        fun panel(pr: OpenPullRequest) = onEdt {
+            PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) {})) { visited += it.number }
+                .also { Disposer.register(testRootDisposable, it) }
+        }
+        val middle = panel(layer(13, 2))
+        onEdt { middle.goTo(1) }
+        waitUntil("one up") { visited == listOf(14) }
+        // The first read is over: the next key is not ignored.
+        waitUntil("one down") { onEdt { if (visited.size == 1) middle.goTo(-1) }; visited == listOf(14, 12) }
+        val top = panel(layer(14, 3))
+        waitUntil("top reached") { onEdt { top.goTo(1); top.statusText == message("prs.stack.top") } }
+        val bottom = panel(layer(12, 1))
+        waitUntil("bottom reached") { onEdt { bottom.goTo(-1); bottom.statusText == message("prs.stack.bottom") } }
+        assertEquals(listOf(14, 12), visited)
+    }
+
+    fun `test a layer takes the place of the tab it is opened from and reuses the one it already has`() {
+        val factory = com.intellij.ui.content.ContentFactory.getInstance()
+        val contents = onEdt { factory.createContentManager(true, project).also { Disposer.register(testRootDisposable, it) } }
+        fun open(pr: OpenPullRequest, replacing: com.intellij.ui.content.Content? = null) = onEdt {
+            StackToolWindow.openPullRequest(project, contents, pr, requireNotNull(PrTarget.fromPullRequest(pr) {}), replacing)
+        }
+        fun tabs() = onEdt { contents.contents.map { it.displayName } }
+        open(layer(12, 1))
+        open(OpenPullRequest(20, "Other", "https://github.com/acme/shop/pull/20", "other", "main", false))
+        val first = onEdt { requireNotNull(contents.getContent(0)) }
+        open(layer(13, 2), first)
+        assertEquals(listOf("#13", "#20"), tabs())
+        assertEquals("#13", onEdt { contents.selectedContent?.displayName })
+        assertTrue(onEdt { Disposer.isDisposed(first) })
+        open(layer(13, 2), onEdt { contents.getContent(1) })
+        assertEquals(listOf("#13"), tabs())
+        open(layer(13, 2), onEdt { contents.getContent(0) })
+        assertEquals(listOf("#13"), tabs())
+    }
+
+    fun `test only a stacked pull request has the pill in its detail`() {
+        fun pills(pr: OpenPullRequest) = onEdt {
+            val panel = PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) {}))
+            Disposer.register(testRootDisposable, panel)
+            descendants(panel).filterIsInstance<javax.swing.JLabel>().count { it.text == "2/3" && it.toolTipText.contains("Shift+K") }
+        }
+        assertEquals(1, pills(layer(13, 2)))
+        assertEquals(0, pills(layer(13, 2).copy(stack = null)))
     }
 }
