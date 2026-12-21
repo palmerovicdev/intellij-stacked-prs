@@ -119,7 +119,10 @@ class FakeGh(private val dir: Path) {
         |dir='$dir'
         |key=''
         |for a in "${'$'}@"; do key+="${'$'}a"${'$'}'\x1f'; done
+        |# De una en una: una llamada larga se escribe a trozos y se mezclaria con otra a la vez.
+        |until mkdir "${'$'}dir/calls.lock" 2>/dev/null; do sleep 0.01; done
         |printf '%s\x1e' "${'$'}key" >> "${'$'}dir/calls"
+        |rmdir "${'$'}dir/calls.lock"
         |for rule in "${'$'}dir"/rules/*/; do
         |  expected=${'$'}(<"${'$'}rule/args")
         |  if [[ -f "${'$'}rule/prefix" ]]; then

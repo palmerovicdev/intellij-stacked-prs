@@ -5,8 +5,6 @@ import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.diff.DiffColors
-import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.ide.CopyPasteManager
@@ -29,7 +27,6 @@ import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
-import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.ui.components.panels.VerticalLayout
 import com.intellij.util.ui.JBFont
@@ -66,7 +63,6 @@ import java.awt.Dimension
 import java.awt.Font
 import java.awt.Graphics
 import java.awt.Point
-import java.awt.Rectangle
 import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
@@ -89,7 +85,6 @@ import javax.swing.KeyStroke
 import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.ScrollPaneConstants
-import javax.swing.Scrollable
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 
@@ -726,18 +721,6 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
             }
         }
 
-    private fun codeBlock(lines: List<HunkLine>): JComponent {
-        val view = CodeView(lines)
-        return object : JBScrollPane(view, ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED) {
-            // As tall as its lines, plus the scroll bar when a line is wider than the window.
-            override fun getPreferredSize(): Dimension {
-                val inner = view.preferredSize
-                val bar = if (width > 0 && inner.width > viewport.width) horizontalScrollBar.preferredSize.height else 0
-                return Dimension(JBUI.scale(MIN_CODE_WIDTH), inner.height + insets.top + insets.bottom + bar)
-            }
-        }.apply { border = IdeBorderFactory.createBorder() }
-    }
-
     private fun linkRow(links: List<ActionLink>): JComponent = JPanel(HorizontalLayout(JBUI.scale(LINK_GAP))).apply {
         isOpaque = false
         links.forEach(::add)
@@ -931,66 +914,6 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }
     }
 
-    /**
-     * Code with the colours of the IDE's diff: each line with its number and `+`/`-`, the added and
-     * removed ones on their background and the commented ones marked on the left. Selectable.
-     */
-    private class CodeView(private val lines: List<HunkLine>) : JBTextArea() {
-        private val scheme = EditorColorsManager.getInstance().globalScheme
-        private val added: Color? = scheme.getAttributes(DiffColors.DIFF_INSERTED)?.backgroundColor
-        private val removed: Color? = scheme.getAttributes(DiffColors.DIFF_DELETED)?.backgroundColor
-
-        init {
-            isEditable = false
-            lineWrap = false
-            isOpaque = false
-            font = Font(scheme.editorFontName, Font.PLAIN, JBFont.small().size)
-            foreground = scheme.defaultForeground
-            border = JBUI.Borders.empty(4, 0)
-            val width = lines.maxOfOrNull { (it.newLine ?: it.oldLine)?.toString()?.length ?: 0 } ?: 0
-            text = lines.joinToString("\n") { line ->
-                val number = (line.newLine ?: line.oldLine)?.toString().orEmpty()
-                " ${number.padStart(width)} ${line.prefix} ${line.text}"
-            }
-        }
-
-        override fun paintComponent(g: Graphics) {
-            g.color = scheme.defaultBackground
-            g.fillRect(0, 0, width, height)
-            lines.forEachIndexed { index, line ->
-                val y = insets.top + index * rowHeight
-                val color = when (line.kind) {
-                    HunkKind.ADDED -> added
-                    HunkKind.REMOVED -> removed
-                    HunkKind.CONTEXT -> null
-                }
-                if (color != null) {
-                    g.color = color
-                    g.fillRect(0, y, width, rowHeight)
-                }
-                if (line.commented) {
-                    g.color = StackColors.WARNING
-                    g.fillRect(0, y, JBUI.scale(3), rowHeight)
-                }
-            }
-            super.paintComponent(g)
-        }
-    }
-
-    /** The right side, as wide as it is: comments wrap instead of widening the window. */
-    private class Column : JPanel(VerticalLayout(JBUI.scale(8))), Scrollable {
-        init {
-            border = JBUI.Borders.empty(8, 12)
-        }
-
-        override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
-        override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int = JBUI.scale(16)
-        override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int =
-            if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width
-        override fun getScrollableTracksViewportWidth(): Boolean = true
-        override fun getScrollableTracksViewportHeight(): Boolean = false
-    }
-
     private enum class Filter(val key: String) { UNRESOLVED("unresolved"), RESOLVED("resolved"), ALL("all") }
 
     companion object {
@@ -1014,7 +937,6 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         private const val HEIGHT = 600
         private const val LIST_PROPORTION = 0.36f
         private const val SEARCH_WIDTH = 230
-        private const val MIN_CODE_WIDTH = 80
         private const val LINK_GAP = 12
         private const val AVATAR = 22
         /** Swing's switch that makes a label show `<html>…` as text. */

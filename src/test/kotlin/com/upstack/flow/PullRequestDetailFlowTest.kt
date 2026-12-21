@@ -1,97 +1,292 @@
 package com.upstack.flow
 
 import com.intellij.openapi.util.Disposer
-import com.upstack.actions.PrTarget
-import com.upstack.gh.GhCommands
-import com.upstack.stack.GitHubRepo
-import com.upstack.stack.OpenPullRequest
-import com.upstack.ui.PullRequestDetailPanel
+import com.intellij.ui.components.ActionLink
 import com.upstack.UpstackBundle.message
-import java.awt.Component
-import java.awt.Container
-import javax.swing.JButton
+import com.upstack.actions.PrTarget
+import com.upstack.flow.OverviewSamples.answerPage
+import com.upstack.flow.OverviewSamples.github
+import com.upstack.gh.GhCommands
+import com.upstack.stack.OpenPullRequest
+import com.upstack.ui.CodeView
+import com.upstack.ui.MarkdownView
+import com.upstack.ui.PageStatusBox
+import com.upstack.ui.PullRequestDetailPanel
+import com.upstack.ui.StatusPart
+import com.upstack.ui.WrappingText
+import com.upstack.ui.componentsOf
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
+import javax.swing.AbstractButton
+import javax.swing.JLabel
 
+/** The tab of a pull request: its page as on GitHub, what can be done from it and its refresh every 30 seconds. */
 class PullRequestDetailFlowTest : FlowTestCase() {
-    private fun descendants(component: Component): List<Component> =
-        listOf(component) + ((component as? Container)?.components?.flatMap(::descendants) ?: emptyList())
-    fun `test detail loads the selected PR files and keeps unplaced review conversations`() {
-        val github = GitHubRepo("github.com", "acme", "shop")
-        val base = "a".repeat(40)
-        val head = "b".repeat(40)
-        val mergeBase = "c".repeat(40)
-        val pr = OpenPullRequest(12, "API changes", Samples.URL_B, "feature/api", "main", false)
-        gh.respond(GhCommands.prRevisions(pr.url), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":1}""")
-        gh.respond(GhCommands.prMergeBase(github, base, head), stdout = """{"merge_base_commit":{"sha":"$mergeBase"}}""")
-        gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"src/api.kt","status":"modified"}]]""")
-        gh.respond(GhCommands.reviewThreads(github, 12), stdout = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
-          {"id":"T1","path":"src/api.kt","line":null,"originalLine":2,"diffSide":"RIGHT","isOutdated":true,"isResolved":false,
-           "comments":{"totalCount":1,"nodes":[{"id":"C1","body":"Old discussion","url":"https://github.com/acme/shop/pull/12#discussion_r1","author":{"login":"alice"}}]}}
-        ],"pageInfo":{"hasNextPage":false}}}}}}]""")
-        val panel = onEdt {
-            PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) {})).also {
-                Disposer.register(testRootDisposable, it)
-            }
+    private val pr = OpenPullRequest(12, "Old title", Samples.URL_B, "feature/api", "main", false)
+    private val listReads = AtomicInteger()
+
+    private fun open(refreshMillis: Long = 600_000): PullRequestDetailPanel = onEdt {
+        PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() }), refreshMillis).also {
+            it.now = { Instant.parse("2026-12-21T13:00:00Z") }
+            Disposer.register(testRootDisposable, it)
         }
-        waitUntil("detail loads files") { onEdt { panel.filePaths == listOf("src/api.kt") } }
-        assertEquals("API changes", onEdt { panel.titleText })
-        assertEquals("main ← feature/api", onEdt { panel.branchesText })
-        assertTrue(onEdt { panel.conversationsText.contains("Old discussion") })
-        assertTrue(onEdt { panel.conversationsText.contains("alice") })
-        assertTrue(gh.calls().contains(GhCommands.prFiles(github, 12)))
-        assertFalse(gh.calls().any { it.take(2) == listOf("stack", "merge") })
     }
 
-    fun `test failed detail read can retry the same selected PR`() {
-        val pr = OpenPullRequest(12, "API changes", Samples.URL_B, "feature/api", "main", false)
-        val github = GitHubRepo("github.com", "acme", "shop")
-        val base = "a".repeat(40)
-        val head = "b".repeat(40)
-        val mergeBase = "c".repeat(40)
-        gh.respond(GhCommands.prRevisions(pr.url), exit = 1, stderr = "Access denied", times = 1)
-        gh.respond(GhCommands.prRevisions(pr.url), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":0}""")
-        gh.respond(GhCommands.prMergeBase(github, base, head), stdout = """{"merge_base_commit":{"sha":"$mergeBase"}}""")
-        gh.respond(GhCommands.prFiles(github, 12), stdout = "[[]]")
-        gh.respond(GhCommands.reviewThreads(github, 12), stdout = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}]""")
-        val panel = onEdt {
-            PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) {})).also {
-                Disposer.register(testRootDisposable, it)
+    private fun loaded(refreshMillis: Long = 600_000): PullRequestDetailPanel =
+        open(refreshMillis).also { panel -> waitUntil({ "the page is read: ${onEdt { panel.statusText }}" }) { onEdt { panel.isLoaded } } }
+
+    private fun texts(panel: PullRequestDetailPanel): List<String> = onEdt {
+        componentsOf(panel).mapNotNull {
+            when (it) {
+                is MarkdownView -> it.shownText
+                is WrappingText -> it.text
+                is CodeView -> it.text
+                is JLabel -> it.text
+                is AbstractButton -> it.text
+                else -> null
             }
-        }
-        waitUntil("error is shown") { onEdt { panel.statusText.contains("Access denied") } }
-        onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("checks.refresh") }.doClick() }
-        waitUntil("retry loads empty PR") { onEdt { panel.statusText == message("review.changes.no.files") } }
-        assertTrue(gh.calls().count { it == GhCommands.prRevisions(pr.url) } >= 3)
+        }.filter { it.isNotBlank() }.toList()
     }
-    fun `test cancelling detail read cannot publish after disposal`() {
-        val pr = OpenPullRequest(12, "API changes", Samples.URL_B, "feature/api", "main", false)
-        val held = gh.respond(GhCommands.prRevisions(pr.url), stdout = "{}", hold = true)
-        val panel = onEdt { PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) {})) }
-        waitUntil("detail starts read") { gh.calls().contains(GhCommands.prRevisions(pr.url)) }
+
+    private fun button(panel: PullRequestDetailPanel, text: String, index: Int = 0): AbstractButton =
+        componentsOf(panel).filterIsInstance<AbstractButton>().filter { it.text == text }.toList().getOrNull(index) ?: error("no “$text”")
+
+    private fun click(panel: PullRequestDetailPanel, text: String, index: Int = 0) {
+        // What is written enables its button a moment later.
+        waitUntil("“$text” can be pressed") { onEdt { button(panel, text, index).let { it.isEnabled && it.isVisible } } }
+        onEdt { button(panel, text, index).doClick() }
+    }
+
+    private fun tile(panel: PullRequestDetailPanel, part: StatusPart): PageStatusBox.Tile =
+        componentsOf(panel).filterIsInstance<PageStatusBox.Tile>().first { it.part == part }
+
+    private fun reads(): Int = gh.calls().count { it == GhCommands.pullRequestOverview(github, 12) }
+
+    fun `test the page shows what the one of GitHub does`() {
+        gh.answerPage()
+        val panel = loaded()
+        val shown = texts(panel)
+        for (text in listOf(
+            "API changes #12", "Open", "1/4", "opened 4 hours ago", "main", "feature/api", "+2,055 −2", "Submit Review…",
+            "Approval required", "Request another review before this can merge.",
+            "Last edited by carol 3 hours ago", "See this and #7", "First comment", "Automatic review", "Please rename this",
+            "maintainers", "backend", "Roadmap", "#5 Slow API", "slack", "2 participants",
+            "Convert to draft", "Close pull request", "Archive pull request", "Lock conversation", "Assign yourself", "No milestone",
+        )) assertTrue("“$text” in $shown", text in shown)
+        assertEquals(listOf("2 passed", "1 unresolved", "1 still required"), onEdt { listOf(StatusPart.CHECKS, StatusPart.COMMENTS, StatusPart.APPROVALS).map { tile(panel, it).detail } })
+        assertEquals("by date, comments and conversations together", listOf("IC1", "T2", "T1", "R1", "R2", "IC2"), onEdt { panel.shownItems })
+        assertFalse("a resolved conversation starts closed", "Solved typo" in shown)
+    }
+
+    fun `test a tile opens what it counts and closes it again`() {
+        gh.answerPage()
+        val panel = loaded()
+        onEdt { tile(panel, StatusPart.CHECKS).toggle() }
+        var shown = texts(panel)
+        for (text in listOf("1 skipped checks", "2 successful checks", "CI / test (pull_request)", "Successful in 13s", "— Nothing found", "Required")) assertTrue("“$text” in $shown", text in shown)
+        click(panel, "2 successful checks")
+        assertFalse("CI / test (pull_request)" in texts(panel))
+        onEdt { tile(panel, StatusPart.CHECKS).toggle() }
+        assertFalse("1 skipped checks" in texts(panel))
+        click(panel, "View Merge Status")
+        shown = texts(panel)
+        assertTrue("$shown", "1 more approval needed." in shown && "No conflicts with main." in shown)
+    }
+
+    fun `test the filters and the order`() {
+        gh.answerPage()
+        val panel = loaded()
+        click(panel, "Unresolved 1")
+        assertEquals(listOf("T1"), onEdt { panel.shownItems })
+        click(panel, "Mine")
+        assertEquals(listOf("T1", "IC2"), onEdt { panel.shownItems })
+        click(panel, "All")
+        click(panel, "Oldest first")
+        assertEquals(listOf("IC2", "R2", "R1", "T1", "T2", "IC1"), onEdt { panel.shownItems })
+    }
+
+    fun `test it reads again on its own and keeps what is being written`() {
+        val first = gh.answerPage()
+        val panel = loaded(refreshMillis = 300)
+        val area = onEdt { panel.replyArea("T1").also { it.text = "half a reply" } }
+        onEdt { panel.composerArea.text = "half a comment"; tile(panel, StatusPart.CHECKS).toggle() }
+        val kept = onEdt { componentsOf(panel).filterIsInstance<MarkdownView>().first { it.shownText == "First comment" } }
+        first.forEach { it.remove() }
+        gh.answerPage(
+            overview = OverviewSamples.overview(title = "New title", comments = listOf(
+                OverviewSamples.comment("IC1", "alice", "First comment", "2026-12-21T10:00:00Z"), OverviewSamples.comment("IC9", "bob", "Just now", "2026-12-21T12:59:00Z"))),
+            checks = OverviewSamples.checks(OverviewSamples.run("test", "FAILURE", required = true)),
+        )
+        waitUntil({ "the new title shows: ${texts(panel)}" }) { "New title #12" in texts(panel) && "Checks failed" in texts(panel) }
+        val shown = texts(panel)
+        assertTrue("$shown", "Just now" in shown && "1 failing checks" in shown)
+        assertFalse("My comment" in shown)
+        onEdt {
+            assertSame(area, panel.replyArea("T1"))
+            assertEquals("half a reply", area.text)
+            assertTrue(componentsOf(panel).any { it === area })
+            assertEquals("half a comment", panel.composerArea.text)
+            assertTrue("what did not change is not made again", componentsOf(panel).any { it === kept })
+        }
+    }
+
+    fun `test each open tab reads on its own and stops when it is closed`() {
+        gh.answerPage()
+        val one = loaded(refreshMillis = 300)
+        val two = loaded(refreshMillis = 300)
+        val start = reads()
+        waitUntil("both go on") { reads() >= start + 4 }
+        onEdt { Disposer.dispose(one); Disposer.dispose(two) }
+        awaitQuiet()
+        val after = reads()
+        Thread.sleep(1_000)
+        assertEquals(after, reads())
+        assertEquals("only what is read once", 2, gh.calls().count { it == GhCommands.pullRequestProjects(github, 12) })
+    }
+
+    fun `test a refresh that fails keeps the page and says so`() {
+        val rules = gh.answerPage()
+        val panel = loaded()
+        rules.first().remove()
+        val failing = gh.respond(GhCommands.pullRequestOverview(github, 12), exit = 1, stderr = "Access denied")
+        click(panel, message("checks.refresh"))
+        waitUntil("the failure shows") { onEdt { panel.statusText }.contains("Access denied") }
+        assertTrue("API changes #12" in texts(panel))
+        failing.remove()
+        gh.respond(GhCommands.pullRequestOverview(github, 12), stdout = OverviewSamples.overview(title = "Back"))
+        click(panel, message("checks.refresh"))
+        waitUntil("it recovers") { "Back #12" in texts(panel) }
+    }
+
+    fun `test a first read that fails can be tried again`() {
+        gh.respond(GhCommands.pullRequestOverview(github, 12), exit = 1, stderr = "Access denied", times = 1)
+        gh.answerPage()
+        val panel = open()
+        waitUntil("the failure shows") { onEdt { panel.statusText }.contains("Access denied") }
+        assertFalse(onEdt { panel.isLoaded })
+        click(panel, message("checks.refresh"))
+        waitUntil("it loads") { onEdt { panel.isLoaded } }
+    }
+
+    fun `test projects the login cannot read say how to`() {
+        gh.respond(GhCommands.pullRequestProjects(github, 12), exit = 1, stderr = "Your token has not been granted the required scopes")
+        gh.answerPage()
+        val panel = loaded()
+        assertTrue("${texts(panel)}", texts(panel).any { it.contains("gh auth refresh -s read:project") })
+        assertFalse(onEdt { panel.statusText }.contains("scopes"))
+    }
+
+    fun `test closing the tab while it reads shows nothing`() {
+        val held = gh.respond(GhCommands.pullRequestOverview(github, 12), stdout = OverviewSamples.overview(), hold = true)
+        gh.answerPage()
+        val panel = open()
+        waitUntil("it starts to read") { reads() == 1 }
         onEdt { Disposer.dispose(panel) }
         held.release()
         Thread.sleep(300)
-        assertEquals(emptyList<String>(), onEdt { panel.filePaths })
-        assertEquals(message("review.changes.loading"), onEdt { panel.statusText })
+        assertFalse(onEdt { panel.isLoaded })
     }
 
-    fun `test refresh cancels older detail and new result wins`() {
-        val pr = OpenPullRequest(12, "API changes", Samples.URL_B, "feature/api", "main", false)
-        val github = GitHubRepo("github.com", "acme", "shop")
-        val base = "a".repeat(40)
-        val head = "b".repeat(40)
-        val mergeBase = "c".repeat(40)
-        val held = gh.respond(GhCommands.prRevisions(pr.url), stdout = "{}", times = 1, hold = true)
-        gh.respond(GhCommands.prRevisions(pr.url), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":0}""")
-        gh.respond(GhCommands.prMergeBase(github, base, head), stdout = """{"merge_base_commit":{"sha":"$mergeBase"}}""")
-        gh.respond(GhCommands.prFiles(github, 12), stdout = "[[]]")
-        gh.respond(GhCommands.reviewThreads(github, 12), stdout = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}]""")
-        val panel = onEdt { PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) {})).also { Disposer.register(testRootDisposable, it) } }
-        waitUntil("detail starts held read") { gh.calls().contains(GhCommands.prRevisions(pr.url)) }
-        onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("checks.refresh") }.doClick() }
-        waitUntil("new detail wins") { onEdt { panel.statusText == message("review.changes.no.files") } }
-        held.release()
-        Thread.sleep(300)
-        assertEquals(message("review.changes.no.files"), onEdt { panel.statusText })
+    fun `test commenting publishes it, empties the box and reads again`() {
+        gh.answerPage()
+        val command = GhCommands.commentOnPr(Samples.URL_B, "Looks good\n\nto me")
+        gh.respond(command)
+        val panel = loaded()
+        assertFalse("nothing to publish yet", onEdt { button(panel, "Comment").isEnabled })
+        val before = reads()
+        onEdt { panel.composerArea.text = "Looks good\n\nto me\n" }
+        click(panel, "Comment")
+        waitUntil("the box is empty") { onEdt { panel.composerArea.text }.isEmpty() }
+        waitUntil("it reads again") { reads() > before }
+        assertEquals(listOf(command), gh.writes())
+        assertEquals("the list reads again too", 1, listReads.get())
+    }
+
+    fun `test a comment GitHub refuses stays in the box`() {
+        gh.answerPage()
+        gh.respond(GhCommands.commentOnPr(Samples.URL_B, "Looks good"), exit = 1, stderr = "conversation is locked")
+        val panel = loaded()
+        onEdt { panel.composerArea.text = "Looks good" }
+        click(panel, "Comment")
+        waitUntil("it says why") { onEdt { panel.problem }?.contains("conversation is locked") == true }
+        assertEquals("Looks good", onEdt { panel.composerArea.text })
+        assertTrue(onEdt { button(panel, "Comment").isEnabled })
+    }
+
+    fun `test closing with a comment, and closing alone`() {
+        gh.answerPage()
+        val withComment = GhCommands.closePr(Samples.URL_B, "Not needed")
+        gh.respond(withComment)
+        gh.respond(GhCommands.closePr(Samples.URL_B, null))
+        val panel = loaded()
+        onEdt { panel.composerArea.text = "Not needed" }
+        click(panel, "Close with Comment")
+        waitUntil("it closes") { onEdt { panel.composerArea.text }.isEmpty() }
+        awaitIdle()
+        waitUntil("the button is back") { onEdt { button(panel, "Close pull request").isEnabled } }
+        click(panel, "Close pull request")
+        waitUntil("both ran") { gh.writes().size == 2 }
+        assertEquals(listOf(withComment, GhCommands.closePr(Samples.URL_B, null)), gh.writes())
+        awaitIdle()
+    }
+
+    fun `test a closed pull request can be reopened and not reviewed`() {
+        gh.answerPage(overview = OverviewSamples.overview(state = "CLOSED"))
+        gh.respond(GhCommands.reopenPr(Samples.URL_B))
+        val panel = loaded()
+        assertFalse("Submit Review…" in texts(panel))
+        click(panel, "Reopen pull request")
+        waitUntil("it reopens") { GhCommands.reopenPr(Samples.URL_B) in gh.writes() }
+        awaitIdle()
+    }
+
+    fun `test replying to a conversation and resolving it`() {
+        val rules = gh.answerPage()
+        val reply = GhCommands.replyToThread(github, "T1", "Done\nin the last commit")
+        val resolve = GhCommands.setThreadResolved(github, "T1", true)
+        gh.respond(reply)
+        gh.respond(resolve)
+        val panel = loaded()
+        onEdt { panel.replyArea("T1").text = "Done\nin the last commit" }
+        click(panel, "Reply")
+        waitUntil("the reply is published") { onEdt { panel.replyArea("T1").text }.isEmpty() }
+        awaitIdle()
+        rules[2].remove()
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = OverviewSamples.threads(resolvedFirst = true))
+        click(panel, "Resolve")
+        waitUntil({ "it closes: ${texts(panel)}" }) { "Unresolved 0" in texts(panel) && "Please rename this" !in texts(panel) }
+        assertEquals(listOf(reply, resolve), gh.writes())
+    }
+
+    fun `test the options of the side run their command`() {
+        gh.answerPage()
+        val commands = listOf(
+            "Assign yourself" to GhCommands.editAssignees(Samples.URL_B, listOf("@me"), emptyList()),
+            "Archive pull request" to GhCommands.archivePr(github, "PR_1", true),
+            "Lock conversation" to GhCommands.lockPr(Samples.URL_B, true),
+            "Convert to draft" to GhCommands.markDraft(Samples.URL_B),
+            "❤️ 2" to GhCommands.react(github, "PR_1", "HEART", false),
+        )
+        commands.forEach { gh.respond(it.second) }
+        val panel = loaded()
+        for ((text, command) in commands) {
+            waitUntil("“$text” is ready") { onEdt { button(panel, text).isEnabled } }
+            click(panel, text)
+            waitUntil({ "“$text” ran: ${gh.writes()}" }) { command in gh.writes() }
+            awaitIdle()
+        }
+    }
+
+    fun `test every option says what it does`() {
+        gh.answerPage()
+        val panel = loaded()
+        onEdt {
+            tile(panel, StatusPart.CHECKS).toggle()
+            val silent = componentsOf(panel).filter { it is ActionLink || it is javax.swing.JButton || it is javax.swing.JToggleButton }
+                .map { it as AbstractButton }.filter { it.toolTipText.isNullOrBlank() && it.javaClass.name.startsWith("com.intellij.ui.components.ActionLink") || (it.toolTipText.isNullOrBlank() && it.text.isNotBlank()) }
+                .map { it.text }.toList()
+            assertEquals(emptyList<String>(), silent)
+        }
     }
 
     fun `test detail content is closeable while persistent content is protected`() {

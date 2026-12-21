@@ -264,9 +264,10 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     }
 
     fun `test the pull request detail opens the window`() {
-        gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson)
+        with(OverviewSamples) { gh.answerPage(threads = threadsJson) }
         val shown = intercept()
         val panel = onEdt { PullRequestDetailPanel(project, pr, target()).also { Disposer.register(testRootDisposable, it) } }
+        waitUntil("the page is read") { onEdt { panel.isLoaded } }
         val button = onEdt { descendants(panel).filterIsInstance<JButton>().firstOrNull { it.text == "Copy Review Comments…" } }
         assertNotNull(button)
         onEdt { button!!.doClick() }
@@ -304,6 +305,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         // Events run in order: a tab from the icon would have come before the title's one.
         waitUntil({ "the title opens its detail tab: ${tabs()}" }) { tabs() > before }
         assertEquals(before + 1, tabs())
+        awaitQuiet()
     }
 
     fun `test the checks chip of a row with the icon still opens the checks`() {

@@ -1185,6 +1185,30 @@ internal object StackFlows {
         job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
     }
 
+    /**
+     * A write asked from the page of [target] (a comment, a review, its reviewers…), through the write queue. As
+     * [setThreadResolved]: [done] gets how it ended, once, and the page says why GitHub refused it.
+     */
+    fun writeFromPage(project: Project, target: PrTarget, title: String, args: List<String>, done: (ResolveOutcome) -> Unit) {
+        val service = StackService.getInstance(project)
+        val reported = AtomicBoolean(false)
+        val report = { outcome: ResolveOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
+        val job = service.execute(
+            Operation(
+                title = title,
+                calls = listOf(GhCall(args)),
+                repository = service.repositoryFor(target.github),
+                workDir = workDirFor(service, target),
+                onSuccess = { report(ResolveOutcome.Done) },
+                onFailure = { result ->
+                    report(ResolveOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
+                    !result.needsLogin
+                },
+            )
+        )
+        job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
+    }
+
     private fun executeOnPr(
         project: Project,
         target: PrTarget,

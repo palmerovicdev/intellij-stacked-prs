@@ -83,8 +83,11 @@ is approved, why did the rebase stop.
   layer, from the top one down to the base branch, and choose one to check out its branch. The
   stack is read from GitHub, so it doesn't have to be on your machine: a branch you don't have
   yet is fetched.
-- Double-click a card to open the pull request in its own tab: its changed files as a tree, each
-  diff with the review conversations next to their lines.
+- Double-click a card to open the pull request in its own tab, laid out like its page on GitHub:
+  what it still needs to merge, its checks, conversations and approvals, the description, every
+  comment and review, and its reviewers, assignees, labels, projects and milestone. Comment,
+  reply, resolve, react, review or close it from there. While the tab is open it refreshes every
+  30 seconds, without touching what you are writing.
 
 ### Start a stack, add layers
 

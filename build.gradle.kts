@@ -113,8 +113,9 @@ intellijPlatform {
                 (<i>1/4</i>). Click it to see every layer, from the top one down to the base branch, and check
                 out any of them (<code>git checkout</code>, or <code>gh pr checkout</code> when its branch is
                 not on your machine yet).</li>
-              <li><b>A tab per pull request.</b> Double-click a card to see its changed files as a tree and
-                open each diff with the review conversations next to their lines.</li>
+              <li><b>A tab per pull request.</b> Double-click a card to see the pull request as on its GitHub
+                page: what it needs to merge, checks, description, comments and conversations. Comment, reply,
+                resolve, review or close it there. It refreshes every 30 seconds.</li>
               <li><b>Copy Review Comments&hellip;</b> The review conversations one by one, by file, with their
                 code and rendered as on GitHub. Resolve or unresolve them, and copy one, a file's or the checked
                 ones as Markdown, ready to paste into an assistant.</li>

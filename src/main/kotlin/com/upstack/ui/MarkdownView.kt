@@ -23,7 +23,7 @@ import kotlin.math.ceil
  * code blocks, lists, quotes, links that open in the browser and images as chips. Selectable.
  * As [WrappingText]: no width of its own, and as tall as its text at the width it is given.
  */
-internal class MarkdownView(markdown: String) : JEditorPane() {
+internal class MarkdownView(markdown: String, repository: String? = null) : JEditorPane() {
 
     init {
         isEditable = false
@@ -33,7 +33,7 @@ internal class MarkdownView(markdown: String) : JEditorPane() {
         putClientProperty(HONOR_DISPLAY_PROPERTIES, true)
         font = JBFont.label()
         foreground = UIUtil.getLabelForeground()
-        text = "<html>${ReviewMarkdown.html(markdown)}</html>"
+        text = "<html>${ReviewMarkdown.html(markdown, repository)}</html>"
         // Only web addresses reach the browser, whatever the HTML says.
         addHyperlinkListener { event ->
             val address = event.url?.toString() ?: event.description

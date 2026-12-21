@@ -14,8 +14,9 @@ Cada versión, con lo que trae. La regla de versiones está en
   local. Elegir una capa hace checkout de su rama (`git checkout`, o `gh pr checkout` si aún no está en
   local), aunque la lista no la tenga cargada o la oculte un filtro. En un GitHub Enterprise sin
   pilas la lista funciona igual, sin la posición.
-- **Una pestaña por PR.** Doble clic en una tarjeta: sus archivos en árbol y el diff de cada uno,
-  con las conversaciones de revisión junto a sus líneas.
+- **Una pestaña por PR.** Doble clic en una tarjeta: el PR como en su página de GitHub, con lo que
+  falta para el merge, los checks, la descripción, los comentarios y las conversaciones. Se comenta,
+  responde, resuelve, revisa o cierra desde ahí, y se actualiza sola cada 30 segundos.
 - **Copy Review Comments…** Las conversaciones de revisión una por una, por archivo, con su código
   y como las muestra GitHub. Se resuelven o se reabren, y se copian (una, las de un archivo o las
   marcadas) en Markdown para pegarlas en un asistente.

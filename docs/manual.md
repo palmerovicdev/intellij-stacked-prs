@@ -76,7 +76,18 @@ cualquier momento.
   revisión.
 - **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
   autor, label, asignado y review), orden por fecha y *Load more*. Doble clic abre el PR en su
-  propia pestaña, con sus archivos en árbol y sus diffs.
+  propia pestaña.
+- **La pestaña de un PR, como su página en GitHub**: arriba, título, estado, posición en la pila,
+  ramas y tamaño (al pulsarlo se abren los cambios) y *Submit Review…*. Debajo, un resumen de lo
+  que falta para el merge, con *View Merge Status* y tres recuadros (*Checks*, *Comments* y
+  *Approvals*) que se despliegan al pulsarlos. Siguen la descripción y los comentarios, revisiones
+  y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
+  revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
+  Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea.
+  Cada pestaña abierta vuelve a leer GitHub cada 30 segundos y al pulsar *Refresh*; lo que se está
+  escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
+  como enlaces, no se pueden subir archivos, y los proyectos y los issues enlazados se cambian en
+  GitHub. Para ver los proyectos, `gh` necesita permiso: `gh auth refresh -s read:project`.
 - **La pila de un PR, como en GitHub**: un PR apilado enseña su posición (**1/4**, contando desde
   la base) en su tarjeta. Al pulsarla salen todas las capas, la de arriba primero
   y la rama base al final; con las flechas e Intro, o con un clic, se hace checkout de la rama
