@@ -47,6 +47,14 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
         val open: StatusPart?, val closedGroups: Set<CheckStatus>,
     )
 
+    // The same list for every refresh, with other rows: it stays scrolled where it was.
+    private val checkRows = Column().apply { border = JBUI.Borders.empty() }
+    private val checkScroll = JBScrollPane(checkRows, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply {
+        border = JBUI.Borders.empty()
+        isOpaque = false
+        viewport.isOpaque = false
+    }
+
     fun build(data: Data, toggleGroup: (CheckStatus) -> Unit): JComponent {
         val status = MergeStatus.of(data.pr, data.checks, data.threads)
         val key = status.name.lowercase()
@@ -222,7 +230,7 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
 
     private fun checkList(data: Data, toggleGroup: (CheckStatus) -> Unit): JComponent {
         val checks = data.checks ?: return hint(message("page.unknown"))
-        val list = Column().apply { border = JBUI.Borders.empty() }
+        val list = checkRows.apply { removeAll() }
         GROUPS.forEach { (status, key) ->
             val group = checks.filter { it.check.status == status }.sortedBy { it.title.lowercase() }
             if (group.isEmpty()) return@forEach
@@ -231,14 +239,9 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
                 if (closed) AllIcons.General.ArrowRight else AllIcons.General.ArrowDown) { toggleGroup(status) })
             if (!closed) group.forEach { list.add(checkRow(it)) }
         }
-        val scroll = JBScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply {
-            border = JBUI.Borders.empty()
-            isOpaque = false
-            viewport.isOpaque = false
-        }
         val capped = object : JPanel(BorderLayout()) {
             override fun getPreferredSize(): Dimension = Dimension(JBUI.scale(80), minOf(list.preferredSize.height, JBUI.scale(LIST_HEIGHT)))
-        }.apply { isOpaque = false; add(scroll) }
+        }.apply { isOpaque = false; add(checkScroll) }
         return column(row(page.checksLink()), capped)
     }
 

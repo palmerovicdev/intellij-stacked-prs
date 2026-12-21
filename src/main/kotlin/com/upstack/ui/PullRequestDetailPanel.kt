@@ -51,12 +51,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Rectangle
@@ -116,6 +117,7 @@ internal class PullRequestDetailPanel(
     private val pr: OpenPullRequest,
     private val openedWith: PrTarget,
     private val refreshMillis: Long = REFRESH_MILLIS,
+    private val timeoutMillis: Long = TIMEOUT_MILLIS,
 ) : JPanel(BorderLayout()), Disposable, UiDataProvider, PrPage {
     private val service = StackService.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
@@ -153,6 +155,11 @@ internal class PullRequestDetailPanel(
     private var filter = Filter.ALL
     private var newestFirst = false
     private val replies = HashMap<String, PageConversation.Reply>()
+
+    // What was accepted in a dialog and has not reached GitHub: it is there again when it is opened.
+    private var reviewDraft: ReviewDraft? = null
+    private val editDrafts = HashMap<String, String>()
+    private val picking = HashSet<String>()
 
     private val headerSlot = Slot()
     private val statusSlot = Slot()
@@ -228,7 +235,8 @@ internal class PullRequestDetailPanel(
     // ---------------------------------------------------------------- reading
 
     private fun readCommands(): List<String> = with(openedWith) {
-        listOf(GhCommands.pullRequestOverview(github, number), GhCommands.pullRequestChecks(github, number), GhCommands.reviewThreads(github, number)).map(Help::gh)
+        listOf(GhCommands.pullRequestOverview(github, number), GhCommands.pullRequestChecks(github, number), GhCommands.reviewThreads(github, number),
+            GhCommands.pullRequestProjects(github, number)).map(Help::gh)
     }
 
     /** [quiet]: the one of every 30 seconds, which says nothing while it reads. */
@@ -241,7 +249,8 @@ internal class PullRequestDetailPanel(
             val number = openedWith.number
             val problems = mutableListOf<String>()
             try {
-                coroutineScope {
+                // One that never answers would stop the ones after it.
+                withTimeout(timeoutMillis) {
                     val readChecks = async { runGh(GhCommands.pullRequestChecks(github, number)) }
                     val readThreads = async { ReviewThreadReader.read(github, number, runGh) }
                     val readProjects = if (withProjects || !projectsRead) async { runGh(GhCommands.pullRequestProjects(github, number)) } else null
@@ -249,7 +258,7 @@ internal class PullRequestDetailPanel(
                     val checksResult = readChecks.await()
                     val threadsResult = readThreads.await()
                     val projectsResult = readProjects?.await()
-                    if (version != generation) return@coroutineScope
+                    if (version != generation) return@withTimeout
                     when (read) {
                         is OverviewRead.Success -> overview = read.overview
                         is OverviewRead.Failure -> problems += read.message
@@ -267,6 +276,8 @@ internal class PullRequestDetailPanel(
                 }
             } catch (_: GhNotFoundException) {
                 problems += message("prs.no.gh")
+            } catch (_: TimeoutCancellationException) {
+                problems += message("page.failed.timeout")
             }
             if (version != generation) return@launch
             overview?.let { target = targetOf(openPullRequest(it)) }
@@ -287,8 +298,7 @@ internal class PullRequestDetailPanel(
 
     /** Something of the pull request changed on GitHub from here: this page and the list read it again. */
     private fun changed() {
-        if (disposed) return
-        reload()
+        if (!disposed) reload()
         openedWith.onListChanged?.invoke()
     }
 
@@ -334,15 +344,16 @@ internal class PullRequestDetailPanel(
         val shown = threads.orEmpty().filter { thread ->
             when (filter) {
                 Filter.ALL -> true
-                Filter.UNRESOLVED -> !thread.resolved
+                // One being answered stays when someone else resolves it.
+                Filter.UNRESOLVED -> !thread.resolved || !replies[thread.id]?.area?.text.isNullOrBlank()
                 Filter.MINE -> viewer != null && thread.comments.any { it.author == viewer }
             }
         }.map { thread ->
             val reply = replies.getOrPut(thread.id) { conversation.Reply(thread.id) }
             val working = thread.id in busy
             reply.setBusy(working)
-            // As on GitHub, a resolved conversation starts closed.
-            val open = expanded[thread.id] ?: !thread.resolved
+            // As on GitHub, a resolved conversation starts closed. One that was open stays so if someone else resolves it.
+            val open = expanded.getOrPut(thread.id) { !thread.resolved }
             Item(thread.id, thread.comments.firstOrNull()?.createdAt, listOf(thread, open, working, read.author)) {
                 conversation.thread(thread, read.author, open, working, reply) { expanded[thread.id] = !open; render() }
             }
@@ -502,7 +513,9 @@ internal class PullRequestDetailPanel(
         render()
         StackFlows.writeFromPage(project, target, title, args) { outcome ->
             ApplicationManager.getApplication().invokeLater({
-                if (!disposed) {
+                if (disposed) {
+                    if (outcome == ResolveOutcome.Done) changed()
+                } else {
                     busy -= key
                     when (outcome) {
                         ResolveOutcome.Done -> { done(); changed() }
@@ -529,22 +542,25 @@ internal class PullRequestDetailPanel(
 
     private fun comment() {
         val sent = composer.text
-        write(COMMENT, operation("comment"), GhCommands.commentOnPr(openedWith.url, sent.trim())) { composer.text = "" }
+        write(COMMENT, operation("comment"), GhCommands.commentOnPr(openedWith.url, sent.trim())) { composer.text = afterSending(composer.text, sent) }
     }
 
     override fun reply(threadId: String, area: JBTextArea) {
-        write(threadId, operation("reply"), GhCommands.replyToThread(openedWith.github, threadId, area.text.trim())) { area.text = "" }
+        val sent = area.text
+        write(threadId, operation("reply"), GhCommands.replyToThread(openedWith.github, threadId, sent.trim())) { area.text = afterSending(area.text, sent) }
     }
 
     override fun resolve(thread: ReviewThread, resolved: Boolean) =
         write(thread.id, message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", thread.path), GhCommands.setThreadResolved(openedWith.github, thread.id, resolved)) {
-            expanded -= thread.id
+            expanded[thread.id] = !resolved
         }
 
     override fun edit(kind: CommentKind, id: String, body: String) {
-        val dialog = EditCommentDialog(project, web, body)
+        val dialog = EditCommentDialog(project, web, body, editDrafts[id] ?: body)
         dialog.show()
-        if (dialog.isOK) write(id, operation("edit"), GhCommands.editComment(openedWith.github, kind, id, dialog.text))
+        if (!dialog.isOK) return
+        editDrafts[id] = dialog.text
+        write(id, operation("edit"), GhCommands.editComment(openedWith.github, kind, id, dialog.text)) { editDrafts -= id }
     }
 
     override fun react(id: String, content: String, add: Boolean) =
@@ -552,15 +568,17 @@ internal class PullRequestDetailPanel(
 
     private fun submitReview() {
         val read = overview ?: return
-        val dialog = SubmitReviewDialog(project, read.url, read.number, web, own = read.author != null && read.author == read.viewer)
+        val dialog = SubmitReviewDialog(project, read.url, read.number, web, own = read.author != null && read.author == read.viewer, draft = reviewDraft)
         dialog.show()
-        if (dialog.isOK) write(REVIEW, operation("review"), GhCommands.reviewPr(read.url, dialog.verdict, dialog.text))
+        if (!dialog.isOK) return
+        reviewDraft = ReviewDraft(dialog.verdict, dialog.text)
+        write(REVIEW, operation("review"), GhCommands.reviewPr(read.url, dialog.verdict, dialog.text)) { reviewDraft = null }
     }
 
     override fun editReviewers() {
         val read = overview ?: return
         // Only who has not answered can be taken out; asking again someone who did starts their review over.
-        val asked = read.reviewers.filter { it.state == null }.map { it.name }.toSet()
+        val asked = read.reviewers.filter { it.state == null }.map { it.handle }.toSet()
         pick("reviewers", GhCommands.assignableUsers(openedWith.github), "assignableUsers", "login", asked, single = false, except = read.author) {
             GhCommands.editReviewers(read.url, it - asked, asked - it)
         }
@@ -588,6 +606,8 @@ internal class PullRequestDetailPanel(
         key: String, read: List<String>, connection: String, field: String, before: Set<String>, single: Boolean, except: String? = null,
         commandOf: (Set<String>) -> List<String>,
     ) {
+        // Not two dialogs for a double click: the second one would start from what there was before the first.
+        if (key in busy || !picking.add(key)) return
         scope.launch {
             val result = try { runGh(read) } catch (_: GhNotFoundException) { return@launch showProblem(message("prs.no.gh")) }
             val names = RepositoryNames.parse(result.stdout, connection, field)
@@ -595,7 +615,7 @@ internal class PullRequestDetailPanel(
             val dialog = PickDialog(project, operation(key), names.filter { it != except }, before, single, commandOf)
             dialog.show()
             if (dialog.isOK && dialog.chosen != before) write(key, operation(key), commandOf(dialog.chosen))
-        }
+        }.invokeOnCompletion { picking -= key }
     }
 
     override fun editLabels() = StackFlows.editLabels(project, target)
@@ -603,7 +623,7 @@ internal class PullRequestDetailPanel(
     override fun setDraft(draft: Boolean) = StackFlows.setDraft(project, target, draft)
 
     override fun close(comment: String) =
-        write(PrPage.STATE, operation("close"), GhCommands.closePr(openedWith.url, comment.ifEmpty { null })) { if (comment.isNotEmpty()) composer.text = "" }
+        write(PrPage.STATE, operation("close"), GhCommands.closePr(openedWith.url, comment.ifEmpty { null })) { composer.text = afterSending(composer.text, comment) }
 
     override fun reopen() = write(PrPage.STATE, operation("reopen"), GhCommands.reopenPr(openedWith.url))
 
@@ -620,6 +640,7 @@ internal class PullRequestDetailPanel(
 
     internal companion object {
         const val REFRESH_MILLIS = 30_000L
+        const val TIMEOUT_MILLIS = 60_000L
         private const val COMMENT = "comment"
         private const val REVIEW = "review"
         private const val OPENING = 90

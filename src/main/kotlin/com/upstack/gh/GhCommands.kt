@@ -490,6 +490,7 @@ object GhCommands {
             "labels(first: 100) { nodes { name color } } assignees(first: 50) { nodes { login } } milestone { title url } " +
             "reviewRequests(first: 50) { nodes { requestedReviewer { __typename ... on User { login } ... on Mannequin { login } } } } " +
             "latestReviews(first: 100) { nodes { state author { login } } } " +
+            "opinions: latestOpinionatedReviews(first: 100) { nodes { state author { login } } } " +
             "comments(last: 100) { totalCount nodes { $COMMENT_FIELDS createdAt } } " +
             "reviews(last: 100) { totalCount nodes { $COMMENT_FIELDS state submittedAt } } " +
             "closingIssuesReferences(first: 20) { nodes { number title url } } " +
@@ -500,7 +501,7 @@ object GhCommands {
             "environment createdAt latestStatus { state createdAt environmentUrl logUrl } } } } } } } }"
 
     private val OVERVIEW_QUERY = REDUCED_OVERVIEW_QUERY
-        .replace("... on Mannequin { login }", "... on Mannequin { login } ... on Bot { login } ... on Team { name }")
+        .replace("... on Mannequin { login }", "... on Mannequin { login } ... on Bot { login } ... on Team { name combinedSlug }")
         .replace(
             "isDraft locked ",
             "isDraft locked isArchived stack { number size } stackEntry { position } " +

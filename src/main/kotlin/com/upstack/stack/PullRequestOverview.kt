@@ -45,8 +45,11 @@ data class PrComment(
     val reactions: List<Reaction>,
 )
 
-/** A person or a team asked for a review: how they answered, or null while they have not. */
-data class PrReviewer(val name: String, val state: ReviewState?)
+/**
+ * A person or a team asked for a review: how they answered, or null while they have not.
+ * [handle]: how gh names them, `organization/team` for a team.
+ */
+data class PrReviewer(val name: String, val state: ReviewState?, val handle: String = name)
 
 data class PrLink(val title: String, val url: String)
 
@@ -82,6 +85,7 @@ data class PullRequestOverview(
     /** Approvals still missing; null when it is not known how many are asked for. */
     val missingApprovals: Int?
         get() = requiredApprovals?.let { required ->
+            if (decision == ReviewDecision.APPROVED) return@let 0
             val missing = (required - approvals).coerceAtLeast(0)
             // GitHub may still want one: from a code owner, or because the ones there do not count.
             if (missing == 0 && decision == ReviewDecision.REVIEW_REQUIRED) 1 else missing
@@ -94,11 +98,15 @@ data class PullRequestOverview(
             val pr = data.obj("repository")?.obj("pullRequest") ?: return null
             val comments = pr.nodes("comments").mapNotNull { comment(it, CommentKind.COMMENT) }
             val reviews = pr.nodes("reviews").mapNotNull { comment(it, CommentKind.REVIEW) }
-            val answered = pr.nodes("latestReviews").mapNotNull { node ->
+            // A comment after an approval is the latest review, but the approval still stands: the last verdict wins.
+            val answered = (pr.nodes("latestReviews") + pr.nodes("opinions")).mapNotNull { node ->
                 node.obj("author")?.string("login")?.let { PrReviewer(it, reviewState(node.string("state"))) }
-            }
+            }.associateBy { it.name }.values
             val asked = pr.nodes("reviewRequests").mapNotNull { node ->
-                node.obj("requestedReviewer")?.let { it.string("login") ?: it.string("name") }
+                node.obj("requestedReviewer")?.let { asked ->
+                    val name = asked.string("login") ?: asked.string("name") ?: return@let null
+                    PrReviewer(name, null, asked.string("combinedSlug") ?: name)
+                }
             }
             val author = pr.obj("author")?.string("login")
             val rules = pr.obj("baseRef")?.let { base ->
@@ -128,7 +136,7 @@ data class PullRequestOverview(
                 assignees = pr.nodes("assignees").mapNotNull { it.string("login") },
                 milestone = pr.obj("milestone")?.let(::link),
                 // Someone asked again answers again: what they said before no longer counts. The author only comments.
-                reviewers = asked.map { PrReviewer(it, null) } + answered.filter { it.name !in asked && it.name != author },
+                reviewers = asked + answered.filter { answer -> answer.name != author && asked.none { it.name == answer.name } },
                 comments = (comments + reviews).sortedBy { it.createdAt ?: Instant.MAX },
                 olderComments = pr.older("comments") + pr.older("reviews"),
                 issues = pr.nodes("closingIssuesReferences").mapNotNull { issue ->

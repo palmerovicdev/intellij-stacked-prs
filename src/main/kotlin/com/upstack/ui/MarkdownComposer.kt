@@ -38,7 +38,12 @@ internal class MarkdownComposer(placeholder: String, private val repository: Str
 
     var text: String
         get() = area.text
-        set(value) { area.text = value }
+        set(value) {
+            area.text = value
+            // The preview would still show what was there.
+            write.isSelected = true
+            show(WRITE)
+        }
 
     init {
         isOpaque = false
@@ -69,6 +74,7 @@ internal class MarkdownComposer(placeholder: String, private val repository: Str
             Tool("☑", "tasks") { lines("- [ ] ") },
         ).forEach { tool ->
             tools.add(textLink(tool.label, Help(message("help.page.compose.${tool.key}"))) {
+                if (!area.isEditable) return@textLink
                 if (!write.isSelected) write.doClick()
                 tool.run()
                 area.requestFocusInWindow()
@@ -115,9 +121,13 @@ internal fun appendQuote(area: JBTextArea, quoted: String) {
     area.requestFocusInWindow()
 }
 
-/** Changes what a comment says. */
-internal class EditCommentDialog(project: Project, repository: String?, private val initial: String) : DialogWrapper(project) {
-    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, initial, rows = 14)
+/** What was written after [sent] was sent: GitHub has the rest. */
+internal fun afterSending(text: String, sent: String): String =
+    text.trimStart().let { if (it.startsWith(sent.trim())) it.removePrefix(sent.trim()).trimStart() else text }
+
+/** Changes what a comment says. [draft]: a change that did not reach GitHub. */
+internal class EditCommentDialog(project: Project, repository: String?, private val initial: String, draft: String = initial) : DialogWrapper(project) {
+    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft, rows = 14)
     val text: String get() = composer.text.trim()
 
     init {
@@ -133,9 +143,14 @@ internal class EditCommentDialog(project: Project, repository: String?, private 
     override fun getPreferredFocusedComponent(): JComponent = composer.area
 }
 
+/** A review that did not reach GitHub. */
+internal class ReviewDraft(val verdict: ReviewVerdict, val text: String)
+
 /** *Submit review*: what it says and its verdict. GitHub lets nobody approve their own pull request. */
-internal class SubmitReviewDialog(project: Project, private val url: String, number: Int, repository: String?, own: Boolean) : DialogWrapper(project) {
-    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, rows = 10)
+internal class SubmitReviewDialog(
+    project: Project, private val url: String, number: Int, repository: String?, own: Boolean, draft: ReviewDraft? = null,
+) : DialogWrapper(project) {
+    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft?.text.orEmpty(), rows = 10)
     internal val verdicts = ReviewVerdict.entries.associateWith { JBRadioButton(message("page.review.${it.name.lowercase()}")) }
     private val preview = CommandPreview()
 
@@ -153,7 +168,7 @@ internal class SubmitReviewDialog(project: Project, private val url: String, num
                 listOf(Help.gh(GhCommands.reviewPr(url, verdict, "BODY")))))
             button.addActionListener { update() }
         }
-        verdicts.getValue(ReviewVerdict.COMMENT).isSelected = true
+        verdicts.getValue(draft?.verdict ?: ReviewVerdict.COMMENT).isSelected = true
         init()
         composer.area.onChange(::update)
         update()

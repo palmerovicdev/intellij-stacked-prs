@@ -39,7 +39,7 @@ class PullRequestOverviewTest {
     @Test
     fun `the reviewers are who was asked and who answered, not the author`() {
         val pr = parse()
-        assertEquals(listOf(PrReviewer("maintainers", null), PrReviewer("bob", ReviewState.APPROVED)), pr.reviewers)
+        assertEquals(listOf(PrReviewer("Maintainers", null, "acme/maintainers"), PrReviewer("bob", ReviewState.APPROVED)), pr.reviewers)
         assertEquals(1, pr.approvals)
         assertEquals("two are required and one is there", 1, pr.missingApprovals)
     }
@@ -50,6 +50,13 @@ class PullRequestOverviewTest {
         assertEquals(1, pr.missingApprovals)
         assertEquals(0, pr.copy(decision = ReviewDecision.APPROVED).missingApprovals)
         assertNull(pr.copy(requiredApprovals = null).missingApprovals)
+    }
+
+    @Test
+    fun `an approved pull request misses no approval, whoever is asked again`() {
+        val pr = parse().copy(reviewers = emptyList())
+        assertEquals(2, pr.missingApprovals)
+        assertEquals(0, pr.copy(decision = ReviewDecision.APPROVED).missingApprovals)
     }
 
     @Test

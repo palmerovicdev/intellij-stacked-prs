@@ -1,32 +1,40 @@
 package com.upstack.flow
 
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.ui.UiInterceptors
 import com.intellij.ui.components.ActionLink
+import com.intellij.ui.components.JBScrollPane
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.flow.OverviewSamples.answerPage
 import com.upstack.flow.OverviewSamples.github
 import com.upstack.gh.GhCommands
+import com.upstack.gh.ReviewVerdict
 import com.upstack.stack.OpenPullRequest
 import com.upstack.ui.CodeView
 import com.upstack.ui.MarkdownView
 import com.upstack.ui.PageStatusBox
+import com.upstack.ui.PickDialog
 import com.upstack.ui.PullRequestDetailPanel
+import com.upstack.ui.SubmitReviewDialog
 import com.upstack.ui.StatusPart
 import com.upstack.ui.WrappingText
 import com.upstack.ui.componentsOf
+import java.awt.Point
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.AbstractButton
 import javax.swing.JLabel
+import javax.swing.SwingUtilities
 
 /** The tab of a pull request: its page as on GitHub, what can be done from it and its refresh every 30 seconds. */
 class PullRequestDetailFlowTest : FlowTestCase() {
     private val pr = OpenPullRequest(12, "Old title", Samples.URL_B, "feature/api", "main", false)
     private val listReads = AtomicInteger()
 
-    private fun open(refreshMillis: Long = 600_000): PullRequestDetailPanel = onEdt {
-        PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() }), refreshMillis).also {
+    private fun open(refreshMillis: Long = 600_000, timeoutMillis: Long = 60_000): PullRequestDetailPanel = onEdt {
+        PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() }), refreshMillis, timeoutMillis).also {
             it.now = { Instant.parse("2026-12-21T13:00:00Z") }
             Disposer.register(testRootDisposable, it)
         }
@@ -70,7 +78,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
             "API changes #12", "Open", "1/4", "opened 4 hours ago", "main", "feature/api", "+2,055 −2", "Submit Review…",
             "Approval required", "Request another review before this can merge.",
             "Last edited by carol 3 hours ago", "See this and #7", "First comment", "Automatic review", "Please rename this",
-            "maintainers", "backend", "Roadmap", "#5 Slow API", "slack", "2 participants",
+            "Maintainers", "backend", "Roadmap", "#5 Slow API", "slack", "2 participants",
             "Convert to draft", "Close pull request", "Archive pull request", "Lock conversation", "Assign yourself", "No milestone",
         )) assertTrue("“$text” in $shown", text in shown)
         assertEquals(listOf("2 passed", "1 unresolved", "1 still required"), onEdt { listOf(StatusPart.CHECKS, StatusPart.COMMENTS, StatusPart.APPROVALS).map { tile(panel, it).detail } })
@@ -277,6 +285,125 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         }
     }
 
+    private fun <T : DialogWrapper> onDialog(type: Class<T>, act: (T) -> Unit) =
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<T>(type) {
+            override fun doIntercept(component: T) {
+                Disposer.register(testRootDisposable, component.disposable)
+                act(component)
+            }
+        })
+
+    fun `test a review GitHub refuses is there again when it is opened`() {
+        gh.answerPage()
+        val command = GhCommands.reviewPr(Samples.URL_B, ReviewVerdict.REQUEST_CHANGES, "Rename it")
+        gh.respond(command, exit = 1, stderr = "error connecting", times = 1)
+        gh.respond(command)
+        val panel = loaded()
+        onDialog(SubmitReviewDialog::class.java) { dialog ->
+            dialog.composer.text = "Rename it"
+            dialog.verdicts.getValue(ReviewVerdict.REQUEST_CHANGES).doClick()
+            dialog.close(DialogWrapper.OK_EXIT_CODE)
+        }
+        click(panel, "Submit Review…")
+        waitUntil("it says why") { onEdt { panel.problem }?.contains("error connecting") == true }
+        awaitIdle()
+        val again = mutableListOf<Any>()
+        onDialog(SubmitReviewDialog::class.java) { again += it.text; again += it.verdict; it.close(DialogWrapper.OK_EXIT_CODE) }
+        click(panel, "Submit Review…")
+        waitUntil("it is sent") { gh.writes().size == 2 }
+        assertEquals(listOf<Any>("Rename it", ReviewVerdict.REQUEST_CHANGES), again)
+        awaitIdle()
+        waitUntil("the list reads again") { listReads.get() == 1 }
+        onDialog(SubmitReviewDialog::class.java) { again += it.text; it.close(DialogWrapper.CANCEL_EXIT_CODE) }
+        click(panel, "Submit Review…")
+        assertEquals("once sent, it starts empty", "", again.last())
+        awaitQuiet()
+    }
+
+    fun `test taking back the review asked of a team names it as gh does`() {
+        gh.answerPage()
+        val command = GhCommands.editReviewers(Samples.URL_B, emptyList(), listOf("acme/maintainers"))
+        gh.respond(GhCommands.assignableUsers(github), stdout = USERS)
+        gh.respond(command)
+        val panel = loaded()
+        onDialog(PickDialog::class.java) { it.pick("acme/maintainers", false); it.close(DialogWrapper.OK_EXIT_CODE) }
+        onEdt { panel.editReviewers(); panel.editReviewers() }
+        waitUntil("it is sent") { gh.writes() == listOf(command) }
+        awaitIdle()
+        awaitQuiet()
+        assertEquals("a double click asks once", 1, gh.calls().count { it == GhCommands.assignableUsers(github) })
+    }
+
+    fun `test a conversation being answered stays open when someone resolves it`() {
+        val rules = gh.answerPage()
+        val panel = loaded()
+        click(panel, "Unresolved 1")
+        val area = onEdt { panel.replyArea("T1").also { it.text = "half a reply" } }
+        rules[2].remove()
+        gh.respond(GhCommands.reviewThreads(github, 12), stdout = OverviewSamples.threads(resolvedFirst = true))
+        click(panel, message("checks.refresh"))
+        waitUntil("it is resolved") { "Unresolved 0" in texts(panel) }
+        assertTrue(onEdt { componentsOf(panel).any { it === area } })
+        assertEquals("half a reply", onEdt { area.text })
+        awaitQuiet()
+    }
+
+    fun `test a refresh keeps the checks scrolled where they were`() {
+        val rules = gh.answerPage(checks = OverviewSamples.checks(*Array(40) { OverviewSamples.run("job$it", "SUCCESS") }))
+        val panel = loaded()
+        fun layOut() = repeat(8) { componentsOf(panel).toList().forEach { it.invalidate() }; componentsOf(panel).toList().forEach { it.doLayout() } }
+        fun scroll() = componentsOf(panel).filterIsInstance<JBScrollPane>().first { pane -> SwingUtilities.getAncestorOfClass(JBScrollPane::class.java, pane) != null && componentsOf(pane).any { it is AbstractButton && it.text == "CI / job1 (pull_request)" } }
+        onEdt {
+            tile(panel, StatusPart.CHECKS).toggle()
+            panel.setSize(1000, 900)
+            layOut()
+            scroll().viewport.viewPosition = Point(0, 300)
+            assertEquals(300, scroll().viewport.viewPosition.y)
+        }
+        rules[1].remove()
+        gh.respond(GhCommands.pullRequestChecks(github, 12), stdout = OverviewSamples.checks(*Array(41) { OverviewSamples.run("job$it", "SUCCESS") }))
+        click(panel, message("checks.refresh"))
+        waitUntil("the new check shows") { "41 successful checks" in texts(panel) }
+        assertEquals(300, onEdt { layOut(); scroll().viewport.viewPosition.y })
+        awaitQuiet()
+    }
+
+    fun `test what is quoted while a comment is sent is not lost`() {
+        gh.answerPage()
+        val held = gh.respond(GhCommands.commentOnPr(Samples.URL_B, "Looks good"), hold = true)
+        val panel = loaded()
+        onEdt { panel.composerArea.text = "Looks good" }
+        click(panel, "Comment")
+        waitUntil("it is being sent") { gh.writes().isNotEmpty() }
+        onEdt { panel.quote("First comment") }
+        held.release()
+        waitUntil({ "only the quote is left: ${onEdt { panel.composerArea.text }}" }) { onEdt { panel.composerArea.text }.trim() == "> First comment" }
+        awaitQuiet()
+    }
+
+    fun `test a read that never answers does not stop the ones after it`() {
+        val held = gh.respond(GhCommands.pullRequestChecks(github, 12), stdout = OverviewSamples.NO_CHECKS, hold = true, times = 1)
+        gh.answerPage()
+        val panel = open(refreshMillis = 300, timeoutMillis = 1_500)
+        waitUntil("it says so") { onEdt { panel.statusText }.contains(message("page.failed.timeout")) }
+        held.release()
+        waitUntil("it recovers") { onEdt { panel.isLoaded } }
+        onEdt { Disposer.dispose(panel) }
+        awaitQuiet()
+    }
+
+    fun `test closing the tab while it writes still refreshes the list`() {
+        gh.answerPage()
+        val held = gh.respond(GhCommands.closePr(Samples.URL_B, null), hold = true)
+        val panel = loaded()
+        click(panel, "Close pull request")
+        waitUntil("it is closing") { gh.writes().isNotEmpty() }
+        onEdt { Disposer.dispose(panel) }
+        held.release()
+        waitUntil("the list reads again") { listReads.get() == 1 }
+        awaitIdle()
+    }
+
     fun `test every option says what it does`() {
         gh.answerPage()
         val panel = loaded()
@@ -300,5 +427,9 @@ class PullRequestDetailFlowTest : FlowTestCase() {
             Disposer.dispose(detail)
             Disposer.dispose(persistent)
         }
+    }
+
+    private companion object {
+        const val USERS = """[{"data":{"repository":{"assignableUsers":{"nodes":[{"login":"bob"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}]"""
     }
 }
