@@ -5,7 +5,6 @@ import com.intellij.openapi.application.EDT
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.components.JBLabel
@@ -45,11 +44,13 @@ import javax.swing.SwingUtilities
 
 /**
  * The layers of the stack of [current], as GitHub lists them from the stack pill of a pull request: the top one first
- * and the base branch at the end. Read from GitHub when it opens, so the stack need not be local. Choosing one goes to it.
+ * and the base branch at the end. Read from GitHub when it opens, so the stack need not be local. Choosing one checks out its branch.
  */
 internal class StackNavigator(
     private val current: OpenPullRequest,
     private val onChosen: (OpenPullRequest) -> Unit,
+    /** The command choosing a layer runs, for its help. */
+    private val commandOf: (OpenPullRequest) -> String,
     private val runGh: suspend (List<String>) -> GhResult,
 ) : JPanel(BorderLayout()), Disposable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
@@ -64,8 +65,7 @@ internal class StackNavigator(
     internal val list = object : JBList<OpenPullRequest>(rows) {
         override fun getToolTipText(event: MouseEvent): String? {
             val pr = rowAt(event) ?: return null
-            fun escape(text: String) = StringUtil.escapeXmlEntities(text)
-            return "<html><b>#${pr.number} ${escape(pr.title)}</b><br>${escape(pr.head)} → ${escape(pr.base)}<br>${escape(message("prs.stack.open.layer"))}</html>"
+            return Help(message("help.prs.stack.layer", pr.head, pr.number.toString(), pr.title), listOf(commandOf(pr))).html
         }
     }
     internal val baseText: String? get() = base.text.takeIf { base.isVisible }
@@ -184,7 +184,7 @@ private fun stateColor(pr: OpenPullRequest) = when (pr.state) {
 }
 
 /** Why [read] has no layers to show. */
-internal fun stackProblem(read: PullRequestStackRead): String = when (read) {
+private fun stackProblem(read: PullRequestStackRead): String = when (read) {
     is PullRequestStackRead.Success -> message("prs.stack.none")
     is PullRequestStackRead.Failure -> read.message?.let { message("prs.stack.failed", it) } ?: message("prs.stack.invalid")
 }

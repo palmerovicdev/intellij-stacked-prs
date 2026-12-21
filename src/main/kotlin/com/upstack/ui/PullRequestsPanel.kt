@@ -285,16 +285,16 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
 
     private fun showStack(pr: OpenPullRequest, point: Point) {
         val github = GitHubRepo.fromPullRequestUrl(pr.url) ?: return
-        val root = service.repository()?.root?.toNioPath() ?: return
-        val navigator = StackNavigator(pr, ::openLayer) { args -> withContext(Dispatchers.IO) { GhCli.run(root, args) } }
+        val repository = service.repository() ?: return
+        val navigator = StackNavigator(
+            pr,
+            onChosen = { layer ->
+                model.items.firstOrNull { it.url == layer.url }?.let { list.setSelectedValue(it, true) }
+                StackFlows.checkoutLayer(project, repository, layer)
+            },
+            commandOf = { StackFlows.checkoutLayerCommand(repository, it) },
+        ) { args -> withContext(Dispatchers.IO) { GhCli.run(repository.root.toNioPath(), args) } }
         navigator.popup(github).show(RelativePoint(list, point))
-    }
-
-    /** Opens a layer of a stack, also one this list has not loaded or filters out; its card is selected when it is here. */
-    internal fun openLayer(pr: OpenPullRequest) {
-        model.items.firstOrNull { it.url == pr.url }?.let { list.setSelectedValue(it, true) }
-        val target = PrTarget.fromPullRequest(pr) { if (isShowing) refresh() } ?: return
-        StackToolWindow.showPullRequest(project, pr, target)
     }
 
     private fun filterRows() {

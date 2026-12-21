@@ -177,6 +177,9 @@ object GhCommands {
     fun closePr(prUrl: String, comment: String?): List<String> =
         listOf("pr", "close", prUrl) + if (comment.isNullOrBlank()) emptyList() else listOf("--comment", comment)
 
+    /** Checks out the branch of a pull request that is not local yet: gh fetches it and sets what it tracks. */
+    fun checkoutPr(prUrl: String): List<String> = listOf("pr", "checkout", prUrl)
+
     /** La descripcion de un PR, para editarla. Solo lee. */
     fun prBody(prUrl: String): List<String> = listOf("pr", "view", prUrl, "--json", "body")
 

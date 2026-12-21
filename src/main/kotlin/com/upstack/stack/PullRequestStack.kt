@@ -9,14 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
 /** A stack as GitHub has it, whether or not its branches are local. [layers]: from the base up. */
-data class PullRequestStack(val number: Int, val base: String, val layers: List<OpenPullRequest>) {
-
-    /** The layer [step] places above (or below, when negative) pull request [number]; null past either end. */
-    fun neighbor(number: Int, step: Int): OpenPullRequest? {
-        val index = layers.indexOfFirst { it.number == number }
-        return if (index < 0) null else layers.getOrNull(index + step)
-    }
-}
+data class PullRequestStack(val number: Int, val base: String, val layers: List<OpenPullRequest>)
 
 sealed interface PullRequestStackRead {
     /** [stack] is null when the pull request is no longer in one. */

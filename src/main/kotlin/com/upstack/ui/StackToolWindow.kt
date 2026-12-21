@@ -11,9 +11,7 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.openapi.wm.ToolWindowManager
-import com.intellij.ui.content.Content
 import com.intellij.ui.content.ContentFactory
-import com.intellij.ui.content.ContentManager
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.stack.OpenPullRequest
@@ -70,31 +68,17 @@ object StackToolWindow {
 
     internal fun showPullRequest(project: Project, pr: OpenPullRequest, target: PrTarget) {
         val window = ToolWindowManager.getInstance(project).getToolWindow(ID) ?: return
-        openPullRequest(project, window.contentManager, pr, target)
-    }
-
-    /**
-     * The tab of [pr]: the one it already has, or a new one. [replacing]: the tab it is opened from, when going through a
-     * stack; the new one takes its place, so a stack does not leave a tab per layer.
-     */
-    internal fun openPullRequest(project: Project, contents: ContentManager, pr: OpenPullRequest, target: PrTarget, replacing: Content? = null) {
-        val open = contents.contents.firstOrNull { it.getUserData(PR_URL) == pr.url }
-        if (open != null) {
-            contents.setSelectedContent(open, true)
-        } else {
-            lateinit var content: Content
-            val panel = PullRequestDetailPanel(project, pr, target) { layer ->
-                PrTarget.fromPullRequest(layer, target.onListChanged ?: {})?.let { openPullRequest(project, contents, layer, it, content) }
-            }
-            content = ContentFactory.getInstance().createContent(panel, "#${pr.number}", true)
-            content.putUserData(PR_URL, pr.url)
-            content.setDisposer(panel)
-            content.preferredFocusableComponent = panel.focusComponent
-            val index = replacing?.let(contents::getIndexOfContent) ?: -1
-            if (index >= 0) contents.addContent(content, index) else contents.addContent(content)
-            contents.setSelectedContent(content, true)
+        val contents = window.contentManager
+        contents.contents.firstOrNull { it.getUserData(PR_URL) == pr.url }?.let {
+            contents.setSelectedContent(it)
+            return
         }
-        if (replacing != null && replacing !== open) contents.removeContent(replacing, true)
+        val panel = PullRequestDetailPanel(project, pr, target)
+        val content = ContentFactory.getInstance().createContent(panel, "#${pr.number}", true)
+        content.putUserData(PR_URL, pr.url)
+        content.setDisposer(panel)
+        contents.addContent(content)
+        contents.setSelectedContent(content)
     }
 
     fun show(project: Project) {

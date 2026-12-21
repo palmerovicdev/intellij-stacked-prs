@@ -19,6 +19,7 @@ import com.upstack.stack.MergeChoice
 import com.upstack.stack.MergeOutcome
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeTargets
+import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.NumberCheck
 import com.upstack.ui.MergeStackDialog
 import com.upstack.ui.mergeBlockText
@@ -1002,6 +1003,28 @@ internal object StackFlows {
             })
         }
     }
+
+    /**
+     * Switches [repository] to the branch of [pr], a layer chosen in the stack of a pull request. A local branch goes
+     * through the IDE's checkout (local changes, its dialogs); one that is not here yet is brought by gh.
+     */
+    fun checkoutLayer(project: Project, repository: GitRepository, pr: OpenPullRequest) {
+        if (repository.currentBranchName == pr.head) return
+        val service = StackService.getInstance(project)
+        val title = message("op.checkout.branch", pr.head)
+        if (!isLocal(repository, pr)) {
+            service.execute(Operation(title = title, calls = listOf(GhCall(GhCommands.checkoutPr(pr.url))), repository = repository))
+            return
+        }
+        val running = service.running.value
+        if (running != null) Notifier.warning(project, title, message("operation.busy", running)) else service.checkout(repository, pr.head)
+    }
+
+    /** The command [checkoutLayer] runs, for the help of the layer. */
+    fun checkoutLayerCommand(repository: GitRepository, pr: OpenPullRequest): String =
+        if (isLocal(repository, pr)) Help.checkout(pr.head) else Help.gh(GhCommands.checkoutPr(pr.url))
+
+    private fun isLocal(repository: GitRepository, pr: OpenPullRequest): Boolean = repository.branches.findLocalBranch(pr.head) != null
 
     /** Las otras capas de la pila con la label de capa final: al ponerla en [target], se les quita. */
     fun otherFinalLayers(target: PrTarget, label: String): List<StackLayer> = target.selection?.state?.let { stack ->

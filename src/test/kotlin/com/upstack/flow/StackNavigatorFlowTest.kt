@@ -3,6 +3,7 @@ package com.upstack.flow
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.CollectionListModel
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.StackFlows
 import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
@@ -24,14 +25,14 @@ class StackNavigatorFlowTest : FlowTestCase() {
         OpenPullRequest(number, "PR $number", "https://github.com/acme/shop/pull/$number", "feat/$number", "main", false, stack = stack)
 
     private fun navigator() = onEdt {
-        StackNavigator(pr(12), { chosen += it.number }) { GhCli.run(repoDir, it) }.also {
+        StackNavigator(pr(12), { chosen += it.number }, { "checkout ${it.head}" }) { GhCli.run(repoDir, it) }.also {
             Disposer.register(testRootDisposable, it)
             it.setSize(440, 300)
             it.load(github)
         }
     }
 
-    fun `test the stack is listed from the top with the current layer selected and opens the chosen one`() {
+    fun `test the stack is listed from the top with the current layer selected and gives the chosen one`() {
         gh.respond(GhCommands.pullRequestStack(github, 12), stdout = Samples.stack(12, 13, 14))
         val navigator = navigator()
         waitUntil("layers listed") { onEdt { navigator.list.model.size == 3 } }
@@ -49,6 +50,29 @@ class StackNavigatorFlowTest : FlowTestCase() {
         }
         assertEquals(listOf(13, 14), chosen)
         assertEquals(emptyList<Any>(), gh.writes())
+    }
+
+    private fun currentBranch() = git("rev-parse", "--abbrev-ref", "HEAD").trim()
+
+    fun `test a layer that is local is checked out with git`() {
+        git("branch", "feat/13")
+        repository.update()
+        assertEquals("git checkout feat/13", StackFlows.checkoutLayerCommand(repository, pr(13)))
+        onEdt { StackFlows.checkoutLayer(project, repository, pr(13)) }
+        waitUntil("branch checked out") { currentBranch() == "feat/13" }
+        assertEquals(emptyList<Any>(), gh.writes())
+    }
+
+    fun `test a layer that is not local is brought by gh and the one checked out runs nothing`() {
+        val url = pr(13).url
+        gh.respond(GhCommands.checkoutPr(url))
+        assertEquals("gh pr checkout $url", StackFlows.checkoutLayerCommand(repository, pr(13)))
+        onEdt { StackFlows.checkoutLayer(project, repository, pr(13).copy(head = "main")) }
+        onEdt { StackFlows.checkoutLayer(project, repository, pr(13)) }
+        waitUntil("gh checks it out") { gh.writes().isNotEmpty() }
+        waitUntil("operation over") { service.running.value == null }
+        assertEquals(listOf(GhCommands.checkoutPr(url)), gh.writes())
+        assertEquals("main", currentBranch())
     }
 
     fun `test a failed read and a stack that is gone say so`() {

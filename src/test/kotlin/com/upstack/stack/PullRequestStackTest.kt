@@ -59,11 +59,6 @@ class PullRequestStackTest {
         assertEquals("develop", stack.base)
         assertEquals(listOf(12, 14), stack.layers.map { it.number })
         assertEquals(StackPosition(40, 3, 3), stack.layers.last().stack)
-        assertEquals(14, stack.neighbor(12, 1)?.number)
-        assertEquals(12, stack.neighbor(14, -1)?.number)
-        assertNull(stack.neighbor(14, 1))
-        assertNull(stack.neighbor(12, -1))
-        assertNull(stack.neighbor(99, 1))
     }
 
     @Test
