@@ -21,8 +21,11 @@ import java.net.URI
  */
 object ReviewMarkdown {
 
-    /** [body] as HTML, inside `<body>`. */
-    fun html(body: String): String {
+    /**
+     * [body] as HTML, inside `<body>`. [repository]: the address of its repository on GitHub, to link `#123` and
+     * `@someone` as GitHub does and to shorten the address of one of its pull requests to its number.
+     */
+    fun html(body: String, repository: String? = null): String {
         val text = body.replace("\r\n", "\n").trimEnd()
         val tree = MarkdownParser(Flavour).buildMarkdownTreeFromString(text)
         // The task list boxes: the generator writes them as form fields (raw HTML ones were dropped already).
@@ -30,6 +33,32 @@ object ReviewMarkdown {
         return HtmlGenerator(text, tree, Flavour, false).generateHtml()
             .replace(CHECK_BOX) { if (CHECKED.containsMatchIn(it.value)) "☑ " else "☐ " }
             .replace(LINK) { if (isWeb(unescape(it.groupValues[1]))) it.value else "<a>" }
+            .let { if (repository == null) it else references(it, repository.trimEnd('/')) }
+    }
+
+    /** Only in the text: not in the tags, in code nor inside another link. */
+    private fun references(html: String, repository: String): String {
+        val host = repository.split('/').take(3).joinToString("/")
+        val own = Regex(Regex.escape(repository) + """/(?:pull|issues)/(\d+)""")
+        var link = false
+        var code = 0
+        return PIECE.replace(html) { match ->
+            val piece = match.value
+            when {
+                piece.startsWith("<") -> {
+                    if (piece.startsWith("<a ") || piece == "<a>") link = true
+                    if (piece == "</a>") link = false
+                    if (CODE_TAG.containsMatchIn(piece)) code += if (piece.startsWith("</")) -1 else 1
+                    piece
+                }
+                code > 0 -> piece
+                link -> own.matchEntire(piece)?.let { "#" + it.groupValues[1] } ?: piece
+                else -> REFERENCE.replace(piece) {
+                    val (number, login) = it.destructured
+                    if (number.isNotEmpty()) "<a href=\"$repository/issues/$number\">#$number</a>" else "<a href=\"$host/$login\">@$login</a>"
+                }
+            }
+        }
     }
 
     /** [body] as one line of plain text, without its Markdown: the start of a conversation in a list. */
@@ -116,6 +145,9 @@ object ReviewMarkdown {
         .replace("&amp;", "&")
 
     private const val IMAGE = "Image"
+    private val PIECE = Regex("<[^>]*>|[^<]+")
+    private val CODE_TAG = Regex("^</?(?:code|pre|kbd)\\b")
+    private val REFERENCE = Regex("""(?<![\w/&#@.-])(?:#(\d{1,9})\b|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)(?![\w/@-]))""")
     private val CHECK_BOX = Regex("<input\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val CHECKED = Regex("\\schecked\\b", RegexOption.IGNORE_CASE)
     private val LINK = Regex("<a href=\"([^\"]*)\"[^>]*>")

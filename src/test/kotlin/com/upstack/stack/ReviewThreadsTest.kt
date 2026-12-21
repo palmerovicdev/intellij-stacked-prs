@@ -137,7 +137,7 @@ class ReviewThreadsTest {
         val threads = GhCommands.reviewThreads(repo, 12).single { it.startsWith("query=") }
         val replies = GhCommands.reviewThreadComments(repo, "T1").single { it.startsWith("query=") }
         for (query in listOf(threads, replies)) {
-            assertTrue(query, query.contains("nodes { id body url author { login } createdAt diffHunk }"))
+            assertTrue(query, query.contains("nodes { id body url author { login } createdAt diffHunk "))
         }
     }
 }

@@ -99,4 +99,17 @@ class ReviewMarkdownTest {
         assertTrue(html, html.contains("a &lt; b &amp; c"))
         assertEquals(html, 2, Regex("<p>").findAll(html).count())
     }
+
+    @Test
+    fun `links pull requests and people as GitHub does, but not in code nor in links`() {
+        val web = "https://github.com/acme/shop"
+        val html = ReviewMarkdown.html("Fix #7 by @ana-b, not `#8` nor [see #9](https://x.dev) or a&#39;b mail@host.com $web/pull/10", web)
+        assertTrue(html, html.contains("<a href=\"$web/issues/7\">#7</a>"))
+        assertTrue(html, html.contains("<a href=\"https://github.com/ana-b\">@ana-b</a>"))
+        assertTrue(html, html.contains("<code>#8</code>"))
+        assertTrue(html, html.contains(">see #9</a>"))
+        assertTrue(html, html.contains("mail@host.com"))
+        assertTrue(html, html.contains("href=\"$web/pull/10\">#10</a>"))
+        assertFalse(ReviewMarkdown.html("Fix #7").contains("<a"))
+    }
 }

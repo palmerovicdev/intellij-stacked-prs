@@ -29,6 +29,9 @@ sealed interface ResolveOutcome {
 data class ReviewComment(
     val id: String, val body: String, val url: String, val author: String?,
     val diffHunk: String? = null, val createdAt: Instant? = null,
+    /** Who the author is to the repository (`MEMBER`, `CONTRIBUTOR`…), as GitHub calls it. */
+    val association: String? = null, val editedAt: Instant? = null,
+    val canEdit: Boolean = false, val reactions: List<Reaction> = emptyList(),
 )
 
 data class ReviewThread(
@@ -118,6 +121,8 @@ object ReviewThreads {
             ReviewComment(
                 id, comment.string("body") ?: return null, comment.string("url") ?: return null, comment.obj("author")?.string("login"),
                 comment.string("diffHunk"), comment.string("createdAt")?.let(::instant),
+                comment.string("authorAssociation"), comment.string("lastEditedAt")?.let(::instant),
+                comment.bool("viewerCanUpdate") == true, Reaction.parse(comment["reactionGroups"]),
             )
         }
     }
