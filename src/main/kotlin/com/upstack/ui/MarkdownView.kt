@@ -1,0 +1,110 @@
+package com.upstack.ui
+
+import com.intellij.openapi.editor.colors.EditorColorsManager
+import com.intellij.ide.BrowserUtil
+import com.intellij.ui.ColorUtil
+import com.intellij.ui.JBColor
+import com.intellij.util.ui.HTMLEditorKitBuilder
+import com.intellij.util.ui.JBFont
+import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.NamedColorUtil
+import com.intellij.util.ui.UIUtil
+import com.upstack.stack.ReviewMarkdown
+import java.awt.Color
+import java.awt.Dimension
+import java.awt.Rectangle
+import javax.swing.JEditorPane
+import javax.swing.event.HyperlinkEvent
+import javax.swing.text.View
+import javax.swing.text.html.StyleSheet
+import kotlin.math.ceil
+
+/**
+ * A review comment as GitHub shows it ([ReviewMarkdown]): bold, `code` on its own background,
+ * code blocks, lists, quotes, links that open in the browser and images as chips. Selectable.
+ * As [WrappingText]: no width of its own, and as tall as its text at the width it is given.
+ */
+internal class MarkdownView(markdown: String, repository: String? = null) : JEditorPane() {
+
+    init {
+        isEditable = false
+        isOpaque = false
+        border = JBUI.Borders.empty()
+        editorKit = HTMLEditorKitBuilder().withWordWrapViewFactory().withStyleSheet(styles()).build()
+        putClientProperty(HONOR_DISPLAY_PROPERTIES, true)
+        font = JBFont.label()
+        foreground = UIUtil.getLabelForeground()
+        text = "<html>${ReviewMarkdown.html(markdown, repository)}</html>"
+        // Only web addresses reach the browser, whatever the HTML says.
+        addHyperlinkListener { event ->
+            val address = event.url?.toString() ?: event.description
+            if (event.eventType == HyperlinkEvent.EventType.ACTIVATED && address != null && ReviewMarkdown.isWeb(address)) BrowserUtil.browse(address)
+        }
+    }
+
+    /** What it shows, as text. */
+    val shownText: String
+        get() = document.getText(0, document.length).trim()
+
+    override fun getPreferredSize(): Dimension {
+        val insets = insets
+        val available = (if (width > 0) width else JBUI.scale(MIN_WIDTH)) - insets.left - insets.right
+        val root = getUI().getRootView(this)
+        root.setSize(available.coerceAtLeast(1).toFloat(), Int.MAX_VALUE.toFloat())
+        val height = ceil(root.getPreferredSpan(View.Y_AXIS)).toInt()
+        return Dimension(JBUI.scale(MIN_WIDTH), height + insets.top + insets.bottom)
+    }
+
+    override fun getMinimumSize(): Dimension = preferredSize
+
+    // Its caret is not seen: it moves nothing unless its text is being selected.
+    override fun scrollRectToVisible(rect: Rectangle) {
+        if (isFocusOwner) super.scrollRectToVisible(rect)
+    }
+
+    // Its height depends on its width: once it has a new one, the column lays it out again.
+    override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
+        val changed = width != this.width
+        super.setBounds(x, y, width, height)
+        if (changed) revalidate()
+    }
+
+    private fun styles(): StyleSheet {
+        val background = UIUtil.getPanelBackground()
+        val text = UIUtil.getLabelForeground()
+        val code = hex(ColorUtil.mix(background, text, CODE_SHADE))
+        val block = hex(ColorUtil.mix(background, text, BLOCK_SHADE))
+        val chip = StackColors.WARNING
+        val editorFont = EditorColorsManager.getInstance().globalScheme.editorFontName
+        val small = JBFont.small().size
+        val gap = JBUI.scale(GAP)
+        return StyleSheet().apply {
+            addRule("body { margin: 0; padding: 0; }")
+            addRule("p { margin: 0 0 ${gap}px 0; }")
+            addRule("b, strong { font-weight: bold; } i, em { font-style: italic; } s, del, strike { text-decoration: line-through; }")
+            addRule("ul, ol { margin: 0 0 ${gap}px ${JBUI.scale(18)}px; }")
+            addRule("li { margin: 0 0 ${JBUI.scale(2)}px 0; }")
+            addRule("h1, h2, h3, h4, h5, h6 { margin: 0 0 ${gap}px 0; font-weight: bold; }")
+            addRule("h1 { font-size: ${JBFont.label().size + JBUI.scale(4)}pt; } h2 { font-size: ${JBFont.label().size + JBUI.scale(2)}pt; }")
+            addRule("code, kbd { font-family: '$editorFont'; font-size: ${small}pt; background-color: $code; }")
+            addRule("pre { font-family: '$editorFont'; font-size: ${small}pt; background-color: $block; padding: ${gap}px; margin: 0 0 ${gap}px 0; }")
+            addRule("blockquote { margin: 0 0 ${gap}px 0; padding: 0 0 0 ${JBUI.scale(10)}px; color: ${hex(NamedColorUtil.getInactiveTextColor())}; " +
+                "border-left: ${JBUI.scale(3)}px solid ${hex(JBColor.border())}; }")
+            addRule("a { color: ${hex(JBUI.CurrentTheme.Link.Foreground.ENABLED)}; }")
+            addRule("span.chip { color: ${hex(chip)}; background-color: ${hex(ColorUtil.mix(background, chip, CHIP_SHADE))}; " +
+                "font-size: ${small}pt; font-weight: bold; }")
+            addRule("table { border-collapse: collapse; margin: 0 0 ${gap}px 0; } th, td { padding: ${JBUI.scale(2)}px ${JBUI.scale(6)}px; " +
+                "border: 1px solid ${hex(JBColor.border())}; }")
+        }
+    }
+
+    private fun hex(color: Color): String = "#" + ColorUtil.toHex(color)
+
+    private companion object {
+        const val MIN_WIDTH = 80
+        const val GAP = 6
+        const val CODE_SHADE = 0.12
+        const val BLOCK_SHADE = 0.07
+        const val CHIP_SHADE = 0.18
+    }
+}

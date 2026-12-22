@@ -14,9 +14,12 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhExit
 import com.upstack.settings.UpstackProjectSettings
+import com.upstack.stack.FinalLabelPlans
+import com.upstack.stack.MergeChoice
 import com.upstack.stack.MergeOutcome
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeTargets
+import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.NumberCheck
 import com.upstack.ui.MergeStackDialog
 import com.upstack.ui.mergeBlockText
@@ -24,6 +27,8 @@ import com.upstack.gh.GhResult
 import com.upstack.gh.GitCommands
 import com.upstack.gh.Tool
 import com.upstack.settings.UpstackSettings
+import com.upstack.stack.ActionsRun
+import com.upstack.stack.ChecksRead
 import com.upstack.stack.ClosePlans
 import com.upstack.stack.CloseTargets
 import com.upstack.stack.GhCall
@@ -35,8 +40,12 @@ import com.upstack.stack.RemoteRename
 import com.upstack.stack.RenameBlock
 import com.upstack.stack.MissingBranch
 import com.upstack.stack.Operation
+import com.upstack.stack.Plan
 import com.upstack.stack.Position
+import com.upstack.stack.PrCheck
 import com.upstack.stack.PublishPlans
+import com.upstack.stack.RerunOutcome
+import com.upstack.stack.ResolveOutcome
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
@@ -45,9 +54,12 @@ import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
 import com.upstack.stack.repo
 import com.upstack.ui.AddLayerDialog
+import com.upstack.ui.ChecksDialog
+import com.upstack.ui.ReviewChangesDialog
+import com.upstack.ui.ReviewCommentsDialog
 import com.upstack.ui.CloseStackDialog
 import com.upstack.ui.DeleteLayerDialog
-import com.upstack.ui.EditTitleDialog
+import com.upstack.ui.EditPrDialog
 import com.upstack.ui.RenameBranchDialog
 import com.upstack.ui.Help
 import com.upstack.ui.Helps
@@ -63,9 +75,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.datatransfer.StringSelection
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lo que hace cada accion, separado de las clases AnAction para poder lanzarlo tambien
@@ -78,6 +93,10 @@ internal object StackFlows {
 
     // Lo que se ensena del ultimo commit comun en el titulo del diff de una capa.
     private const val SHORT_HASH = 10
+
+    // Lo que se espera, tras el checkout, a que gh-stack abra la pila a cerrar desde la lista:
+    // `gh stack view` y la consulta de sus PRs, que salen a la red.
+    private const val OPEN_STACK_TIMEOUT_MS = 60_000L
 
     // ------------------------------------------------------------------ pila
 
@@ -110,8 +129,14 @@ internal object StackFlows {
         // Tras salir de la capa, HEAD esta en su trunk: desde ahi se olvida y se vuelve.
         val from = if (leaveLayerFor != null) Position(leaveLayerFor, null) else Position(current, repository.currentRevision)
 
-        val dialog = InitStackDialog(project, repository, layers, base, leaveLayerFor, service.localStacks(repository), from)
-        if (!dialog.showAndGet()) return
+        val tracked = service.localStacks(repository)
+        val suggestions = StackPlans.initSuggestions(
+            repository.branches.localBranches.map { it.name }, remoteBranches(repository, preferred = "origin"), tracked,
+        )
+        val dialog = InitStackDialog(project, repository, layers, base, leaveLayerFor, tracked, from, suggestions)
+        // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
+        dialog.show()
+        if (!dialog.isOK) return
         val plan = dialog.plan() ?: return
         val init = Operation(
             title = message("op.init"),
@@ -151,21 +176,49 @@ internal object StackFlows {
     }
 
     /** Deja de seguir en local una pila sin ramas. Ni GitHub ni el arbol de trabajo se tocan. */
-    fun forgetStack(project: Project, entry: LocalStackEntry) {
+    fun forgetStack(project: Project, entry: LocalStackEntry) = forgetStacks(project, listOf(entry))
+
+    /**
+     * Deja de seguir en local varias pilas sin ramas (las elegidas en la lista), en una sola
+     * operacion: el olvido de cada una tras el de la anterior ([forgetPlan]). Con mas de una se
+     * confirma antes, con todas en la lista. Las que aun tienen ramas no se olvidan desde aqui.
+     */
+    fun forgetStacks(project: Project, entries: List<LocalStackEntry>) {
+        val stale = entries.filter { it.isStale }.ifEmpty { return }
         val service = StackService.getInstance(project)
         val repository = service.repository() ?: return
-        val plan = StackPlans.forget(entry.stack, Position(repository.currentBranchName, repository.currentRevision))
+        val plan = forgetPlan(stale, Position(repository.currentBranchName, repository.currentRevision))
             ?: return Notifier.warning(project, message("op.forget"), message("init.detached"))
+        val single = stale.singleOrNull()
+        if (single == null && !confirmForget(project, stale)) return
         service.execute(
             Operation(
-                title = message("op.forget"),
+                title = if (single != null) message("op.forget") else message("op.forget.several", stale.size),
                 calls = plan.calls,
                 repository = repository,
-                successMessage = message("op.forget.done", describe(entry)),
+                successMessage = if (single != null) message("op.forget.done", describe(single))
+                else message("op.forget.several.done", stale.size, stale.joinToString(", ", transform = ::describe)),
                 cleanup = plan.cleanup,
             )
         )
     }
+
+    /**
+     * Olvidar [entries]: [StackPlans.forget] de cada una, encadenados. Cada tramo sale de [from]
+     * y vuelve alli, y si se corta deshace solo lo suyo. null si no se sabe volver.
+     */
+    fun forgetPlan(entries: List<LocalStackEntry>, from: Position): Plan? =
+        entries.map { StackPlans.forget(it.stack, from) ?: return null }.reduceOrNull { plan, next -> plan.then(next) }
+
+    private fun confirmForget(project: Project, entries: List<LocalStackEntry>): Boolean =
+        MessageDialogBuilder.okCancel(
+            message("action.forget.several", entries.size),
+            message("forget.several.text", entries.size, entries.joinToString("\n") { "• " + describe(it) }),
+        )
+            .yesText(message("action.forget.several", entries.size))
+            .noText(CommonBundle.getCancelButtonText())
+            .icon(Messages.getWarningIcon())
+            .ask(project)
 
     private fun describe(entry: LocalStackEntry): String = (listOf(entry.stack.trunk) + entry.stack.branches).joinToString(" ← ")
 
@@ -227,6 +280,70 @@ internal object StackFlows {
     }
 
     /**
+     * La capa desde la que se cierra [entry] desde su fila de la lista: [current] si es una capa
+     * local solo de esta pila; si no, su [LocalStackEntry.checkoutTarget] si lo es. null si no
+     * tiene ninguna: desde una rama que tambien es base de otra pila gh-stack no sabe cual
+     * cerrar, y una que solo esta en el remoto no se saca con un checkout.
+     */
+    fun closeFromListTarget(entry: LocalStackEntry, current: String?): String? {
+        fun own(branch: String?): String? = branch?.takeIf { it in entry.localBranches && it !in entry.sharedBranches }
+        return own(current) ?: own(entry.checkoutTarget)
+    }
+
+    /**
+     * *Close Stack…* en la fila de una pila de la lista. gh-stack deshace la pila de la rama
+     * actual, y en la base de varias (dos pilas sobre `main`) no hay ninguna: primero el checkout
+     * de una capa solo suya ([closeFromListTarget]), despues se espera a que la ventana la tenga
+     * cargada y se sigue con [closeStack], con su dialogo. Si se cancela, HEAD se queda en esa
+     * capa. Si no hay capa a la que ir o el checkout no se hace, solo se avisa.
+     */
+    fun closeFromList(project: Project, entry: LocalStackEntry) {
+        val service = StackService.getInstance(project)
+        val repository = service.state.value.repo?.let(service::repositoryFor) ?: service.repository() ?: return
+        val name = describe(entry)
+        val target = closeFromListTarget(entry, repository.currentBranchName)
+        if (target == null) {
+            Notifier.warning(project, message("close.title"), message("close.local.no.target", name))
+            return
+        }
+        val close = Runnable {
+            if (repository.currentBranchName != target) {
+                Notifier.warning(project, message("close.title"), message("close.local.switch.failed", target, name))
+                return@Runnable
+            }
+            service.launch {
+                val loaded = withBackgroundProgress(project, message("close.local.opening", name)) { awaitStackOn(service, target) }
+                if (loaded == null || loaded.snapshot.trunk != entry.stack.trunk || loaded.snapshot.layers.none { it.branch == target }) {
+                    Notifier.warning(project, message("close.title"), message("close.local.not.opened", name, target), showLog(project))
+                    return@launch
+                }
+                withContext(Dispatchers.EDT) { closeStack(project) }
+            }
+        }
+        if (repository.currentBranchName == target) close.run() else service.checkout(repository, target, close)
+    }
+
+    /**
+     * Pide un refresco y espera a que la ventana ensene lo que hay en [branch]: la pila de esa
+     * rama con los datos de sus PRs ya leidos, que es lo que [closeStack] cierra. null si lo que
+     * llega no es una pila o no llega a tiempo.
+     */
+    private suspend fun awaitStackOn(service: StackService, branch: String): StackState.Loaded? {
+        service.requestRefresh()
+        val state = withTimeoutOrNull(OPEN_STACK_TIMEOUT_MS) { service.state.first { it.settledOn(branch) } }
+        return state as? StackState.Loaded
+    }
+
+    /** El estado ya es el de [branch]. Los que no dicen la rama (un fallo) valen: ya no hay pila que esperar. */
+    private fun StackState.settledOn(branch: String): Boolean = when (this) {
+        is StackState.Loaded -> snapshot.currentBranch == branch && !detailsLoading
+        is StackState.NotInStack -> this.branch == branch
+        is StackState.InSeveralStacks -> this.branch == branch
+        StackState.Loading -> false
+        else -> true
+    }
+
+    /**
      * Lo que tocaria cerrar la pila de [state]. [remoteHeads]: las ramas del remoto, leidas con
      * `git ls-remote`; sin ellas, lo que git sabe del remoto en local.
      */
@@ -282,6 +399,10 @@ internal object StackFlows {
         val github = githubOf(state) ?: return Notifier.error(project, message("merge.title"), message("details.no.github"))
         val root = repository.root.toNioPath()
         val remembered = UpstackProjectSettings.getInstance(project)
+        // Lo mismo en la vista previa del dialogo y en la operacion: la label de capa final, si
+        // Settings lo pide y el PR de arriba no la tiene, y el merge.
+        val label = UpstackSettings.getInstance().labelBeforeMerge
+        val plan = { choice: MergeChoice -> MergePlans.calls(choice, state.snapshot, state.details, github, label) }
         service.launch {
             val settings = try {
                 withBackgroundProgress(project, message("merge.reading")) {
@@ -291,7 +412,7 @@ internal object StackFlows {
                 return@launch Notifier.error(project, message("merge.title"), message("state.gh.missing"))
             }
             val choice = withContext(Dispatchers.EDT) {
-                val dialog = MergeStackDialog(project, state, targets, settings, remembered.mergeMethod, initial)
+                val dialog = MergeStackDialog(project, state, targets, settings, remembered.mergeMethod, initial, plan)
                 dialog.show()
                 if (dialog.isOK) dialog.choice else null
             } ?: return@launch
@@ -312,10 +433,11 @@ internal object StackFlows {
             }
 
             val prs = targets.upTo(choice.target).joinToString(", ") { "#${it.number}" }
+            val merge = MergePlans.call(choice)
             service.execute(
                 Operation(
                     title = message("op.merge", prs),
-                    calls = listOf(MergePlans.call(choice)),
+                    calls = plan(choice),
                     repository = repository,
                     onOutput = { result ->
                         val outcome = MergePlans.outcome(result) ?: if (settings?.usesMergeQueue == true) MergeOutcome.QUEUED else MergeOutcome.MERGED
@@ -329,12 +451,23 @@ internal object StackFlows {
                         }
                     },
                     onFailure = { result ->
-                        // gh-stack sale con 3 si GitHub encontro conflictos: no es un rebase local.
-                        val conflict = result.exitCode == GhExit.CONFLICT
-                        if (conflict) {
-                            Notifier.error(project, message("operation.failed", message("op.merge", prs)), message("merge.conflict", targets.trunk), showLog(project))
+                        when {
+                            // Fallo un paso de la label, antes del merge: la operacion paro ahi.
+                            label != null && result.args != merge.args -> {
+                                Notifier.error(
+                                    project, message("merge.label.failed.title"),
+                                    message("merge.label.failed", label.name, number) + "<br>" + Notifier.html(result.errorText),
+                                    showLog(project),
+                                )
+                                true
+                            }
+                            // gh-stack sale con 3 si GitHub encontro conflictos: no es un rebase local.
+                            result.exitCode == GhExit.CONFLICT -> {
+                                Notifier.error(project, message("operation.failed", message("op.merge", prs)), message("merge.conflict", targets.trunk), showLog(project))
+                                true
+                            }
+                            else -> false
                         }
-                        conflict
                     },
                 )
             )
@@ -389,12 +522,7 @@ internal object StackFlows {
         val parentHash = branches.findLocalBranch(snapshot.parentOf(top))?.let(branches::getHash)
 
         // Las del remoto de la pila primero: si una rama esta en varios, se sigue la de ese.
-        val stackRemote = service.stackRemote(repository, snapshot)
-        val remote = branches.remoteBranches
-            .filter { it.nameForRemoteOperations != "HEAD" }
-            .sortedBy { it.remote.name != stackRemote }
-            .distinctBy { it.nameForRemoteOperations }
-            .associate { it.nameForRemoteOperations to it.remote.name }
+        val remote = remoteBranches(repository, preferred = service.stackRemote(repository, snapshot))
         val suggestions = LayerPlans.addSuggestions(
             branches.localBranches.map { it.name }, remote, snapshot, service.localStacks(repository).map { it.stack },
         )
@@ -443,8 +571,13 @@ internal object StackFlows {
                 emptyMap()
             }
             val layers = withContext(Dispatchers.EDT) {
-                val dialog = PublishDialog(project, state, proposals, github, focus)
-                if (dialog.showAndGet()) dialog.layers() else null
+                val dialog = PublishDialog(project, state, proposals, github, focus, repository.root.toNioPath())
+                dialog.show()
+                if (dialog.openedFile) {
+                    dialog.openFile()
+                    Notifier.info(project, message("pr.file.opened"))
+                }
+                if (dialog.isOK) dialog.layers() else null
             } ?: return@launch
             service.execute(
                 Operation(
@@ -480,9 +613,13 @@ internal object StackFlows {
                 PublishPlans.proposal(layer.branch, emptyList())
             }
             val text = withContext(Dispatchers.EDT) {
-                val dialog = PublishLayerDialog(project, snapshot, layer, proposal, ready, github, current)
+                val dialog = PublishLayerDialog(project, snapshot, layer, proposal, ready, github, current, repository.root.toNioPath())
                 // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
                 dialog.show()
+                if (dialog.openedFile) {
+                    dialog.openFile()
+                    Notifier.info(project, message("pr.file.opened"))
+                }
                 if (dialog.isOK) dialog.text else null
             } ?: return@launch
             val plan = PublishPlans.layerPlan(snapshot, layer, text, ready, github, current)
@@ -741,17 +878,43 @@ internal object StackFlows {
         )
     }
 
-    /** El titulo del PR, con `gh pr edit --title`. Desde Pull Requests no se sabe el actual: el campo sale vacio. */
+    /**
+     * El titulo y la descripcion del PR, con `gh pr edit --title` (y `--body` si la descripcion
+     * cambia). La descripcion se lee antes con `gh pr view --json body`; si no se puede, se deja
+     * sin tocar salvo que se escriba una. Desde Pull Requests no se sabe el titulo actual: el campo sale vacio.
+     */
     fun editTitle(project: Project, target: PrTarget) {
-        val dialog = EditTitleDialog(project, target.number, target.url, target.details?.title.orEmpty())
-        dialog.show()
-        if (!dialog.isOK) return
-        executeOnPr(
-            project, target,
-            title = message("op.title", target.number),
-            calls = listOf(GhCall(GhCommands.editTitle(target.url, dialog.newTitle))),
-            success = message("op.title.done", target.number, dialog.newTitle),
-        )
+        val service = StackService.getInstance(project)
+        val repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github)
+        service.launch {
+            val body = try {
+                withBackgroundProgress(project, message("title.reading", target.number)) {
+                    val result = GhCli.run(workDirFor(service, target), GhCommands.prBody(target.url))
+                    if (result.ok) StackJson.parsePrBody(result.stdout) else null
+                }
+            } catch (_: GhNotFoundException) {
+                null
+            }
+            val edit = withContext(Dispatchers.EDT) {
+                val dialog = EditPrDialog(
+                    project, target.number, target.url, target.details?.title.orEmpty(), body,
+                    target.selection?.layer?.branch ?: target.listBranch, repository?.root?.toNioPath(),
+                )
+                dialog.show()
+                if (dialog.openedFile) {
+                    dialog.openFile()
+                    Notifier.info(project, message("pr.file.opened"))
+                }
+                if (dialog.isOK) dialog.newTitle to dialog.newBody else null
+            } ?: return@launch
+            val (newTitle, newBody) = edit
+            executeOnPr(
+                project, target,
+                title = message("op.title", target.number),
+                calls = listOf(GhCall(newBody?.let { GhCommands.editPr(target.url, null, newTitle, it) } ?: GhCommands.editTitle(target.url, newTitle))),
+                success = message("op.title.done", target.number, newTitle),
+            )
+        }
     }
 
     fun editLabels(project: Project, target: PrTarget) {
@@ -794,7 +957,8 @@ internal object StackFlows {
      * de la pila se quita de las demas capas que la tuvieran: una pila tiene un solo final.
      */
     fun toggleFinal(project: Project, target: PrTarget) {
-        val label = UpstackSettings.getInstance().finalLabel
+        val spec = UpstackSettings.getInstance().finalLabelSpec
+        val label = spec.name
         val service = StackService.getInstance(project)
         service.launch {
             // Desde Stacks ya se sabe; desde Pull Requests hay que preguntarlo.
@@ -821,19 +985,18 @@ internal object StackFlows {
             }
 
             val others = otherFinalLayers(target, label)
-            val calls = listOf(GhCall(GhCommands.editLabels(target.url, listOf(label), emptyList()))) +
-                others.map { GhCall(GhCommands.editLabels(urlOf(it, target.github), emptyList(), listOf(label))) }
+            val calls = FinalLabelPlans.mark(target.url, others, label, target.github)
             val success = if (others.isEmpty()) message("op.final.added", label, target.number)
             else message("op.final.moved", label, target.number, others.joinToString(", ") { "#${it.pr?.number}" })
             val title = message("op.final.add", label, target.number)
 
             executeOnPr(project, target, title, calls, success, onFailure = { result ->
-                // La label no existe en el repositorio: se ofrece crearla y repetir.
+                // La label no existe en el repositorio: se ofrece crearla (color y descripcion de Settings) y repetir.
                 if (!result.errorText.contains("not found", ignoreCase = true)) return@executeOnPr false
                 Notifier.warning(
                     project, message("final.missing.title", label), message("final.missing", label, target.github.cliName),
                     Notifier.action(message("final.create")) {
-                        executeOnPr(project, target, title, listOf(GhCall(GhCommands.createLabel(target.github, label))) + calls, success)
+                        executeOnPr(project, target, title, listOf(GhCall(spec.create(target.github))) + calls, success)
                     },
                 )
                 true
@@ -841,12 +1004,31 @@ internal object StackFlows {
         }
     }
 
+    /**
+     * Switches [repository] to the branch of [pr], a layer chosen in the stack of a pull request. A local branch goes
+     * through the IDE's checkout (local changes, its dialogs); one that is not here yet is brought by gh.
+     */
+    fun checkoutLayer(project: Project, repository: GitRepository, pr: OpenPullRequest) {
+        if (repository.currentBranchName == pr.head) return
+        val service = StackService.getInstance(project)
+        val title = message("op.checkout.branch", pr.head)
+        if (!isLocal(repository, pr)) {
+            service.execute(Operation(title = title, calls = listOf(GhCall(GhCommands.checkoutPr(pr.url))), repository = repository))
+            return
+        }
+        val running = service.running.value
+        if (running != null) Notifier.warning(project, title, message("operation.busy", running)) else service.checkout(repository, pr.head)
+    }
+
+    /** The command [checkoutLayer] runs, for the help of the layer. */
+    fun checkoutLayerCommand(repository: GitRepository, pr: OpenPullRequest): String =
+        if (isLocal(repository, pr)) Help.checkout(pr.head) else Help.gh(GhCommands.checkoutPr(pr.url))
+
+    private fun isLocal(repository: GitRepository, pr: OpenPullRequest): Boolean = repository.branches.findLocalBranch(pr.head) != null
+
     /** Las otras capas de la pila con la label de capa final: al ponerla en [target], se les quita. */
     fun otherFinalLayers(target: PrTarget, label: String): List<StackLayer> = target.selection?.state?.let { stack ->
-        stack.snapshot.layers.filter { layer ->
-            val pr = layer.pr
-            pr != null && pr.number != target.number && stack.detailsOf(layer)?.hasLabel(label) == true
-        }
+        FinalLabelPlans.othersWith(stack.snapshot, stack.details, target.number, label)
     }.orEmpty()
 
     fun checkoutFromPullRequest(project: Project, target: PrTarget) {
@@ -894,6 +1076,139 @@ internal object StackFlows {
         }
     }
 
+    // ------------------------------------------------------------------ checks
+
+    /**
+     * *Checks…* (y la pastilla de checks de la capa): la ventana con cada check del PR (ver
+     * ChecksDialog), una por PR. Los lee al abrirse, no en cada refresco de la pila.
+     */
+    fun showChecks(project: Project, target: PrTarget) = ChecksDialog.show(project, target)
+
+    /** [file]: the file to show first (from the review comments window); else the first one. */
+    fun showReviewChanges(project: Project, target: PrTarget, file: String? = null) = ReviewChangesDialog.show(project, target, file)
+
+    /**
+     * *Copy Review Comments…*: la ventana con cada conversacion de revision del PR, una por una,
+     * para copiarlas con su contexto (ver ReviewCommentsDialog), una por PR. Solo lee.
+     */
+    fun showReviewComments(project: Project, target: PrTarget) = ReviewCommentsDialog.show(project, target)
+
+    /** `gh pr checks` del PR de [target]. */
+    fun checksCommand(target: PrTarget): List<String> = checksCommand(target.number, target.url, target.github)
+
+    /** El de la capa de [selection], como lo resuelve PrTarget.from; null si no tiene PR. */
+    fun checksCommand(selection: LayerSelection): List<String>? {
+        val pr = selection.layer.pr ?: return null
+        val github = GitHubRepo.fromPullRequestUrl(pr.url) ?: selection.state.repo.github ?: return null
+        return checksCommand(pr.number, urlOf(selection.layer, github), github)
+    }
+
+    // Con un alias de `~/.ssh/config` no se sabe el host para `--repo`: entonces, con la URL del PR.
+    private fun checksCommand(number: Int, url: String, github: GitHubRepo): List<String> =
+        if (github.isSshAlias) GhCommands.prChecks(url, null) else GhCommands.prChecks(number.toString(), github)
+
+    /** Los checks del PR. Solo lee: no pasa por [StackService.execute], que es para escrituras. */
+    suspend fun readChecks(project: Project, target: PrTarget): ChecksRead {
+        val result = try {
+            GhCli.run(workDirFor(StackService.getInstance(project), target), checksCommand(target))
+        } catch (_: GhNotFoundException) {
+            return ChecksRead.Failed(message("state.gh.missing"))
+        }
+        // gh sale con 1 si alguno falla y con 8 si alguno sigue en marcha: vale lo que imprimio.
+        StackJson.parsePrChecks(result.stdout)?.let { return ChecksRead.Loaded(it) }
+        // Sin ningun check gh tambien sale con 1, y lo dice por stderr: no es un error.
+        if (result.errorText.contains("no checks reported", ignoreCase = true)) return ChecksRead.Loaded(emptyList())
+        return ChecksRead.Failed(result.errorText.ifEmpty { "exit code ${result.exitCode}" })
+    }
+
+    /** Los jobs de [run] con sus pasos, su estado y sus horas (`gh run view --json jobs`). Solo lee. */
+    suspend fun readRunJobs(project: Project, target: PrTarget, run: ActionsRun): GhResult =
+        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.runJobs(run))
+
+    /** El log entero del job [job] de [run], sin repartir por pasos (lo hace JobLogs.split). Solo lee. */
+    suspend fun readJobLog(project: Project, target: PrTarget, run: ActionsRun, job: Long): GhResult =
+        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.jobLog(run, job))
+
+    /**
+     * *Re-run*: los jobs que fallaron de la ejecucion de GitHub Actions de [check], como cualquier
+     * escritura (progreso, pestana Log y refresco de la pila al terminar). [done] se llama una vez,
+     * desde cualquier hilo. Si gh lo rechaza (sin permiso de escritura), lo dice la ventana, donde
+     * se pulso; sin sesion, el aviso de siempre, que ofrece entrar.
+     */
+    fun rerunFailed(project: Project, target: PrTarget, check: PrCheck, done: (RerunOutcome) -> Unit) {
+        val run = check.run ?: return done(RerunOutcome.NotRun)
+        val service = StackService.getInstance(project)
+        val workflow = check.workflow.ifEmpty { check.name }
+        val reported = AtomicBoolean(false)
+        val report = { outcome: RerunOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
+        val job = service.execute(
+            Operation(
+                title = message("op.rerun", workflow),
+                calls = listOf(GhCall(GhCommands.rerunFailed(run))),
+                repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
+                workDir = workDirFor(service, target),
+                successMessage = message("op.rerun.done", workflow, target.number),
+                onSuccess = { report(RerunOutcome.Requested) },
+                onFailure = { result ->
+                    report(RerunOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
+                    !result.needsLogin
+                },
+            )
+        )
+        // Otra escritura en marcha, o sin gh: no se ejecuto nada y el aviso ya dice por que.
+        job.invokeOnCompletion { report(RerunOutcome.NotRun) }
+    }
+
+    /**
+     * Marks the review conversation [threadId] of [target] as resolved on GitHub ([resolved] false:
+     * opens it again), through the write queue. [location] (`path:lines`) names it; [done] gets how
+     * it ended.
+     */
+    fun setThreadResolved(project: Project, target: PrTarget, threadId: String, resolved: Boolean, location: String, done: (ResolveOutcome) -> Unit) {
+        val service = StackService.getInstance(project)
+        val reported = AtomicBoolean(false)
+        val report = { outcome: ResolveOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
+        val job = service.execute(
+            Operation(
+                title = message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", location),
+                calls = listOf(GhCall(GhCommands.setThreadResolved(target.github, threadId, resolved))),
+                repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
+                workDir = workDirFor(service, target),
+                onSuccess = { report(ResolveOutcome.Done) },
+                onFailure = { result ->
+                    report(ResolveOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
+                    !result.needsLogin
+                },
+            )
+        )
+        // Otra escritura en marcha, o sin gh: no se ejecuto nada y el aviso ya dice por que.
+        job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
+    }
+
+    /**
+     * A write asked from the page of [target] (a comment, a review, its reviewers…), through the write queue. As
+     * [setThreadResolved]: [done] gets how it ended, once, and the page says why GitHub refused it.
+     */
+    fun writeFromPage(project: Project, target: PrTarget, title: String, args: List<String>, done: (ResolveOutcome) -> Unit) {
+        val service = StackService.getInstance(project)
+        val reported = AtomicBoolean(false)
+        val report = { outcome: ResolveOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
+        val job = service.execute(
+            Operation(
+                title = title,
+                calls = listOf(GhCall(args)),
+                repository = service.repositoryFor(target.github),
+                workDir = workDirFor(service, target),
+                onSuccess = { report(ResolveOutcome.Done) },
+                onFailure = { result ->
+                    report(ResolveOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
+                    !result.needsLogin
+                },
+            )
+        )
+        job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
+    }
+
     private fun executeOnPr(
         project: Project,
         target: PrTarget,
@@ -910,7 +1225,9 @@ internal object StackFlows {
                 calls = calls,
                 repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
                 successMessage = success,
-                onSuccess = component?.let { { withContext(Dispatchers.EDT) { PullRequestsViews.reload(it) } } },
+                onSuccess = if (component != null || target.onListChanged != null) {
+                    { withContext(Dispatchers.EDT) { component?.let(PullRequestsViews::reload); target.onListChanged?.invoke() } }
+                } else null,
                 onFailure = onFailure,
             )
         )
@@ -918,12 +1235,17 @@ internal object StackFlows {
 
     // `gh pr` y `gh label` con URL o --repo funcionan desde cualquier sitio; se prefiere el
     // repositorio del PR para que gh vea la misma configuracion que en la terminal.
-    private fun workDirFor(service: StackService, target: PrTarget): Path =
+    internal fun workDirFor(service: StackService, target: PrTarget): Path =
         (target.selection?.state?.repo?.root ?: service.repositoryFor(target.github)?.root ?: service.repository()?.root)
             ?.toNioPath() ?: Path.of(System.getProperty("user.home"))
 
-    fun urlOf(layer: StackLayer, github: GitHubRepo): String {
-        val pr = requireNotNull(layer.pr)
-        return pr.url.ifEmpty { "https://${github.host}/${github.owner}/${github.name}/pull/${pr.number}" }
-    }
+    fun urlOf(layer: StackLayer, github: GitHubRepo): String = FinalLabelPlans.prUrl(layer, github)
+
+    /** Por nombre corto (`feat/a`), el remoto que tiene cada rama; si esta en varios, cuenta [preferred]. */
+    private fun remoteBranches(repository: GitRepository, preferred: String?): Map<String, String> =
+        repository.branches.remoteBranches
+            .filter { it.nameForRemoteOperations != "HEAD" }
+            .sortedBy { it.remote.name != preferred }
+            .distinctBy { it.nameForRemoteOperations }
+            .associate { it.nameForRemoteOperations to it.remote.name }
 }

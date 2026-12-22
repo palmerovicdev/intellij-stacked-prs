@@ -40,7 +40,6 @@ import com.upstack.gh.LayerCommit
 import com.upstack.gh.Staging
 import com.upstack.stack.AddBranch
 import com.upstack.stack.AddBranchKind
-import com.upstack.stack.GhCall
 import com.upstack.stack.LayerPlans
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.Plan
@@ -59,6 +58,7 @@ import java.awt.Font
 import java.awt.KeyboardFocusManager
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.Rectangle
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.JLabel
@@ -83,9 +83,19 @@ internal open class WrappingText(
 
     private val area = object : JBTextArea(text) {
         // Sin ancho propio: la altura es la de las lineas que salen en el ancho que le dan.
-        override fun getPreferredSize(): Dimension = super.getPreferredSize().apply { width = JBUI.scale(MIN_WIDTH) }
+        // Sin ancho todavia (<= 0, antes del primer reparto; con icono, negativo), partido daria una
+        // linea por letra y el dialogo pediria miles de pixeles, que la plataforma corrige subiendolo
+        // a lo alto de la pantalla. Una fila por linea del texto; el ancho real lo hace crecer despues.
+        override fun getPreferredSize(): Dimension =
+            if (width <= 0) Dimension(JBUI.scale(MIN_WIDTH), lineCount * rowHeight + insets.top + insets.bottom)
+            else super.getPreferredSize().apply { width = JBUI.scale(MIN_WIDTH) }
 
         override fun getMinimumSize(): Dimension = preferredSize
+
+        // Su cursor no se ve: no desplaza nada salvo al seleccionar su texto.
+        override fun scrollRectToVisible(rect: Rectangle) {
+            if (isFocusOwner) super.scrollRectToVisible(rect)
+        }
     }
 
     var text: String
@@ -203,12 +213,26 @@ internal class InitStackDialog(
     private val leaveLayerFor: String?,
     private val tracked: List<LocalStackEntry> = emptyList(),
     private val from: Position = Position(repository.currentBranchName, repository.currentRevision),
+    /** Las ramas del proyecto que se autocompletan en el campo de capas (ver [StackPlans.initSuggestions]). */
+    internal val suggestions: List<AddBranch> = emptyList(),
 ) : DialogWrapper(project) {
 
+    private val byName = suggestions.associateBy { it.name }
     private val localBranches = repository.branches.localBranches.map { it.name }.toSet()
     private val staleNote = JBLabel("", AllIcons.General.Warning, JBLabel.LEFT)
     private val restoreBox = JBCheckBox("", true)
-    private val branchesField = JBTextField(layersSuggestion.orEmpty(), 32)
+
+    // Varias ramas separadas por espacios: se sugiere la palabra que se esta escribiendo, como
+    // en Add Layer (el prefijo del proveedor es lo que va tras el ultimo espacio).
+    private val branchesField = TextFieldWithCompletion(
+        project,
+        BranchSuggestions(suggestions),
+        layersSuggestion.orEmpty(),
+        true, // oneLineMode
+        true, // autoPopup
+        true, // forceAutoPopup: al escribir
+        true, // showHint: instala el AUTO_POPUP_ON_FOCUS_GAINED de abajo
+    )
     private val baseCombo = ComboBox(baseOptions(repository).toTypedArray())
     private val stackPreview = StackPreview()
     private val preview = CommandPreview()
@@ -232,11 +256,20 @@ internal class InitStackDialog(
         return forgetFirst.flatMap { it.restorable.entries }.filter { it.key in names }.associate { it.key to it.value }
     }
 
-    /** Toda la secuencia: olvidar las pilas sin ramas, recuperar ramas y `gh stack init`. */
+    /** Capas que solo estan en un remoto (nombre -> `origin/nombre`): antes del init se crea la local que la sigue. */
+    private val tracking: Map<String, String>
+        get() {
+            val restored = restore.keys
+            return branches.filterNot { it in restored }.mapNotNull { name ->
+                byName[name]?.takeIf { it.kind == AddBranchKind.REMOTE }?.remoteBranch?.let { name to it }
+            }.toMap()
+        }
+
+    /** Toda la secuencia: olvidar las pilas sin ramas, recuperar ramas, seguir las remotas y `gh stack init`. */
     fun plan(): Plan? {
         var plan = Plan(emptyList())
         for (entry in forgetFirst) plan = plan.then(StackPlans.forget(entry.stack, from) ?: return null)
-        return plan.then(StackPlans.restore(restore)).then(listOf(GhCall(GhCommands.init(branches, base))))
+        return plan.then(StackPlans.restore(restore)).then(StackPlans.init(branches, base, tracking))
     }
 
     init {
@@ -244,6 +277,13 @@ internal class InitStackDialog(
         setOKButtonText(message("init.ok"))
         val options = (0 until baseCombo.itemCount).map(baseCombo::getItemAt)
         baseCombo.renderer = BaseOptionRenderer(baseCombo, repository.currentBranchName, options)
+        // El ancho de antes, el de un campo de 32 columnas: el editor no crece con lo escrito.
+        branchesField.setPreferredWidth(JBTextField(32).preferredSize.width)
+        branchesField.addSettingsProvider {
+            it.caretModel.moveToOffset(it.document.textLength)
+            // Con capas ya propuestas, la lista se abre al escribir, no al entrar.
+            if (suggestions.isNotEmpty() && it.document.textLength == 0) it.putUserData(AutoPopupController.AUTO_POPUP_ON_FOCUS_GAINED, true)
+        }
         // Tan ancho como el campo de capas: una rama remota de nombre largo no ensancha el dialogo.
         baseCombo.setMinimumAndPreferredWidth(branchesField.preferredSize.width)
         ComboboxSpeedSearch.installSpeedSearch(baseCombo) { it.branch ?: message("init.base.default") }
@@ -281,7 +321,13 @@ internal class InitStackDialog(
 
     override fun getPreferredFocusedComponent(): JComponent = branchesField
 
-    override fun doValidate(): ValidationInfo? {
+    /** Escribe [text] en el campo de capas, como el usuario. Los tests no pueden teclear en un dialogo sin pantalla. */
+    internal fun enterNames(text: String) {
+        branchesField.text = text
+    }
+
+    // Publica: los tests comprueban que las capas que escriben valen.
+    public override fun doValidate(): ValidationInfo? {
         val names = branches
         if (names.isEmpty()) return ValidationInfo(message("branch.problem.empty"), branchesField)
         for (name in names) {
@@ -312,7 +358,7 @@ internal class InitStackDialog(
         val steps = plan()?.calls?.dropLast(1).orEmpty().map { GhCommands.display(it.args, it.tool) }
         val init = GhCommands.display(GhCommands.init(branches.ifEmpty { listOf("…") }, base))
         preview.showLines(listOfNotNull(leaveLayerFor?.let { "git checkout $it" }) + steps + init)
-        stackPreview.show(branches, baseOption, localBranches + restore.keys)
+        stackPreview.show(branches, baseOption, localBranches + restore.keys + tracking.keys)
         // La vista previa crece con cada capa: el dialogo crece con ella, nunca encoge.
         val window = window ?: return
         if (window.isVisible && window.preferredSize.let { it.height > window.height || it.width > window.width }) pack()
@@ -437,13 +483,13 @@ internal class AddLayerDialog(
         true, // forceAutoPopup: al escribir
         true, // showHint: instala el AUTO_POPUP_ON_FOCUS_GAINED de abajo
     )
-    private val adoptNote = JBLabel("", AllIcons.General.Information, JBLabel.LEFT)
+    private val adoptNote = WrappingText(icon = AllIcons.General.Information)
     private val commitBox = JBCheckBox(message("add.commit"))
     private val messageField = JBTextField(32)
     private val stagingAll = JBRadioButton(message("add.staging.all"), true)
     private val stagingTracked = JBRadioButton(message("add.staging.tracked"))
     private val stagingStaged = JBRadioButton(message("add.staging.staged"))
-    private val emptyWarning = JBLabel(message("add.empty.top", top.branch), AllIcons.General.Warning, JBLabel.LEFT)
+    private val emptyWarning = WrappingText(message("add.empty.top", top.branch), AllIcons.General.Warning)
     private val preview = CommandPreview()
 
     val branch: String get() = branchField.text.trim()
@@ -485,6 +531,10 @@ internal class AddLayerDialog(
         update()
     }
 
+    /** El panel del centro. Sin pantalla, `contentPanel` es null: los tests miden este. */
+    internal lateinit var center: JComponent
+        private set
+
     override fun createCenterPanel(): JComponent = panel {
         val pr = top.pr?.let { " (#${it.number})" }.orEmpty()
         row(message("add.on.top")) {
@@ -492,13 +542,14 @@ internal class AddLayerDialog(
         }
         if (needsTop) {
             row {
-                cell(JBLabel(message("add.needs.top", state.snapshot.currentBranch, top.branch), AllIcons.General.Information, JBLabel.LEFT))
+                cell(WrappingText(message("add.needs.top", state.snapshot.currentBranch, top.branch), AllIcons.General.Information))
+                    .align(AlignX.FILL).resizableColumn()
             }
         }
         row(message("add.branch")) {
             cell(branchField).align(AlignX.FILL)
         }
-        row { cell(adoptNote) }
+        row { cell(adoptNote).align(AlignX.FILL).resizableColumn() }
         row { cell(commitBox) }
         indent {
             row(message("add.message")) { cell(messageField).align(AlignX.FILL) }
@@ -510,10 +561,10 @@ internal class AddLayerDialog(
                     cell(stagingStaged)
                 }
             }
-            row { cell(emptyWarning) }
+            row { cell(emptyWarning).align(AlignX.FILL).resizableColumn() }
         }
         row { cell(preview).align(AlignX.FILL).resizableColumn() }
-    }
+    }.also { center = it }
 
     override fun getPreferredFocusedComponent(): JComponent = branchField
 

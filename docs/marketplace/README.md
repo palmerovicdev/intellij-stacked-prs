@@ -1,6 +1,6 @@
 # Marketplace y Reddit
 
-Lo necesario para presentar Upstack: diez diapositivas de 2400×1520 (el doble del mínimo de
+Lo necesario para presentar Upstack: doce diapositivas de 2400×1520 (el doble del mínimo de
 1200×760 del Marketplace, todas con la misma proporción) y el post de Reddit.
 
 | Diapositiva | Qué enseña |
@@ -15,14 +15,16 @@ Lo necesario para presentar Upstack: diez diapositivas de 2400×1520 (el doble d
 | `08-merge-or-close-the-stack.png` | *Merge Stack* y *Close Stack* |
 | `09-every-option-explains-itself.png` | El menú de una capa con la ayuda y los comandos de una opción |
 | `10-set-up-in-a-minute.png` | *Check* del entorno y *Log In* |
+| `11-every-pull-request-and-its-stack.png` | La pestaña *Pull Requests* y las capas de la pila de un PR |
+| `12-a-pull-request-without-the-browser.png` | La pestaña de un PR, como su página de GitHub, y una conversación de revisión |
 
 `reddit-post.md` es el post (pensado para r/Jetbrains), con un `[📷 …]` donde va cada imagen.
 
 ## Publicar
 
-- **Marketplace → Media**: subir las diez en orden; la primera es la que sale en los
+- **Marketplace → Media**: subir la 01, la 12, la 11 y después de la 02 a la 10; la primera es la que sale en los
   resultados de búsqueda. Van aparte de la `<description>` de `plugin.xml`, que no las enlaza.
-- **README**: las diez ilustran la portada del proyecto ([README](../../README.md)), que las
+- **README**: las doce ilustran la portada del proyecto ([README](../../README.md)), que las
   enlaza por su nombre. Si se renombra o se añade una, hay que cambiarla también allí.
 - **Reddit**: un post de imágenes en el orden del fichero, o un post de texto con las imágenes
   insertadas donde marca cada `[📷 …]`. El enlace de instalación solo funciona cuando el plugin
@@ -40,7 +42,7 @@ Todo sale de un repositorio de demo, sin red y sin tocar GitHub:
   `tools/demo-github.json`. Cada escena elige sus PRs en `build/marketplace/state/scenario`.
 - `tools/capture.groovy` es un guion fijo que el IDE de prueba ejecuta al abrir el proyecto
   (`IdeStartupScripts`): coloca cada escena, pinta las ventanas a PNG y escribe `DONE`.
-- `tools/compose.py` monta cada diapositiva en HTML y la renderiza con Chrome headless.
+- `tools/compose.py` monta cada diapositiva en HTML y la renderiza con el WebKit de macOS (`tools/render.swift`).
 
 ```bash
 docs/marketplace/tools/capture.sh            # repo de demo nuevo + guion en el sandbox

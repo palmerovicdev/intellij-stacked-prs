@@ -1,0 +1,659 @@
+package com.upstack.ui
+
+import com.intellij.icons.AllIcons
+import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.DataSink
+import com.intellij.openapi.actionSystem.UiDataProvider
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.project.Project
+import com.intellij.ui.EditorNotificationPanel
+import com.intellij.ui.InlineBanner
+import com.intellij.ui.awt.RelativePoint
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTextArea
+import com.intellij.ui.components.panels.HorizontalLayout
+import com.intellij.ui.components.panels.VerticalLayout
+import com.intellij.util.ui.JBFont
+import com.intellij.util.ui.JBUI
+import com.upstack.Notifier
+import com.upstack.UpstackBundle.message
+import com.upstack.actions.PrTarget
+import com.upstack.actions.PullRequestDataKeys
+import com.upstack.actions.StackFlows
+import com.upstack.gh.CommentKind
+import com.upstack.gh.GhCli
+import com.upstack.gh.GhCommands
+import com.upstack.gh.GhNotFoundException
+import com.upstack.gh.GhResult
+import com.upstack.stack.CheckStatus
+import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.OverviewCheck
+import com.upstack.stack.OverviewChecks
+import com.upstack.stack.OverviewRead
+import com.upstack.stack.PrComment
+import com.upstack.stack.PrLink
+import com.upstack.stack.PullRequestOverview
+import com.upstack.stack.PullRequestOverviewReader
+import com.upstack.stack.PullRequestProjects
+import com.upstack.stack.PullRequestState
+import com.upstack.stack.RepositoryNames
+import com.upstack.stack.ResolveOutcome
+import com.upstack.stack.ReviewMarkdown
+import com.upstack.stack.ReviewReport
+import com.upstack.stack.ReviewThread
+import com.upstack.stack.ReviewThreadRead
+import com.upstack.stack.ReviewThreadReader
+import com.upstack.stack.StackService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Rectangle
+import java.awt.datatransfer.StringSelection
+import java.time.Instant
+import javax.swing.ButtonGroup
+import javax.swing.Icon
+import javax.swing.JButton
+import javax.swing.JComponent
+import javax.swing.JPanel
+import javax.swing.ScrollPaneConstants
+import javax.swing.SwingUtilities
+
+/** What the parts of the page of a pull request ask of it. */
+internal interface PrPage {
+    val target: PrTarget
+    /** The address of the repository on GitHub. */
+    val web: String
+
+    fun now(): Instant
+    fun avatar(login: String): Icon
+    fun openingOf(thread: ReviewThread): String
+    fun checksLink(): JComponent
+    fun goTo(thread: ReviewThread)
+    fun showDiff(path: String)
+    fun quote(body: String)
+    fun reply(threadId: String, area: JBTextArea)
+    fun resolve(thread: ReviewThread, resolved: Boolean)
+    fun edit(kind: CommentKind, id: String, body: String)
+    fun react(id: String, content: String, add: Boolean)
+    fun editReviewers()
+    fun editAssignees()
+    fun assignSelf()
+    fun editLabels()
+    fun editMilestone()
+    fun setDraft(draft: Boolean)
+    fun close(comment: String)
+    fun reopen()
+    fun archive(archived: Boolean)
+    fun lock(locked: Boolean)
+
+    companion object {
+        /** Closing, reopening, archiving and locking: one at a time. */
+        const val STATE = "state"
+    }
+}
+
+/**
+ * The tab of a pull request, as its page on GitHub: its state, a summary of what merging it needs, the description,
+ * every comment and conversation, and who and what it is linked to. While it is open it reads GitHub again every
+ * [refreshMillis], and changes only what is different: what is being written, what is open and the scroll stay.
+ * The commits, the files and the checks of GitHub's tabs have their own windows.
+ */
+internal class PullRequestDetailPanel(
+    private val project: Project,
+    private val pr: OpenPullRequest,
+    private val openedWith: PrTarget,
+    private val refreshMillis: Long = REFRESH_MILLIS,
+    private val timeoutMillis: Long = TIMEOUT_MILLIS,
+) : JPanel(BorderLayout()), Disposable, UiDataProvider, PrPage {
+    private val service = StackService.getInstance(project)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
+    private val runGh: suspend (List<String>) -> GhResult = { args ->
+        withContext(Dispatchers.IO) { GhCli.run(StackFlows.workDirFor(service, openedWith), args) }
+    }
+    private val reader = PullRequestOverviewReader(openedWith.github, openedWith.number, runGh)
+    private val avatars = AvatarCache(PageConversation.AVATAR) { repaint() }
+    private val conversation = PageConversation(this)
+    private val sideBuilder = PageSide(this, ::toggleSide)
+    private val statusBuilder = PageStatusBox(this) { part -> openPart = part; render() }
+
+    override val web = with(openedWith.github) { "https://$host/$owner/$name" }
+
+    /** With what was last read: an edit starts from the title and the labels there are now. */
+    override var target: PrTarget = targetOf(pr)
+        private set
+
+    // What GitHub said last. A read that fails keeps the one before.
+    private var overview: PullRequestOverview? = null
+    private var threads: List<ReviewThread>? = null
+    private var checks: List<OverviewCheck>? = null
+    private var projects: List<PrLink>? = null
+    private var projectsRead = false
+
+    private var loadJob: Job? = null
+    private var generation = 0
+    private val busy = HashSet<String>()
+    private var disposed = false
+
+    // What the user opened or chose: it survives every refresh.
+    private var openPart: StatusPart? = null
+    private val closedGroups = HashSet<CheckStatus>()
+    private val expanded = HashMap<String, Boolean>()
+    private var filter = Filter.ALL
+    private var newestFirst = false
+    /** Remembered in the project: the next pull request opens the same. */
+    private val folded = SidePart.entries.filterTo(HashSet()) { PropertiesComponent.getInstance(project).getBoolean(FOLDED + it.name) }
+    private val replies = HashMap<String, PageConversation.Reply>()
+
+    // What was accepted in a dialog and has not reached GitHub: it is there again when it is opened.
+    private var reviewDraft: ReviewDraft? = null
+    private val editDrafts = HashMap<String, String>()
+    private val picking = HashSet<String>()
+
+    private val headerSlot = Slot()
+    private val statusSlot = Slot()
+    private val descriptionSlot = Slot()
+    private val commentsHeadSlot = Slot()
+    private val sideSlot = Slot()
+    private val olderSlot = Slot()
+    private val items = LinkedHashMap<String, Slot>()
+    private val list = JPanel(VerticalLayout(JBUI.scale(12))).apply { isOpaque = false }
+    private val composer = MarkdownComposer(message("page.compose.placeholder"), web)
+    private val commentButton = JButton(message("page.comment"))
+    private val closeButton = JButton()
+    private val bannerHolder = JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.empty(0, 12) }
+    private val status = textLabel(message("page.loading")).apply { font = JBFont.small() }
+    private val page: PagePanel
+
+    internal var now: () -> Instant = Instant::now
+    internal val statusText: String get() = status.text
+    internal val isLoaded: Boolean get() = page.isVisible
+    internal var problem: String? = null
+        private set
+    internal val composerArea: JBTextArea get() = composer.area
+    internal fun replyArea(threadId: String): JBTextArea = replies.getValue(threadId).area
+    /** The conversations and comments listed, by id, in order. */
+    internal val shownItems: List<String> get() = items.entries.sortedBy { list.getComponentZOrder(it.value) }.map { it.key }
+
+    init {
+        commentButton.addActionListener { comment() }
+        // Later: Swing's text area breaks if it is measured before it has taken in the change it announces.
+        composer.area.onChange { SwingUtilities.invokeLater { if (!disposed) updateComposer() } }
+        composer.area.registerKeyboardAction({ if (commentButton.isEnabled) commentButton.doClick() }, PageConversation.SUBMIT, WHEN_FOCUSED)
+        closeButton.addActionListener {
+            when (overview?.state) {
+                PullRequestState.OPEN -> close(composer.text.trim())
+                PullRequestState.CLOSED -> reopen()
+                else -> Unit
+            }
+        }
+        val buttons = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(row(closeButton, commentButton), BorderLayout.EAST)
+        }
+        val top = column(statusSlot, descriptionSlot, gap = 14)
+        val bottom = column(commentsHeadSlot, composer, buttons, olderSlot, list, gap = 10)
+        page = PagePanel(top, sideSlot, bottom).apply { isVisible = false }
+        val refresh = JButton(message("checks.refresh")).apply {
+            showHelp(Help(message("help.page.refresh", (REFRESH_MILLIS / 1000).toString()), readCommands()))
+            addActionListener { reload(withProjects = true) }
+        }
+        add(JPanel(BorderLayout()).apply { add(headerSlot, BorderLayout.CENTER); add(bannerHolder, BorderLayout.SOUTH) }, BorderLayout.NORTH)
+        // Its scroll bar always there: coming and going it would change the width, and with it one column or two.
+        add(JBScrollPane(page, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER)
+            .apply { border = JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()) }, BorderLayout.CENTER)
+        add(ends(status, refresh).apply { border = JBUI.Borders.empty(2, 12) }, BorderLayout.SOUTH)
+        reload(withProjects = true)
+        scope.launch {
+            while (true) {
+                delay(refreshMillis)
+                // One that is still going is not started over: a slow answer would never arrive.
+                if (loadJob?.isActive != true) reload(quiet = true)
+            }
+        }
+    }
+
+    override fun uiDataSnapshot(sink: DataSink) { sink[PullRequestDataKeys.TARGET] = target }
+
+    override fun dispose() {
+        disposed = true
+        generation++
+        scope.cancel()
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    private fun readCommands(): List<String> = with(openedWith) {
+        listOf(GhCommands.pullRequestOverview(github, number), GhCommands.pullRequestChecks(github, number), GhCommands.reviewThreads(github, number),
+            GhCommands.pullRequestProjects(github, number)).map(Help::gh)
+    }
+
+    /** [quiet]: the one of every 30 seconds, which says nothing while it reads. */
+    private fun reload(quiet: Boolean = false, withProjects: Boolean = false) {
+        val version = ++generation
+        loadJob?.cancel()
+        if (!quiet) status.text = message("page.loading")
+        loadJob = scope.launch {
+            val github = openedWith.github
+            val number = openedWith.number
+            val problems = mutableListOf<String>()
+            try {
+                // One that never answers would stop the ones after it.
+                withTimeout(timeoutMillis) {
+                    val readChecks = async { runGh(GhCommands.pullRequestChecks(github, number)) }
+                    val readThreads = async { ReviewThreadReader.read(github, number, runGh) }
+                    val readProjects = if (withProjects || !projectsRead) async { runGh(GhCommands.pullRequestProjects(github, number)) } else null
+                    val read = reader.read()
+                    val checksResult = readChecks.await()
+                    val threadsResult = readThreads.await()
+                    val projectsResult = readProjects?.await()
+                    if (version != generation) return@withTimeout
+                    when (read) {
+                        is OverviewRead.Success -> overview = read.overview
+                        is OverviewRead.Failure -> problems += read.message
+                    }
+                    val parsed = OverviewChecks.parse(checksResult.stdout)
+                    if (parsed != null) checks = parsed else problems += message("page.failed.checks", checksResult.errorText)
+                    when (threadsResult) {
+                        is ReviewThreadRead.Success -> threads = threadsResult.threads
+                        is ReviewThreadRead.Failure -> problems += message("page.failed.threads", threadsResult.message)
+                    }
+                    if (projectsResult != null) {
+                        projects = PullRequestProjects.parse(projectsResult.stdout)
+                        projectsRead = true
+                    }
+                }
+            } catch (_: GhNotFoundException) {
+                problems += message("prs.no.gh")
+            } catch (_: TimeoutCancellationException) {
+                problems += message("page.failed.timeout")
+            }
+            if (version != generation) return@launch
+            overview?.let { target = targetOf(openPullRequest(it)) }
+            status.text = if (problems.isEmpty()) message("page.updated", TIME.format(now().atZone(java.time.ZoneId.systemDefault())))
+            else message("page.failed", problems.first().lineSequence().first())
+            status.toolTipText = if (problems.isEmpty()) null else Help(problems.joinToString("\n")).html
+            status.icon = if (problems.isEmpty()) null else AllIcons.General.Warning
+            render()
+        }
+    }
+
+    private fun openPullRequest(read: PullRequestOverview): OpenPullRequest = pr.copy(
+        title = read.title, head = read.head, base = read.base, draft = read.draft, state = read.state, stack = read.stack,
+        details = pr.details?.copy(title = read.title, isDraft = read.draft, labels = read.labels, baseRef = read.base),
+    )
+
+    private fun targetOf(from: OpenPullRequest): PrTarget = PrTarget.fromPullRequest(from) { changed() } ?: openedWith
+
+    /** Something of the pull request changed on GitHub from here: this page and the list read it again. */
+    private fun changed() {
+        if (!disposed) reload()
+        openedWith.onListChanged?.invoke()
+    }
+
+    // ---------------------------------------------------------------- showing
+
+    private fun render() {
+        if (disposed) return
+        val read = overview ?: return
+        headerSlot.show(listOf(read.title, read.number, read.state, read.draft, read.author, read.createdAt, read.base, read.head, read.size, read.stack, read.canEdit)) { header(read) }
+        statusSlot.show(PageStatusBox.Data(read, checks, threads, openPart, closedGroups.toSet())) {
+            statusBuilder.build(PageStatusBox.Data(read, checks, threads, openPart, closedGroups.toSet())) { group ->
+                if (!closedGroups.add(group)) closedGroups -= group
+                render()
+            }
+        }
+        descriptionSlot.show(listOf(read.body, read.editor, read.editedAt, read.reactions, read.canEdit)) { description(read) }
+        val side = PageSide.Data(read, threads, projects, projectsRead, busy.toSet(), folded.toSet())
+        page.sideFolded = SidePart.ALL in folded
+        sideSlot.show(side) { sideBuilder.build(side) }
+        val unresolved = threads.orEmpty().count { !it.resolved }
+        commentsHeadSlot.show(listOf(unresolved, filter, newestFirst)) { commentsHead(unresolved) }
+        olderSlot.show(read.olderComments) {
+            if (read.olderComments == 0) JPanel().apply { isVisible = false }
+            else webLink(message("page.older", read.olderComments.toString()), read.url)
+        }
+        renderItems(read)
+        updateComposer()
+        page.isVisible = true
+        val time = now()
+        componentsOf(this).filterIsInstance<AgeLabel>().forEach { it.refresh(time) }
+    }
+
+    private class Item(val id: String, val at: Instant?, val data: Any, val build: () -> JComponent)
+
+    private fun toggleSide(part: SidePart) {
+        if (!folded.add(part)) folded -= part
+        PropertiesComponent.getInstance(project).setValue(FOLDED + part.name, part in folded)
+        render()
+    }
+
+    private fun renderItems(read: PullRequestOverview) {
+        val viewer = read.viewer
+        val comments = read.comments.filter {
+            when (filter) {
+                Filter.ALL -> true
+                Filter.UNRESOLVED -> false
+                Filter.MINE -> viewer != null && it.author == viewer
+            }
+        }.map { Item(it.id, it.createdAt, it to read.author) { conversation.comment(it, read.author) } }
+        val shown = threads.orEmpty().filter { thread ->
+            when (filter) {
+                Filter.ALL -> true
+                // One being answered stays when someone else resolves it.
+                Filter.UNRESOLVED -> !thread.resolved || !replies[thread.id]?.area?.text.isNullOrBlank()
+                Filter.MINE -> viewer != null && thread.comments.any { it.author == viewer }
+            }
+        }.map { thread ->
+            val reply = replies.getOrPut(thread.id) { conversation.Reply(thread.id) }
+            val working = thread.id in busy
+            reply.setBusy(working)
+            // As on GitHub, a resolved conversation starts closed. One that was open stays so if someone else resolves it.
+            val open = expanded.getOrPut(thread.id) { !thread.resolved }
+            Item(thread.id, thread.comments.firstOrNull()?.createdAt, listOf(thread, open, working, read.author)) {
+                conversation.thread(thread, read.author, open, working, reply) { expanded[thread.id] = !open; render() }
+            }
+        }
+        val sorted = (comments + shown).sortedBy { it.at ?: Instant.MAX }.let { if (newestFirst) it.asReversed() else it }
+        val before = items.toMap()
+        items.clear()
+        sorted.forEach { item -> items[item.id] = before[item.id] ?: Slot() }
+        val slots = items.values.toList()
+        if (list.components.toList() != slots) keepingFocus(list) {
+            list.removeAll()
+            slots.forEach(list::add)
+        }
+        sorted.forEach { item -> items.getValue(item.id).show(item.data, item.build) }
+    }
+
+    private fun header(read: PullRequestOverview): JComponent {
+        val title = WrappingText("${read.title} #${read.number}", textFont = JBFont.h3().asBold())
+        val (state, color) = when {
+            read.state == PullRequestState.MERGED -> message("status.merged") to StackColors.MERGED
+            read.state == PullRequestState.CLOSED -> message("status.closed") to StackColors.CLOSED
+            read.draft -> message("status.draft") to StackColors.DRAFT
+            else -> message("status.open") to StackColors.READY
+        }
+        val author = read.author ?: message("review.thread.deleted.author")
+        val about = WrapRow(Chip(state, Color.WHITE, color))
+        read.stack?.let { position ->
+            val current = openPullRequest(read)
+            about.add(Chip.stack(position).apply {
+                stackHelp(current)?.let { showHelp(it) }
+                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                addMouseListener(object : java.awt.event.MouseAdapter() {
+                    override fun mouseClicked(e: java.awt.event.MouseEvent) = showStack(current, e)
+                })
+            })
+        }
+        about.add(textLabel(author, avatar(author)))
+        about.add(AgeLabel(read.createdAt, now()) { message("page.opened", it) })
+        about.add(branch(read.base))
+        about.add(textLabel("←"))
+        about.add(branch(read.head))
+        about.add(textLink("+${grouped(read.size.additions)} −${grouped(read.size.deletions)}",
+            Help(message("help.page.changes", read.size.files.toString()), listOf(Help.gh(GhCommands.prFiles(openedWith.github, openedWith.number))))) { StackFlows.showReviewChanges(project, target) })
+        val buttons = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
+            isOpaque = false
+            if (read.canEdit) add(iconLink(AllIcons.Actions.Edit, message("page.edit.pr"),
+                Help(message("help.page.edit.pr"), listOf(Help.gh(GhCommands.editPr(read.url, null, "TITLE", "BODY"))))) { StackFlows.editTitle(project, target) })
+            if (read.state == PullRequestState.OPEN) add(JButton(message("page.review")).apply {
+                showHelp(Help(message("help.page.review"), listOf("gh pr review ${read.url} --approve | --request-changes | --comment --body BODY")))
+                addActionListener { submitReview() }
+            })
+        }
+        return column(ends(title, JPanel(BorderLayout()).apply { isOpaque = false; add(buttons, BorderLayout.NORTH) }), about, gap = 4)
+            .apply { border = JBUI.Borders.empty(8, 12) }
+    }
+
+    private fun branch(name: String): JComponent = textLink(name, Help(message("help.page.branch", name)), AllIcons.Vcs.Branch) {
+        CopyPasteManager.getInstance().setContents(StringSelection(name))
+        Notifier.info(project, message("page.branch.copied", name))
+    }
+
+    private fun showStack(current: OpenPullRequest, event: java.awt.event.MouseEvent) {
+        val repository = service.repositoryFor(openedWith.github) ?: return
+        StackNavigator(current, { StackFlows.checkoutLayer(project, repository, it) }, { StackFlows.checkoutLayerCommand(repository, it) }, runGh)
+            .popup(openedWith.github).show(RelativePoint(event))
+    }
+
+    private fun description(read: PullRequestOverview): JComponent {
+        val who = if (read.editedAt != null) AgeLabel(read.editedAt, now()) { message("page.description.edited", read.editor ?: read.author.orEmpty(), it) }
+        else AgeLabel(read.createdAt, now()) { message("page.description.written", read.author ?: message("review.thread.deleted.author"), it) }
+        val edit = if (read.canEdit) iconLink(AllIcons.Actions.Edit, message("page.edit.pr"),
+            Help(message("help.page.edit.pr"), listOf(Help.gh(GhCommands.editPr(read.url, null, "TITLE", "BODY"))))) { StackFlows.editTitle(project, target) } else null
+        return box(column(
+            ends(who, edit),
+            if (read.body.isBlank()) hint(message("page.description.none")) else MarkdownView(read.body, web),
+            conversation.reactions(read.id, read.reactions),
+        ))
+    }
+
+    private fun commentsHead(unresolved: Int): JComponent {
+        val group = ButtonGroup()
+        val buttons = Filter.entries.map { choice ->
+            ChoiceButton(if (choice == Filter.UNRESOLVED) message("page.filter.unresolved", unresolved.toString()) else message("page.filter.${choice.key}"), choice == filter).apply {
+                group.add(this)
+                showHelp(Help(message("help.page.filter.${choice.key}")))
+                addActionListener { filter = choice; render() }
+            }
+        }
+        val order = textLink(message(if (newestFirst) "page.order.newest" else "page.order.oldest"), Help(message("help.page.order")), AllIcons.ObjectBrowser.Sorted) {
+            newestFirst = !newestFirst
+            render()
+        }
+        val copy = JButton(message("action.Upstack.ReviewComments.text")).apply {
+            showHelp(Help(message("action.Upstack.ReviewComments.description"), listOf(Help.gh(GhCommands.reviewThreads(openedWith.github, openedWith.number)))))
+            addActionListener { StackFlows.showReviewComments(project, target) }
+        }
+        return WrapRow(textLabel(message("page.tile.comments")).apply { font = JBFont.h4().asBold() }, *buttons.toTypedArray(), order, copy)
+    }
+
+    /** What the two buttons under the box say and do depends on the state and on whether something is written. */
+    private fun updateComposer() {
+        val read = overview ?: return
+        val written = composer.text.isNotBlank()
+        val free = COMMENT !in busy && PrPage.STATE !in busy
+        commentButton.isEnabled = written && free
+        commentButton.showHelp(Help(message("help.page.comment"), listOf(Help.gh(GhCommands.commentOnPr(read.url, "BODY")))))
+        composer.area.isEditable = free
+        val open = read.state == PullRequestState.OPEN
+        closeButton.isVisible = if (open) read.canClose else read.state == PullRequestState.CLOSED && read.canReopen
+        closeButton.isEnabled = free
+        closeButton.text = message(if (!open) "page.action.reopen" else if (written) "page.close.comment" else "page.action.close")
+        closeButton.showHelp(
+            if (open) Help(message(if (written) "help.page.close.comment" else "help.page.action.close"), listOf(Help.gh(GhCommands.closePr(read.url, "BODY".takeIf { written }))))
+            else Help(message("help.page.action.reopen"), listOf(Help.gh(GhCommands.reopenPr(read.url)))),
+        )
+    }
+
+    override fun now(): Instant = now.invoke()
+
+    override fun avatar(login: String): Icon = avatars.of(login, openedWith.github.host)
+
+    override fun openingOf(thread: ReviewThread): String = thread.comments.firstOrNull()?.let { comment ->
+        ReviewReport.parts(comment.body).filterIsInstance<ReviewReport.BodyPart.Text>().firstOrNull()
+            ?.text?.lineSequence()?.map(ReviewMarkdown::plain)?.firstOrNull { it.isNotBlank() }
+    }?.let { if (it.length > OPENING) it.take(OPENING) + "…" else it } ?: message("comments.suggestion")
+
+    override fun checksLink(): JComponent = textLink(message("page.checks.window"),
+        Help(message("help.page.checks.window"), listOf(Help.gh(StackFlows.checksCommand(target))))) { StackFlows.showChecks(project, target) }
+
+    override fun goTo(thread: ReviewThread) {
+        if (filter == Filter.MINE) filter = Filter.ALL
+        expanded[thread.id] = true
+        render()
+        // Once it is laid out: it may have just been opened.
+        ApplicationManager.getApplication().invokeLater({
+            val slot = items[thread.id]
+            if (!disposed && slot != null) {
+                page.validate()
+                slot.scrollRectToVisible(Rectangle(0, 0, slot.width, maxOf(slot.height, page.visibleRect.height)))
+            }
+        }, ModalityState.any())
+    }
+
+    override fun showDiff(path: String) = StackFlows.showReviewChanges(project, target, path)
+
+    override fun quote(body: String) {
+        composer.quote(body)
+        composer.scrollRectToVisible(Rectangle(0, 0, composer.width, composer.height))
+    }
+
+    // ---------------------------------------------------------------- writing
+
+    /** Runs [args] on GitHub. [key]: what cannot be asked again until it ends. [done]: only when GitHub accepted it. */
+    private fun write(key: String, title: String, args: List<String>, done: () -> Unit = {}) {
+        if (!busy.add(key)) return
+        showProblem(null)
+        render()
+        StackFlows.writeFromPage(project, target, title, args) { outcome ->
+            ApplicationManager.getApplication().invokeLater({
+                if (disposed) {
+                    if (outcome == ResolveOutcome.Done) changed()
+                } else {
+                    busy -= key
+                    when (outcome) {
+                        ResolveOutcome.Done -> { done(); changed() }
+                        is ResolveOutcome.Refused -> showProblem(message("page.write.failed", title, outcome.error))
+                        ResolveOutcome.NotRun -> Unit
+                    }
+                    render()
+                }
+            }, ModalityState.any())
+        }
+    }
+
+    private fun showProblem(text: String?) {
+        problem = text
+        bannerHolder.removeAll()
+        if (text != null) bannerHolder.add(InlineBanner(text, EditorNotificationPanel.Status.Error).showCloseButton(false).apply {
+            addAction(message("comments.banner.dismiss"), null) { showProblem(null) }
+        })
+        bannerHolder.revalidate()
+        bannerHolder.repaint()
+    }
+
+    private fun operation(key: String): String = message("op.page.$key", openedWith.number.toString())
+
+    private fun comment() {
+        val sent = composer.text
+        write(COMMENT, operation("comment"), GhCommands.commentOnPr(openedWith.url, sent.trim())) { composer.text = afterSending(composer.text, sent) }
+    }
+
+    override fun reply(threadId: String, area: JBTextArea) {
+        val sent = area.text
+        write(threadId, operation("reply"), GhCommands.replyToThread(openedWith.github, threadId, sent.trim())) { area.text = afterSending(area.text, sent) }
+    }
+
+    override fun resolve(thread: ReviewThread, resolved: Boolean) =
+        write(thread.id, message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", thread.path), GhCommands.setThreadResolved(openedWith.github, thread.id, resolved)) {
+            expanded[thread.id] = !resolved
+        }
+
+    override fun edit(kind: CommentKind, id: String, body: String) {
+        val dialog = EditCommentDialog(project, web, body, editDrafts[id] ?: body)
+        dialog.show()
+        if (!dialog.isOK) return
+        editDrafts[id] = dialog.text
+        write(id, operation("edit"), GhCommands.editComment(openedWith.github, kind, id, dialog.text)) { editDrafts -= id }
+    }
+
+    override fun react(id: String, content: String, add: Boolean) =
+        write("$id/$content", operation("react"), GhCommands.react(openedWith.github, id, content, add))
+
+    private fun submitReview() {
+        val read = overview ?: return
+        val dialog = SubmitReviewDialog(project, read.url, read.number, web, own = read.author != null && read.author == read.viewer, draft = reviewDraft)
+        dialog.show()
+        if (!dialog.isOK) return
+        reviewDraft = ReviewDraft(dialog.verdict, dialog.text)
+        write(REVIEW, operation("review"), GhCommands.reviewPr(read.url, dialog.verdict, dialog.text)) { reviewDraft = null }
+    }
+
+    override fun editReviewers() {
+        val read = overview ?: return
+        // Only who has not answered can be taken out; asking again someone who did starts their review over.
+        val asked = read.reviewers.filter { it.state == null }.map { it.handle }.toSet()
+        pick("reviewers", GhCommands.assignableUsers(openedWith.github), "assignableUsers", "login", asked, single = false, except = read.author) {
+            GhCommands.editReviewers(read.url, it - asked, asked - it)
+        }
+    }
+
+    override fun editAssignees() {
+        val read = overview ?: return
+        val now = read.assignees.toSet()
+        pick("assignees", GhCommands.assignableUsers(openedWith.github), "assignableUsers", "login", now, single = false) {
+            GhCommands.editAssignees(read.url, it - now, now - it)
+        }
+    }
+
+    override fun assignSelf() = write("assignees", operation("assignees"), GhCommands.editAssignees(openedWith.url, listOf("@me"), emptyList()))
+
+    override fun editMilestone() {
+        val read = overview ?: return
+        pick("milestone", GhCommands.openMilestones(openedWith.github), "milestones", "title", setOfNotNull(read.milestone?.title), single = true) {
+            GhCommands.editMilestone(read.url, it.firstOrNull())
+        }
+    }
+
+    /** Reads what there is to choose from, asks, and writes the difference. */
+    private fun pick(
+        key: String, read: List<String>, connection: String, field: String, before: Set<String>, single: Boolean, except: String? = null,
+        commandOf: (Set<String>) -> List<String>,
+    ) {
+        // Not two dialogs for a double click: the second one would start from what there was before the first.
+        if (key in busy || !picking.add(key)) return
+        scope.launch {
+            val result = try { runGh(read) } catch (_: GhNotFoundException) { return@launch showProblem(message("prs.no.gh")) }
+            val names = RepositoryNames.parse(result.stdout, connection, field)
+                ?: return@launch showProblem(message("page.write.failed", operation(key), result.errorText))
+            val dialog = PickDialog(project, operation(key), names.filter { it != except }, before, single, commandOf)
+            dialog.show()
+            if (dialog.isOK && dialog.chosen != before) write(key, operation(key), commandOf(dialog.chosen))
+        }.invokeOnCompletion { picking -= key }
+    }
+
+    override fun editLabels() = StackFlows.editLabels(project, target)
+
+    override fun setDraft(draft: Boolean) = StackFlows.setDraft(project, target, draft)
+
+    override fun close(comment: String) =
+        write(PrPage.STATE, operation("close"), GhCommands.closePr(openedWith.url, comment.ifEmpty { null })) { composer.text = afterSending(composer.text, comment) }
+
+    override fun reopen() = write(PrPage.STATE, operation("reopen"), GhCommands.reopenPr(openedWith.url))
+
+    override fun archive(archived: Boolean) {
+        val id = overview?.id ?: return
+        write(PrPage.STATE, operation(if (archived) "archive" else "unarchive"), GhCommands.archivePr(openedWith.github, id, archived))
+    }
+
+    override fun lock(locked: Boolean) = write(PrPage.STATE, operation(if (locked) "lock" else "unlock"), GhCommands.lockPr(openedWith.url, locked))
+
+    private fun grouped(count: Int): String = String.format(java.util.Locale.US, "%,d", count)
+
+    private enum class Filter(val key: String) { ALL("all"), UNRESOLVED("unresolved"), MINE("mine") }
+
+    internal companion object {
+        const val REFRESH_MILLIS = 30_000L
+        const val TIMEOUT_MILLIS = 60_000L
+        private const val COMMENT = "comment"
+        private const val FOLDED = "upstack.pull.request.page.folded."
+        private const val REVIEW = "review"
+        private const val OPENING = 90
+        private val TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+    }
+}

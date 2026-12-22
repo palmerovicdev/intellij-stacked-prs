@@ -1,6 +1,9 @@
 package com.upstack.gh
 
+import com.upstack.stack.ActionsRun
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.PullRequestState
+import com.upstack.stack.ReviewDiff
 
 /** Como se prepara el commit opcional de `gh stack add`. */
 enum class Staging(val flag: String?) {
@@ -174,6 +177,12 @@ object GhCommands {
     fun closePr(prUrl: String, comment: String?): List<String> =
         listOf("pr", "close", prUrl) + if (comment.isNullOrBlank()) emptyList() else listOf("--comment", comment)
 
+    /** Checks out the branch of a pull request that is not local yet: gh fetches it and sets what it tracks. */
+    fun checkoutPr(prUrl: String): List<String> = listOf("pr", "checkout", prUrl)
+
+    /** La descripcion de un PR, para editarla. Solo lee. */
+    fun prBody(prUrl: String): List<String> = listOf("pr", "view", prUrl, "--json", "body")
+
     fun editTitle(prUrl: String, title: String): List<String> = listOf("pr", "edit", prUrl, "--title", title)
 
     /**
@@ -209,12 +218,15 @@ object GhCommands {
         }
     }
 
-    /** `--force`: si ya existe se actualiza en vez de fallar, y el reintento es idempotente. */
-    fun createLabel(repo: GitHubRepo, name: String): List<String> = listOf(
+    /**
+     * [color]: hex de 6 cifras sin `#`. `--force`: si ya existe se actualiza (color y
+     * descripcion) en vez de fallar, y el reintento es idempotente.
+     */
+    fun createLabel(repo: GitHubRepo, name: String, color: String, description: String): List<String> = listOf(
         "label", "create", name,
         "--repo", repo.cliName,
-        "--color", FINAL_LABEL_COLOR,
-        "--description", "Top layer of a stack of pull requests",
+        "--color", color,
+        "--description", description,
         "--force",
     )
 
@@ -222,6 +234,327 @@ object GhCommands {
         listOf("label", "list", "--repo", repo.cliName, "--json", "name,color,description", "--limit", "1000")
 
     fun prLabels(prUrl: String): List<String> = listOf("pr", "view", prUrl, "--json", "labels")
+
+    /**
+     * Los checks del ultimo commit del PR, uno por uno: estado, workflow y enlace. Solo lee. [pr]
+     * como en [markReady]. Ver StackJson.parsePrChecks.
+     */
+    fun prChecks(pr: String, repo: GitHubRepo?): List<String> = listOf("pr", "checks") + prSelector(pr, repo) + listOf("--json", CHECK_FIELDS)
+
+    /**
+     * Los jobs de la ejecucion de GitHub Actions [run], con sus pasos, su estado y sus horas. Solo
+     * lee. Con `--repo` el del enlace del check: gh no tiene que adivinarlo entre varios remotos.
+     * Ver StackJson.parseRunJobs.
+     */
+    fun runJobs(run: ActionsRun): List<String> = listOf("run", "view", run.id.toString(), "--repo", run.repo.cliName, "--json", "jobs")
+
+    /**
+     * El log entero del job [job] de [run]. Solo lee. gh no sabe ya de que paso es cada linea (las
+     * marca `UNKNOWN STEP`): las reparte JobLogs.split. `gh api .../logs` no vale: gh se niega a
+     * imprimir los colores del log sin `--allow-escape-sequences`, que no tienen las versiones viejas.
+     */
+    fun jobLog(run: ActionsRun, job: Long): List<String> = listOf("run", "view", "--job", job.toString(), "--repo", run.repo.cliName, "--log")
+
+    /**
+     * Vuelve a lanzar los jobs que fallaron (y los cancelados) de la ejecucion [run], no la
+     * ejecucion entera. Necesita permiso de escritura en el repositorio.
+     */
+    fun rerunFailed(run: ActionsRun): List<String> = listOf("run", "rerun", run.id.toString(), "--failed", "--repo", run.repo.cliName)
+
+    /** Los campos de `gh pr checks --json` que usa la ventana de checks. */
+    const val CHECK_FIELDS = "name,state,bucket,link,workflow,description,startedAt,completedAt"
+
+    fun openPullRequests(repo: GitHubRepo, states: Set<PullRequestState> = setOf(PullRequestState.OPEN)): List<String> = buildList {
+        require(states.isNotEmpty())
+        addAll(listOf("api", "graphql", "--paginate", "--slurp"))
+        if (!repo.isSshAlias) addAll(listOf("--hostname", repo.host))
+        addAll(listOf("-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-f", "query=${pullRequestsQuery(states)}"))
+    }
+
+    /**
+     * The Pull Requests list reads [pageSize] pull requests at a time, newest first, from the cursor of the previous page.
+     * [stacks]: also where each one is in its stack. A GitHub Enterprise Server without stacked pull requests
+     * rejects the whole query for those fields: OpenPullRequestReader asks again without them.
+     */
+    fun pullRequestsPage(
+        repo: GitHubRepo, states: Set<PullRequestState>, after: String?, pageSize: Int, stacks: Boolean = true,
+    ): List<String> = buildList {
+        require(states.isNotEmpty() && pageSize in 1..100)
+        addAll(listOf("api", "graphql"))
+        if (!repo.isSshAlias) addAll(listOf("--hostname", repo.host))
+        addAll(listOf("-f", "owner=${repo.owner}", "-f", "name=${repo.name}"))
+        if (after != null) addAll(listOf("-f", "endCursor=$after"))
+        val query = pullRequestsQuery(states).replace(
+            "first: 100, after:", "first: $pageSize, orderBy: {field: CREATED_AT, direction: DESC}, after:",
+        )
+        addAll(listOf("-f", "query=${if (stacks) query.replace("nodes { number title", "nodes { $STACK_POSITION_FIELDS number title") else query}"))
+    }
+
+    private const val STACK_POSITION_FIELDS = "stack { number size } stackEntry { position }"
+
+    /** The stack pull request [number] belongs to, with every layer as the Pull Requests list reads it. Only reads. */
+    fun pullRequestStack(repo: GitHubRepo, number: Int): List<String> {
+        require(number > 0)
+        return listOf(
+            "api", "graphql", "--hostname", repo.host,
+            "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$PULL_REQUEST_STACK_QUERY",
+        )
+    }
+
+    private const val PULL_REQUEST_STACK_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { stack { number size baseRefName " +
+            "entries(first: 100) { nodes { position pullRequest { " +
+            "number title url state headRefName baseRefName isDraft author { login } createdAt " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } " +
+            "labels(first: 100) { nodes { name color } } " +
+            "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } } } } }"
+
+    /** A single state keeps the scalar form (`states: OPEN`); several become a list. */
+    private fun pullRequestsQuery(states: Set<PullRequestState>): String {
+        val ordered = PullRequestState.entries.filter { it in states }
+        val argument = ordered.singleOrNull()?.name ?: ordered.joinToString(", ", "[", "]")
+        return OPEN_PULL_REQUESTS_QUERY.replace("states: OPEN", "states: $argument")
+    }
+
+    private const val OPEN_PULL_REQUESTS_QUERY =
+        "query(\$owner: String!, \$name: String!, \$endCursor: String) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequests(states: OPEN, first: 100, after: \$endCursor) { " +
+            "nodes { number title url state headRefName baseRefName isDraft author { login } createdAt " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } " +
+            "labels(first: 100) { nodes { name color } labelPageInfo: pageInfo { hasNextPage endCursor } } " +
+            "assignees(first: 100) { nodes { login } assigneePageInfo: pageInfo { hasNextPage endCursor } } " +
+            "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } " +
+            "pageInfo { hasNextPage endCursor } } } }"
+
+    fun pullRequestLabels(repo: GitHubRepo, number: Int): List<String> {
+        require(number > 0)
+        return listOf(
+            "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
+            "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$PULL_REQUEST_LABELS_QUERY",
+        )
+    }
+
+    private const val PULL_REQUEST_LABELS_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { number " +
+            "labels(first: 100, after: \$endCursor) { nodes { name color } pageInfo { hasNextPage endCursor } } } } }"
+
+    fun pullRequestAssignees(repo: GitHubRepo, number: Int): List<String> {
+        require(number > 0)
+        return listOf(
+            "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
+            "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$PULL_REQUEST_ASSIGNEES_QUERY",
+        )
+    }
+
+    private const val PULL_REQUEST_ASSIGNEES_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { number " +
+            "assignees(first: 100, after: \$endCursor) { nodes { login } pageInfo { hasNextPage endCursor } } } } }"
+
+    fun reviewThreads(repo: GitHubRepo, number: Int): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
+        "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$REVIEW_THREADS_QUERY",
+    )
+
+    fun reviewThreadComments(repo: GitHubRepo, threadId: String): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
+        "-f", "threadId=$threadId", "-f", "query=$REVIEW_COMMENTS_QUERY",
+    )
+
+    /** Marks a review conversation as resolved on GitHub, or [resolved] false: open again. */
+    fun setThreadResolved(repo: GitHubRepo, threadId: String, resolved: Boolean): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host,
+        "-f", "threadId=$threadId", "-f", "query=" + if (resolved) RESOLVE_THREAD_MUTATION else UNRESOLVE_THREAD_MUTATION,
+    )
+
+    private const val RESOLVE_THREAD_MUTATION =
+        "mutation(\$threadId: ID!) { resolveReviewThread(input: {threadId: \$threadId}) { thread { id isResolved } } }"
+
+    private const val UNRESOLVE_THREAD_MUTATION =
+        "mutation(\$threadId: ID!) { unresolveReviewThread(input: {threadId: \$threadId}) { thread { id isResolved } } }"
+
+    /** Only the pull request page uses them. */
+    private const val THREAD_COMMENT_EXTRAS =
+        "authorAssociation lastEditedAt viewerCanUpdate reactionGroups { content viewerHasReacted reactors { totalCount } }"
+
+    private const val REVIEW_THREADS_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { " +
+            "reviewThreads(first: 100, after: \$endCursor) { " +
+            "nodes { id path line startLine originalLine originalStartLine diffSide startDiffSide isOutdated isResolved " +
+            "comments(first: 100) { totalCount nodes { id body url author { login } createdAt diffHunk $THREAD_COMMENT_EXTRAS } } } " +
+            "pageInfo { hasNextPage endCursor } } } } }"
+
+    private const val REVIEW_COMMENTS_QUERY =
+        "query(\$threadId: ID!, \$endCursor: String) { node(id: \$threadId) { ... on PullRequestReviewThread { " +
+            "id comments(first: 100, after: \$endCursor) { nodes { id body url author { login } createdAt diffHunk $THREAD_COMMENT_EXTRAS } " +
+            "pageInfo { hasNextPage endCursor } } } } }"
+
+    // ---- the pull request page (PullRequestDetailPanel). Reads:
+
+    /**
+     * Everything the page of pull request [number] shows but its checks and code conversations. Only reads.
+     * [extended]: also its stack, whether it is archived, team reviewers and the rules of its base; a server or a token
+     * without them rejects the whole query, and PullRequestOverviewReader asks again without them.
+     */
+    fun pullRequestOverview(repo: GitHubRepo, number: Int, extended: Boolean = true): List<String> =
+        onPullRequest(repo, number, if (extended) OVERVIEW_QUERY else REDUCED_OVERVIEW_QUERY)
+
+    /** The checks of the last commit of the pull request, with the event that ran each one and whether it is required. Only reads. */
+    fun pullRequestChecks(repo: GitHubRepo, number: Int): List<String> =
+        onPullRequest(repo, number, CHECK_CONTEXTS_QUERY, paginated = true)
+
+    /** The projects the pull request is in. Apart: the token needs the `read:project` scope, which `gh auth login` does not ask for. */
+    fun pullRequestProjects(repo: GitHubRepo, number: Int): List<String> = onPullRequest(repo, number, PROJECTS_QUERY)
+
+    /** Who can be asked for a review or assigned, and the open milestones. Only reads. */
+    fun assignableUsers(repo: GitHubRepo): List<String> = onRepository(repo, ASSIGNABLE_USERS_QUERY)
+
+    fun openMilestones(repo: GitHubRepo): List<String> = onRepository(repo, MILESTONES_QUERY)
+
+    private fun onPullRequest(repo: GitHubRepo, number: Int, query: String, paginated: Boolean = false): List<String> {
+        require(number > 0)
+        return listOf("api", "graphql", "--hostname", repo.host) + (if (paginated) listOf("--paginate", "--slurp") else emptyList()) +
+            listOf("-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$query")
+    }
+
+    private fun onRepository(repo: GitHubRepo, query: String): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
+        "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-f", "query=$query",
+    )
+
+    // ---- and its writes:
+
+    fun reopenPr(prUrl: String): List<String> = listOf("pr", "reopen", prUrl)
+
+    fun commentOnPr(prUrl: String, body: String): List<String> = listOf("pr", "comment", prUrl, "--body", body)
+
+    fun reviewPr(prUrl: String, verdict: ReviewVerdict, body: String): List<String> =
+        listOf("pr", "review", prUrl, verdict.flag) + if (body.isBlank()) emptyList() else listOf("--body", body)
+
+    fun lockPr(prUrl: String, locked: Boolean): List<String> = listOf("pr", if (locked) "lock" else "unlock", prUrl)
+
+    fun editReviewers(prUrl: String, toAdd: Collection<String>, toRemove: Collection<String>): List<String> =
+        editPeople(prUrl, "reviewer", toAdd, toRemove)
+
+    /** `@me` is who is logged in. */
+    fun editAssignees(prUrl: String, toAdd: Collection<String>, toRemove: Collection<String>): List<String> =
+        editPeople(prUrl, "assignee", toAdd, toRemove)
+
+    private fun editPeople(prUrl: String, who: String, toAdd: Collection<String>, toRemove: Collection<String>): List<String> =
+        listOf("pr", "edit", prUrl) + toAdd.flatMap { listOf("--add-$who", it) } + toRemove.flatMap { listOf("--remove-$who", it) }
+
+    /** [title] null: takes the pull request out of its milestone. */
+    fun editMilestone(prUrl: String, title: String?): List<String> =
+        listOf("pr", "edit", prUrl) + if (title == null) listOf("--remove-milestone") else listOf("--milestone", title)
+
+    fun archivePr(repo: GitHubRepo, id: String, archived: Boolean): List<String> =
+        mutation(repo, id, if (archived) ARCHIVE_MUTATION else UNARCHIVE_MUTATION)
+
+    fun replyToThread(repo: GitHubRepo, threadId: String, body: String): List<String> =
+        mutation(repo, threadId, REPLY_MUTATION, "body=$body")
+
+    fun editComment(repo: GitHubRepo, kind: CommentKind, id: String, body: String): List<String> =
+        mutation(repo, id, kind.mutation, "body=$body")
+
+    /** [content]: GitHub's name of the reaction (`THUMBS_UP`). */
+    fun react(repo: GitHubRepo, subjectId: String, content: String, add: Boolean): List<String> =
+        mutation(repo, subjectId, if (add) ADD_REACTION_MUTATION else REMOVE_REACTION_MUTATION, "content=$content")
+
+    private fun mutation(repo: GitHubRepo, id: String, query: String, vararg fields: String): List<String> =
+        listOf("api", "graphql", "--hostname", repo.host, "-f", "id=$id") + fields.flatMap { listOf("-f", it) } + listOf("-f", "query=$query")
+
+    private const val ARCHIVE_MUTATION =
+        "mutation(\$id: ID!) { archivePullRequest(input: {pullRequestId: \$id}) { clientMutationId } }"
+    private const val UNARCHIVE_MUTATION =
+        "mutation(\$id: ID!) { unarchivePullRequest(input: {pullRequestId: \$id}) { clientMutationId } }"
+    private const val REPLY_MUTATION =
+        "mutation(\$id: ID!, \$body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \$id, body: \$body}) { clientMutationId } }"
+    private const val ADD_REACTION_MUTATION =
+        "mutation(\$id: ID!, \$content: ReactionContent!) { addReaction(input: {subjectId: \$id, content: \$content}) { clientMutationId } }"
+    private const val REMOVE_REACTION_MUTATION =
+        "mutation(\$id: ID!, \$content: ReactionContent!) { removeReaction(input: {subjectId: \$id, content: \$content}) { clientMutationId } }"
+
+    private const val REACTIONS = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
+    private const val COMMENT_FIELDS =
+        "id body url author { __typename login } authorAssociation lastEditedAt viewerCanUpdate isMinimized minimizedReason $REACTIONS"
+
+    private const val REDUCED_OVERVIEW_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!) { viewer { login } " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { " +
+            "id number title body url state isDraft locked createdAt lastEditedAt author { __typename login } editor { login } " +
+            "baseRefName headRefName additions deletions changedFiles reviewDecision mergeable mergeStateStatus " +
+            "viewerCanUpdate viewerCanClose viewerCanReopen $REACTIONS " +
+            "labels(first: 100) { nodes { name color } } assignees(first: 50) { nodes { login } } milestone { title url } " +
+            "reviewRequests(first: 50) { nodes { requestedReviewer { __typename ... on User { login } ... on Mannequin { login } } } } " +
+            "latestReviews(first: 100) { nodes { state author { login } } } " +
+            "opinions: latestOpinionatedReviews(first: 100) { nodes { state author { login } } } " +
+            "comments(last: 100) { totalCount nodes { $COMMENT_FIELDS createdAt } } " +
+            "reviews(last: 100) { totalCount nodes { $COMMENT_FIELDS state submittedAt } } " +
+            "closingIssuesReferences(first: 20) { nodes { number title url } } " +
+            "participants(first: 50) { totalCount nodes { login } } " +
+            "ready: timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } } " +
+            "requests: timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } } " +
+            "deployed: timelineItems(last: 50, itemTypes: [DEPLOYED_EVENT]) { nodes { ... on DeployedEvent { deployment { " +
+            "environment createdAt latestStatus { state createdAt environmentUrl logUrl } } } } } } } }"
+
+    private val OVERVIEW_QUERY = REDUCED_OVERVIEW_QUERY
+        .replace("... on Mannequin { login }", "... on Mannequin { login } ... on Bot { login } ... on Team { name combinedSlug }")
+        .replace(
+            "isDraft locked ",
+            "isDraft locked isArchived stack { number size } stackEntry { position } " +
+                "baseRef { branchProtectionRule { requiredApprovingReviewCount requiresConversationResolution } " +
+                "rules(first: 100) { nodes { parameters { __typename ... on PullRequestParameters { " +
+                "requiredApprovingReviewCount requiredReviewThreadResolution } } } } } ",
+        )
+
+    private const val CHECK_CONTEXTS_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { commits(last: 1) { nodes { commit { " +
+            "statusCheckRollup { contexts(first: 100, after: \$endCursor) { nodes { __typename " +
+            "... on CheckRun { name status conclusion startedAt completedAt detailsUrl title isRequired(pullRequestNumber: \$number) " +
+            "checkSuite { workflowRun { event workflow { name } } } } " +
+            "... on StatusContext { context state targetUrl description createdAt isRequired(pullRequestNumber: \$number) } } " +
+            "pageInfo { hasNextPage endCursor } } } } } } } } }"
+
+    private const val PROJECTS_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!) { repository(owner: \$owner, name: \$name) { " +
+            "pullRequest(number: \$number) { projectItems(first: 20) { nodes { project { title url } } } } } }"
+
+    private const val ASSIGNABLE_USERS_QUERY =
+        "query(\$owner: String!, \$name: String!, \$endCursor: String) { repository(owner: \$owner, name: \$name) { " +
+            "assignableUsers(first: 100, after: \$endCursor) { nodes { login } pageInfo { hasNextPage endCursor } } } }"
+
+    private const val MILESTONES_QUERY =
+        "query(\$owner: String!, \$name: String!, \$endCursor: String) { repository(owner: \$owner, name: \$name) { " +
+            "milestones(first: 100, after: \$endCursor, states: OPEN) { nodes { title } pageInfo { hasNextPage endCursor } } } }"
+
+    fun prRevisions(url: String): List<String> = listOf("pr", "view", url, "--json", "baseRefOid,headRefOid,changedFiles")
+
+    fun prMergeBase(repo: GitHubRepo, base: String, head: String): List<String> {
+        require(ReviewDiff.isCommitId(base) && ReviewDiff.isCommitId(head))
+        return listOf("api", "repos/${repo.owner}/${repo.name}/compare/$base...$head?per_page=1", "--hostname", repo.host)
+    }
+
+    fun prFiles(repo: GitHubRepo, number: Int): List<String> {
+        require(number > 0)
+        return listOf("api", "repos/${repo.owner}/${repo.name}/pulls/$number/files?per_page=100", "--hostname", repo.host, "--paginate", "--slurp")
+    }
+
+    fun prFileContent(repo: GitHubRepo, path: String, commit: String): List<String> {
+        require(ReviewDiff.isSafePath(path) && ReviewDiff.isCommitId(commit))
+        return listOf(
+            "api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}",
+            "-f", "expression=$commit:$path", "-f", "query=$REVIEW_BLOB_QUERY",
+        )
+    }
+
+    private const val REVIEW_BLOB_QUERY =
+        "query(\$owner: String!, \$name: String!, \$expression: String!) { " +
+            "repository(owner: \$owner, name: \$name) { object(expression: \$expression) { " +
+            "__typename ... on Blob { isBinary isTruncated text } } } }"
 
     /** Una sola llamada GraphQL para todos los PRs de la pila, en vez de un `gh pr view` por capa. */
     fun prDetails(repo: GitHubRepo, numbers: Collection<Int>): List<String> = listOf(
@@ -274,8 +607,6 @@ object GhCommands {
         }
     }
 
-    private const val FINAL_LABEL_COLOR = "8250DF"
-
     // La de RepoMergeConfig y BaseBranchUsesMergeQueue de gh-stack (merge_async.go de la v0.1.1), en una.
     private const val MERGE_SETTINGS_QUERY =
         "query(\$owner: String!, \$name: String!, \$base: String!, \$qualified: String!) { " +
@@ -303,6 +634,16 @@ object GhCommands {
             name.split('/').any { it.startsWith(".") } -> BranchNameProblem.SEQUENCE
         else -> null
     }
+}
+
+/** What a review says of the pull request, as `gh pr review` takes it. */
+enum class ReviewVerdict(val flag: String) { COMMENT("--comment"), APPROVE("--approve"), REQUEST_CHANGES("--request-changes") }
+
+/** The three things that look like a comment on a pull request: each is edited with its own mutation. */
+enum class CommentKind(internal val mutation: String) {
+    COMMENT("mutation(\$id: ID!, \$body: String!) { updateIssueComment(input: {id: \$id, body: \$body}) { clientMutationId } }"),
+    REVIEW("mutation(\$id: ID!, \$body: String!) { updatePullRequestReview(input: {pullRequestReviewId: \$id, body: \$body}) { clientMutationId } }"),
+    CODE("mutation(\$id: ID!, \$body: String!) { updatePullRequestReviewComment(input: {pullRequestReviewCommentId: \$id, body: \$body}) { clientMutationId } }"),
 }
 
 enum class BranchNameProblem { EMPTY, WHITESPACE, CHARACTERS, BOUNDARY, SEQUENCE }

@@ -25,6 +25,8 @@ class FakeGh(private val dir: Path) {
     val executable: Path = dir.resolve("gh")
     private val rules: Path = dir.resolve("rules")
     private val calls: Path = dir.resolve("calls")
+    // Un fichero por proceso, con su pid por nombre.
+    private val running: Path = dir.resolve("running").createDirectories()
     private var next = 0
     private var nextFallback = 0
 
@@ -97,16 +99,28 @@ class FakeGh(private val dir: Path) {
         return Rule(rule)
     }
 
+    /** Espera a que acaben los procesos en marcha: sus hilos de lectura contarian como perdidos al cerrar el test. */
+    fun awaitExit(timeoutMs: Long = 3_000) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val alive = running.toFile().list().orEmpty().any { pid -> ProcessHandle.of(pid.toLong()).map(ProcessHandle::isAlive).orElse(false) }
+            if (!alive) return
+            Thread.sleep(20)
+        }
+    }
+
     /** Todas las llamadas, en orden, cada una con sus argumentos. */
     fun calls(): List<List<String>> =
         if (!calls.exists()) emptyList()
         else calls.readText().split(RECORD).filter { it.isNotEmpty() }.map { it.split(UNIT).dropLast(1) }
 
-    /** Las llamadas que no son lecturas: ni `stack view`, ni `stack --version`, ni `gh api` (GraphQL o un GET). */
+    /** Las llamadas que no son lecturas: ni `stack view`, ni `stack --version`, ni `gh api` (una consulta GraphQL o un GET; una mutacion si cuenta). */
     fun writes(): List<List<String>> = calls().filter { !isRead(it) }
 
     private fun isRead(args: List<String>) =
-        args == listOf("stack", "view", "--json") || args == listOf("stack", "--version") || args.firstOrNull() == "api"
+        args == listOf("stack", "view", "--json") || args == listOf("stack", "--version") ||
+            (args.firstOrNull() == "api" && args.none { it.startsWith("query=mutation") }) ||
+            (args.take(2) == listOf("pr", "view") && args.last() == "body")
 
     private fun key(args: List<String>) = args.joinToString("") { it + UNIT }
 
@@ -117,7 +131,10 @@ class FakeGh(private val dir: Path) {
         |dir='$dir'
         |key=''
         |for a in "${'$'}@"; do key+="${'$'}a"${'$'}'\x1f'; done
-        |printf '%s\x1e' "${'$'}key" >> "${'$'}dir/calls"
+        |# Entera y de una vez (cat): printf parte una llamada larga y se mezclaria con otra a la vez.
+        |# Sin cerrojo: un gh cancelado con el cerrojo cogido dejaria esperando a todos los demas.
+        |printf '%s\x1e' "${'$'}key" > "${'$'}dir/running/${'$'}${'$'}"
+        |cat "${'$'}dir/running/${'$'}${'$'}" >> "${'$'}dir/calls"
         |for rule in "${'$'}dir"/rules/*/; do
         |  expected=${'$'}(<"${'$'}rule/args")
         |  if [[ -f "${'$'}rule/prefix" ]]; then

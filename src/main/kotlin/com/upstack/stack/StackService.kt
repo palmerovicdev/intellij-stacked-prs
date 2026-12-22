@@ -67,6 +67,8 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.annotations.Nls
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -101,7 +103,8 @@ class Operation(
  * El estado de la pila del proyecto y todas las escrituras.
  *
  * La lectura es `gh stack view --json` (mas una consulta GraphQL para draft, labels, review
- * y CI) y se repite cuando git cambia de verdad: rama, commits o refs. Las escrituras son
+ * y CI) y se repite cuando git cambia de verdad (rama, commits o refs) y, mientras la ventana la
+ * ensena, cada tanto segun Settings. Las escrituras son
  * los mismos comandos `gh` que se usarian en la terminal, de una en una, con progreso,
  * registro en la pestana Log y refresco del IDE al terminar.
  */
@@ -123,6 +126,13 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
      * La ventana ofrece *Push Stack* mientras alguna siga distinta de su rama remota.
      */
     val pushPending: StateFlow<Map<VirtualFile, Set<String>>> = _pushPending.asStateFlow()
+
+    /**
+     * Las capas recien rebasadas, por raiz, hasta que un refresco lee la pila ya rebasada: con
+     * esa lectura pasan a [pushPending]. Antes no: la ventana aun ensena la pila de antes del
+     * rebase, y la banda de subir saldria junto a la de rebasar.
+     */
+    private val rebasedLayers = ConcurrentHashMap<VirtualFile, Set<String>>()
 
     private val _conflicts = MutableStateFlow<Int?>(null)
 
@@ -153,18 +163,63 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
 
     private val stackVersionChecked = AtomicBoolean()
 
+    /** La pestana Stack esta en pantalla (ver [setStackShown]): solo entonces hay refresco periodico. */
+    @Volatile
+    private var stackShown = false
+
+    /** Cuando se pidio o termino la ultima lectura ([System.nanoTime]): el refresco periodico cuenta desde ahi. */
+    @Volatile
+    private var lastRead = System.nanoTime()
+
+    /** Una lectura esta en marcha, ya pasada la pausa: el refresco periodico no la corta con otra. */
+    @Volatile
+    private var reading = false
+
+    /** Lo que dura un segundo del refresco periodico. Los tests lo acortan: el minimo son 10 s. */
+    internal var periodicSecondMs = 1_000L
+
     init {
         cs.launch {
             refreshRequests.receiveAsFlow().collectLatest {
                 delay(REFRESH_DEBOUNCE_MS)
-                refreshNow()
+                reading = true
+                try {
+                    refreshNow()
+                } finally {
+                    reading = false
+                    lastRead = System.nanoTime()
+                }
             }
         }
+        cs.launch { refreshPeriodically() }
         requestRefresh()
     }
 
     fun requestRefresh() {
+        lastRead = System.nanoTime()
         refreshRequests.trySend(Unit)
+    }
+
+    /** La ventana avisa cuando su pestana Stack entra o sale de la pantalla. */
+    fun setStackShown(shown: Boolean) {
+        stackShown = shown
+    }
+
+    /**
+     * El refresco periodico de Settings: lo de fuera del IDE (PRs revisados, checks que acaban,
+     * `gh stack` en la terminal sin mover refs) no avisa. Cada segundo mira si toca: intervalo
+     * encendido, pestana Stack en pantalla, ninguna escritura en marcha (la que acaba ya relee) ni
+     * lectura a medias, y el intervalo cumplido desde la ultima lectura, la pidiera quien la pidiera.
+     * El ajuste se lee en cada vuelta: Apply vale sin reiniciar. Termina con el servicio.
+     */
+    private suspend fun refreshPeriodically() {
+        while (true) {
+            delay(periodicSecondMs)
+            val seconds = UpstackSettings.getInstance().refreshIntervalSeconds
+            if (seconds <= 0 || !stackShown || reading || _running.value != null) continue
+            val interval = TimeUnit.MILLISECONDS.toNanos(seconds * periodicSecondMs)
+            if (System.nanoTime() - lastRead >= interval) requestRefresh()
+        }
     }
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = cs.launch(block = block)
@@ -215,6 +270,10 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
 
     internal fun onRepositoryChanged(repository: GitRepository) {
         if (repository.root != repository()?.root) return
+        // Durante una escritura no: lo que git deja entre un paso y otro no es la pila, y leerlo
+        // pinta bandas de un momento que ya paso. La que queda la lee el refresco con el que
+        // termina [execute].
+        if (_running.value != null) return
         // Git4Idea avisa tambien de cambios que no mueven la pila (config, indice...): solo
         // se refresca si cambio la rama, un commit o alguna ref.
         if (fingerprint(repository) != lastFingerprint) requestRefresh()
@@ -241,6 +300,8 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         }
         lastFingerprint = fingerprint(repository)
         val ref = repoRef(repository)
+        // Antes de leer: si ya estaba, el rebase termino antes que esta lectura, que lo vera hecho.
+        val rebased = rebasedLayers[ref.root]
         try {
             val result = GhCli.run(ref.root.toNioPath(), GhCommands.view())
             if (!result.isMissingExtension) checkStackVersionOnce(ref.root.toNioPath())
@@ -248,7 +309,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             val previous = (_state.value as? StackState.Loaded)?.takeIf { it.repo.root == ref.root }
             when {
                 result.ok -> StackJson.parseView(result.stdout).let {
-                    showSnapshot(ref, it, missingBranches(repository, it), localStacks(repository))
+                    showSnapshot(ref, it, missingBranches(repository, it), localStacks(repository), rebased)
                 }
                 // Con el rebase parado HEAD esta suelto y gh-stack no sabe en que rama esta (lee
                 // `git symbolic-ref HEAD`): `view` sale con 2. La pila de antes sigue siendo esa.
@@ -271,7 +332,14 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         }
     }
 
-    private suspend fun showSnapshot(ref: RepoRef, snapshot: StackSnapshot, missing: List<MissingBranch>, localStacks: List<LocalStackEntry>) {
+    /** [rebased]: lo que habia en [rebasedLayers] al empezar la lectura de [snapshot]. */
+    private suspend fun showSnapshot(
+        ref: RepoRef,
+        snapshot: StackSnapshot,
+        missing: List<MissingBranch>,
+        localStacks: List<LocalStackEntry>,
+        rebased: Set<String>?,
+    ) {
         val numbers = snapshot.layers.mapNotNull { it.pr?.number }.toSet()
         // Mientras llegan los datos nuevos se ensenan los anteriores: sin parpadeo.
         val previous = (_state.value as? StackState.Loaded)?.takeIf { it.repo.root == ref.root }
@@ -287,6 +355,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             localStacks = localStacks,
         ).let { it.copy(listShown = listShown && it.hasStackList) }
         _state.value = loaded
+        // Con la pila rebasada ya en pantalla, y no antes: la banda de rebasar se va y la de subir
+        // llega en este mismo refresco. Si entretanto se subio, ya no queda nada que apuntar.
+        if (rebased != null && rebasedLayers.remove(ref.root, rebased)) _pushPending.update { it + (ref.root to rebased) }
         if (numbers.isEmpty()) return
 
         val github = snapshot.layers.firstNotNullOfOrNull { layer -> layer.pr?.url?.let(GitHubRepo::fromPullRequestUrl) }
@@ -353,7 +424,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
 
     /** gh-stack deja este fichero mientras un `gh stack rebase` espera `--continue`/`--abort`. */
     fun stackRebaseInProgress(repository: GitRepository): Boolean =
-        gitDir(repository)?.resolve(REBASE_STATE_FILE)?.let(Files::exists) == true
+        stateFile(repository, REBASE_STATE_FILE)?.let(Files::exists) == true
 
     /**
      * Donde esta parado el `gh stack rebase`, o null si no lo esta. Solo con lo que dice git: la
@@ -362,13 +433,15 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
      */
     suspend fun rebaseStop(repository: GitRepository): RebaseStop? {
         if (!stackRebaseInProgress(repository)) return null
+        val journal = rebaseWorktree(repository)
+        val otherWorktree = otherRebaseWorktree(repository, journal)
         val gitDir = gitDir(repository)
-        val branch = REBASE_DIRS.firstNotNullOfOrNull { dir ->
+        val branch = journal?.first ?: REBASE_DIRS.firstNotNullOfOrNull { dir ->
             gitDir?.resolve(dir)?.resolve("head-name")?.takeIf(Files::isRegularFile)
                 ?.let { runCatching { Files.readString(it).trim() }.getOrNull() }
         }?.takeIf { it.startsWith(HEADS) }?.removePrefix(HEADS)
         val stack = branch?.let { name -> localStacks(repository).map { it.stack }.firstOrNull { name in it.branches } }
-        val head = try {
+        val head = if (otherWorktree != null) null else try {
             GhCli.run(repository.root.toNioPath(), GitCommands.rebaseHead(), tool = Tool.GIT)
         } catch (e: CancellationException) {
             throw e
@@ -378,6 +451,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         val commit = head?.takeIf { it.ok }?.stdout?.trim()?.split(UNIT_SEPARATOR, limit = 2)?.takeIf { it.size == 2 }
         return RebaseStop(
             branch = branch,
+            otherWorktree = otherWorktree,
             position = branch?.let { stack?.positionOf(it) },
             layers = stack?.branches?.size,
             commit = commit?.get(0),
@@ -395,12 +469,24 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
     /** El IDE termino de repasar los cambios: cuantos conflictos quedan, si hay rebase parado. */
     internal fun onChangesUpdated() {
         val repository = repository()
-        _conflicts.value = repository?.takeIf(::stackRebaseInProgress)?.let { conflictedFiles(it.root).size }
+        _conflicts.value = repository?.takeIf {
+            stackRebaseInProgress(it) && otherRebaseWorktree(it, rebaseWorktree(it)) == null
+        }?.let { conflictedFiles(it.root).size }
     }
+
+    private fun rebaseWorktree(repository: GitRepository): Pair<String?, String?>? =
+        stateFile(repository, REBASE_STATE_FILE)?.let {
+            runCatching { StackJson.parseRebaseWorktree(Files.readString(it)) }.getOrNull()
+        }
+
+    private fun otherRebaseWorktree(repository: GitRepository, journal: Pair<String?, String?>?): String? =
+        journal?.second?.takeIf { path ->
+            runCatching { !Files.isSameFile(Path.of(path), repository.root.toNioPath()) }.getOrDefault(true)
+        }
 
     /** Las pilas que gh-stack sigue en local, con lo que queda de sus ramas. */
     fun localStacks(repository: GitRepository): List<LocalStackEntry> {
-        val file = gitDir(repository)?.resolve(STACK_FILE) ?: return emptyList()
+        val file = stateFile(repository, STACK_FILE) ?: return emptyList()
         val stacks = try {
             if (Files.isRegularFile(file)) StackJson.parseLocalStacks(Files.readString(file)) else emptyList()
         } catch (_: Exception) {
@@ -413,19 +499,10 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
     }
 
     // En un worktree `.git` es un fichero que apunta al directorio real.
-    private fun gitDir(repository: GitRepository): Path? {
-        val dotGit = repository.root.toNioPath().resolve(".git")
-        return when {
-            Files.isDirectory(dotGit) -> dotGit
-            Files.isRegularFile(dotGit) -> runCatching {
-                Files.readString(dotGit).lineSequence()
-                    .firstOrNull { it.startsWith("gitdir:") }
-                    ?.removePrefix("gitdir:")?.trim()
-                    ?.let { dotGit.parent.resolve(it).normalize() }
-            }.getOrNull()
-            else -> null
-        }
-    }
+    private fun gitDir(repository: GitRepository): Path? = StackFiles.gitDir(repository.root.toNioPath())
+
+    private fun stateFile(repository: GitRepository, name: String): Path? =
+        StackFiles.stateFile(repository.root.toNioPath(), name)
 
     // ---------------------------------------------------------------- escritura
 
@@ -459,6 +536,8 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             }
             if (failure == null) {
                 if (repository != null && operation.calls.any { it.tool == Tool.GH && GhCommands.pushesStack(it.args) }) {
+                    // Primero lo registrado: una lectura que llegue entre las dos no lo vuelve a publicar.
+                    rebasedLayers.remove(repository.root)
                     _pushPending.update { it - repository.root }
                 }
                 operation.successMessage?.let { Notifier.info(project, it) }
@@ -482,7 +561,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             requestRefresh()
         }
         // Despues de syncIde: el dialogo espera al repaso de cambios que ve los conflictos nuevos.
-        if (stoppedOnConflicts) withContext(Dispatchers.EDT) { resolveConflicts(opened = true) }
+        if (stoppedOnConflicts && repository?.let { rebaseStop(it)?.otherWorktree } == null) {
+            withContext(Dispatchers.EDT) { resolveConflicts(opened = true) }
+        }
     }
 
     private suspend fun run(repository: GitRepository?, workDir: Path, call: GhCall): GhResult {
@@ -529,7 +610,8 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             (result.exitCode == GhExit.CONFLICT || result.exitCode == GhExit.REBASE_ACTIVE) && stop != null ->
                 Notifier.warning(
                     project, message("conflict.title"),
-                    stop.branch?.let { message("conflict.rebase.layer", it) } ?: message("conflict.rebase"),
+                    stop.otherWorktree?.let { message("conflict.rebase.worktree", it) }
+                        ?: stop.branch?.let { message("conflict.rebase.layer", it) } ?: message("conflict.rebase"),
                     Notifier.action(message("action.resolve.conflicts")) { resolveConflicts() },
                     Notifier.action(message("action.rebase.continue")) { continueRebase() },
                     Notifier.action(message("action.rebase.abort")) { abortRebase() },
@@ -770,11 +852,14 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         )
     )
 
-    /** Tras un rebase, las ramas solo cambiaron en local: lo siguiente es subirlas. */
+    /**
+     * Tras un rebase, las ramas solo cambiaron en local: lo siguiente es subirlas. La ventana lo
+     * ofrece con el refresco que lee la pila rebasada (ver [rebasedLayers]); el aviso, ya.
+     */
     private fun rebased(repository: GitRepository) {
         val layers = (_state.value as? StackState.Loaded)?.takeIf { it.repo.root == repository.root }
             ?.snapshot?.layers?.filter { !it.isMerged }?.map { it.branch }.orEmpty()
-        if (layers.isNotEmpty()) _pushPending.update { it + (repository.root to layers.toSet()) }
+        if (layers.isNotEmpty()) rebasedLayers[repository.root] = layers.toSet()
         Notifier.info(project, message("op.rebase.done"), Notifier.action(message("action.push.stack")) { push(repository) })
     }
 
@@ -922,6 +1007,11 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
      */
     fun resolveConflicts(opened: Boolean = false) {
         val repository = repository() ?: return
+        val other = otherRebaseWorktree(repository, rebaseWorktree(repository))
+        if (other != null) {
+            if (!opened) Notifier.info(project, message("conflict.rebase.worktree", other))
+            return
+        }
         val changes = ChangeListManager.getInstance(project)
         changes.invokeAfterUpdate(true) {
             val files = conflictedFiles(repository.root)

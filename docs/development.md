@@ -23,15 +23,21 @@ Tasklane.
 
 | | |
 |---|---|
-| **Con valor** (por defecto) | La IDEA ya instalada en `/Applications/IntelliJ IDEA.app` (2026.2.2, build 262.10315.125) y su JBR 25. **Descarga cero.** |
-| **Vacío** (`-PlocalIdePath=`) | Descarga `platformType` y `platformVersion`: la IU 2026.2.2, la misma versión que la instalada. Es lo que hace CI, y solo entonces se indexan las opciones de Settings (`buildSearchableOptions`). |
+| **Con valor** (por defecto) | La IDEA ya instalada en `~/Applications/IntelliJ IDEA.app` (2026.3.2, build 263.9005.84) y su JBR 25. **Descarga cero.** |
+| **Vacío** (`-PlocalIdePath=`) | Descarga `platformType` y `platformVersion`: la IU 2026.2.2, la más antigua comprobada. Es lo que hace CI, y solo entonces se indexan las opciones de Settings (`buildSearchableOptions`). |
 
-Si la IDEA está en otro sitio (por ejemplo, en `~/Applications`), se pasan las dos rutas:
+Si la IDEA está en otro sitio (por ejemplo, en `/Applications`), se pasan las dos rutas:
 
 ```bash
-./gradlew runIde "-PlocalIdePath=$HOME/Applications/IntelliJ IDEA.app" \
-  "-Porg.gradle.java.installations.paths=$HOME/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home"
+./gradlew runIde "-PlocalIdePath=/Applications/IntelliJ IDEA.app" \
+  "-Porg.gradle.java.installations.paths=/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home"
 ```
+
+Al actualizar la IDEA, las librerías de tests de su build pueden no estar en la caché de Gradle
+y `--offline` falla. `-PplatformLibsVersion=263.7307.200` usa unas ya descargadas contra la IDEA
+instalada, sin bajar nada. `runIde --offline` puede pedir además el agente de hot reload de Compose, que
+el plugin no usa: se quita con un script de inicio (`-I nohot.gradle`) que vacíe la configuración
+`composeHotReloadAgent`.
 
 En CI no hay IDEA instalada: `setup-java` pone un JDK 25, Gradle corre sobre él y lo usa como
 toolchain, porque la ruta de `org.gradle.java.installations.paths` no existe allí.

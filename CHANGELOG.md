@@ -3,6 +3,165 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.16.0 — Todos los PRs del repositorio, y su pila
+
+- **Pestaña Pull Requests.** Los PRs del repositorio en tarjetas: estado, autor, rama, review,
+  checks, conflictos, tamaño, labels y conversaciones de revisión. Con búsqueda, filtros (estado,
+  autor, label, asignado y review), orden por fecha y *Load more*; se refresca sola mientras está
+  en pantalla. Cuántos PRs lee cada vez se elige en Settings.
+- **Recorrer la pila como en GitHub.** Un PR apilado enseña su posición (*1/4*). Al pulsarla sale
+  la pila entera, de la capa de arriba a la rama base, leída de GitHub: no hace falta tenerla en
+  local. Elegir una capa hace checkout de su rama (`git checkout`, o `gh pr checkout` si aún no está en
+  local), aunque la lista no la tenga cargada o la oculte un filtro. En un GitHub Enterprise sin
+  pilas la lista funciona igual, sin la posición.
+- **Una pestaña por PR.** Doble clic en una tarjeta: el PR como en su página de GitHub, con lo que
+  falta para el merge, los checks, la descripción, los comentarios y las conversaciones. Se comenta,
+  responde, resuelve, revisa o cierra desde ahí, y se actualiza sola cada 30 segundos.
+  La columna lateral se pliega con *Details*.
+- **Copy Review Comments…** Las conversaciones de revisión una por una, por archivo, con su código
+  y como las muestra GitHub. Se resuelven o se reabren, y se copian (una, las de un archivo o las
+  marcadas) en Markdown para pegarlas en un asistente.
+- **Checks paso a paso.** La ventana de checks lista los pasos de cada job de GitHub Actions y abre
+  el log de cada uno, con los errores del que falló arriba. *Copy failure* los copia con su contexto.
+
+## 0.15.12 — Plantillas de PR y un md por capa
+
+- **Plantillas.** *Settings → Version Control → Upstack → Pull request templates*: una lista de
+  plantillas (nombre, título y descripción) que se pueden añadir, editar y quitar. `{branch}` se
+  sustituye por la rama de la capa y `{commits}` por lo que se propone de sus commits.
+- **Dónde se escribe el PR.** Los diálogos *Publish as Draft…*, *Publish Ready for Review…* y,
+  por cada capa nueva, *Publish Stack…* dejan elegir entre **escribirlo ahí** o **en un md de la
+  capa**: `.upstack/<rama>.md` en la raíz del repositorio (la primera línea `# Título` es el
+  título; el resto, la descripción). Con el md, lo que diga el archivo al aceptar el diálogo es
+  lo que va a GitHub con `gh pr edit --title … --body …`. *Open in Editor* cierra el diálogo
+  (es modal) y abre el archivo; se vuelve a publicar cuando esté listo. Al cambiar al md sin
+  que exista, se crea con lo que había en los campos. Se recuerda la última elección.
+- **Aplicar una plantilla o empezar vacío.** *Template:* ofrece *Empty* y las plantillas;
+  *Apply Template* rellena los campos o, editando en el md, reescribe el archivo (pregunta antes
+  de pisar otro texto).
+- **Editar título y descripción de un PR.** *Edit Title…* pasa a *Edit Title and Description…*:
+  lee la descripción (`gh pr view --json body`) y, si cambia, la manda con el título
+  (`gh pr edit --title … --body …`); si no cambia, solo el título, como antes. Mismo editor
+  (campos o md, plantilla o vacío).
+
+## 0.15.11 — La ventana se refresca sola, cada el tiempo que elijas
+
+- Mientras la pestaña *Stack* de la ventana *Stacks* está en pantalla, la pila se vuelve a leer
+  sola cada 60 segundos (`gh stack view --json` y el estado de los PRs con `gh api graphql`):
+  así llegan las revisiones, los checks que terminan y lo hecho fuera del IDE sin pulsar
+  *Refresh*. Nunca mientras corre un comando, y cuenta desde la última lectura.
+- El intervalo se elige en *Settings → Version Control → Upstack → Refresh the stack every*:
+  0 lo apaga; si no, como mínimo 10 segundos.
+
+## 0.15.10 — Add Layer ya no salta a lo alto de la pantalla
+
+- Al escribir en *Add Layer…* una rama que ya existe, el aviso que aparece hacía que el diálogo
+  parpadeara y saltara a lo alto de la pantalla: antes de repartir el ancho, el texto se medía
+  con ancho negativo y pedía miles de píxeles de alto. Ahora pide una línea y el diálogo crece
+  hacia abajo, sin moverse.
+
+## 0.15.9 — La label de capa final, a tu gusto, y antes de Merge Stack si quieres
+
+- **La label en Settings.** *Settings | Version Control | Upstack* tiene un grupo *Final-layer
+  label* con su nombre, su color (selector de color o código hex) y su descripción; por defecto,
+  los de siempre (`stack-final`, `8250DF`, "Top layer of a stack of pull requests"). Cada campo
+  dice para qué sirve y con qué comando se usa. *Create It and Retry* (cuando el repositorio no
+  tiene la label) la crea con ese color y esa descripción:
+  `gh label create NOMBRE --repo DUEÑO/REPO --color RRGGBB --description TEXTO --force`.
+- **Ponerla antes de Merge Stack (opcional, apagado por defecto).** Con la casilla *Before Merge
+  Stack, add the label to the last pull request being merged if it does not have it*, si el PR de
+  arriba de lo que se fusiona no tiene la label, *Merge Stack…* y *Merge Up to Here…* primero la
+  crean (o la actualizan) con `gh label create … --force`, se la ponen a ese PR
+  (`gh pr edit <PR> --add-label NOMBRE`), se la quitan a cualquier otra capa de la pila que la
+  tenga, como *Mark as Final Layer*, y después fusionan. El diálogo de merge enseña todos esos
+  comandos. Si uno falla, no se fusiona nada y el aviso dice por qué.
+
+## 0.15.8 — La ayuda de Close Stack… en la lista de pilas
+
+- La ayuda de *Close Stack…* en una fila de la lista de pilas mostraba la de la casilla
+  *local* del diálogo de cierre (las dos usaban el mismo texto). Ahora explica que primero cambia
+  a una capa que solo tiene esa pila y después abre el diálogo de siempre.
+- Tras *Push Stack*, una lectura de la pila que llegue justo a la vez ya no puede volver a
+  marcar las capas como pendientes de subir.
+
+## 0.15.7 — Los checks de un PR: por qué fallaron, relanzarlos, abrirlos en GitHub
+
+- **Ventana de checks.** Pulsar la pastilla *Checks* de una capa (o clic derecho sobre la capa
+  → *Checks…*) abre una ventana con todos los checks de su PR y su estado (✗ falló, ● en
+  marcha, ✓ pasó), quién los lanza (GitHub Actions u otra app) y un resumen arriba. Se leen al
+  abrirla (`gh pr checks <n> --json …`), no en cada refresco; *Refresh* los vuelve a leer.
+- **En cada check que falla**: *Why it failed* enseña dentro de la ventana las últimas líneas
+  del log de los pasos que fallaron (`gh run view <run> --log-failed`), sin horas ni colores y
+  solo las del job de ese check; *Re-run* vuelve a lanzar los jobs que fallaron de esa
+  ejecución (`gh run rerun <run> --failed`) y relee la ventana y la pila; *Open on GitHub*
+  abre la página del check.
+- **Solo los checks de GitHub Actions se pueden relanzar desde aquí.** Los de otras apps
+  (Vercel, CircleCI…) solo los relanza la app que los creó: la ventana no ofrece *Re-run* y lo
+  dice («Only Vercel can re-run it»); *Why it failed* enseña lo que esa app publica, y el
+  detalle completo está en su página. Si GitHub rechaza el relanzamiento (sin permiso de
+  escritura en el repositorio), la ventana enseña el error de gh.
+- Una ventana por PR, que no bloquea el IDE; la línea de abajo enseña el último comando.
+
+## 0.15.6 — Bandas al día, nunca dos que se contradicen
+
+- **Tras un rebase, la banda de *Push Stack* llega a la vez que se va la de *needs rebase*.**
+  Antes salía en cuanto terminaba el rebase, junto a la de rebasar de la lectura anterior,
+  que tardaba un momento en irse. Ahora las dos cambian con la misma lectura de la pila
+  rebasada. El aviso con *Push Stack* sigue saliendo al terminar, como siempre.
+- **La banda del rebase parado se va en cuanto *Continue* o *Abort* terminan.** Antes se
+  quedaba hasta la siguiente lectura y, entretanto, se volvía amarilla («no se sabe cuántos
+  conflictos quedan»). Y cuando un rebase se para, la banda de rebasar de antes se aparta
+  hasta que sale la del rebase parado.
+- **Los cambios de git a mitad de una operación ya no relean la pila**: se lee al terminar.
+  Antes, un rebase o un push podían enseñar bandas de un paso intermedio.
+
+
+- **Dos pilas sobre la misma base se pueden cerrar una a una.** En una rama que es la base de
+  las dos (las dos sobre `main`), gh-stack no sabe cuál enseñar ni cuál cerrar, y nada
+  quitaba ninguna. Ahora cada pila con ramas de la lista tiene *Close Stack…* en su menú de
+  clic derecho: cambia a una capa que solo tiene esa pila (`git checkout`), espera a que se
+  cargue y abre el diálogo de siempre de *Close Stack…* para esa pila sola. Si cancelas el
+  diálogo, te quedas en esa capa. Si la pila no tiene ninguna capa local solo suya (sus ramas
+  solo están en el remoto, o cada una es base de otra pila), la opción sale desactivada y dice
+  por qué.
+
+## 0.15.4 — Olvidar varias pilas a la vez
+
+- **En la lista de pilas se pueden elegir varias a la vez** (Mayúsculas o Cmd/Ctrl + clic). Con
+  todas las elegidas sin ramas (*Branches deleted*), el clic derecho ofrece *Forget N Stacks*:
+  una confirmación con la lista y una sola operación que las olvida una tras otra
+  (`gh stack unstack --local` desde una rama temporal de cada una, como al olvidar una sola).
+  Si alguna de las elegidas aún tiene ramas, no se ofrece. *Recreate on Another Base…* sigue
+  siendo de una sola pila, y el doble clic y Enter siguen actuando sobre una fila.
+
+## 0.15.3 — Create Stack autocompleta las capas
+
+- **El campo de capas de *Create Stack…* sugiere las ramas del proyecto** mientras escribes,
+  como *Add Layer…*: locales y remotas, buscadas por cualquier palabra del nombre, y cada una
+  dice a la derecha qué es. Se sugiere la palabra que estás escribiendo, así que sirve para
+  cada capa de la lista. Las capas de otra pila activa salen al final y en gris.
+- **Una rama que solo está en el remoto se adopta**: antes de `gh stack init` se crea la local
+  que la sigue (`git branch --track`), y si el init falla se borra. Antes, init creaba otra
+  rama con ese nombre desde la base.
+
+## 0.15.2 — Merge Stack siempre a la vista
+
+- *Merge Stack…* y *Close Stack…* pasan al principio de la barra, justo tras *Refresh*. Antes
+  iban al final y, con la ventana estrecha, quedaban escondidos en el desborde (›).
+
+## 0.15.1 — Los avisos de Add Layer ya no ensanchan el diálogo
+
+- Los avisos de *Add Layer…* (que se cambia antes a la capa de arriba, que la rama ya existe o
+  solo está en el remoto, que la capa de arriba no tiene commits) se parten en líneas al ancho
+  del diálogo. Antes cada uno iba en una sola línea y, con nombres de rama largos, el diálogo
+  se hacía tan ancho como el aviso.
+
+## 0.15.0 — gh-stack 0.2.1 y enlace al repositorio
+
+- Compatibilidad con gh-stack 0.2.1: lectura del catálogo compartido entre worktrees y aviso
+  cuando un rebase se detiene en otro worktree. Se conserva el soporte para 0.1.1.
+- La ficha del plugin incluye el enlace al repositorio público.
+
 ## 0.14.0 — Publicar cualquier capa
 
 - **Publicar cualquier capa sin PR desde su menú**, no solo la de arriba: *Publish as Draft…*

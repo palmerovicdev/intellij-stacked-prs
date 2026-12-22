@@ -1,0 +1,109 @@
+package com.upstack.flow
+
+import com.intellij.openapi.util.Disposer
+import com.upstack.UpstackBundle.message
+import com.upstack.settings.UpstackSettings
+import com.upstack.stack.GitHubRepo
+import com.upstack.ui.PullRequestList
+import com.upstack.ui.PullRequestsPanel
+import java.awt.Component
+import java.awt.Container
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.JButton
+
+class PullRequestsPeriodicRefreshFlowTest : FlowTestCase() {
+    private fun descendants(c: Component): List<Component> =
+        listOf(c) + ((c as? Container)?.components?.flatMap(::descendants) ?: emptyList())
+
+    private fun response(number: Int, title: String, cursor: String? = null) = """{"data":{"repository":{"pullRequests":{"nodes":[{"number":$number,"title":"$title","url":"https://github.com/acme/shop/pull/$number","headRefName":"feature","baseRefName":"main","isDraft":false,"labels":{"nodes":[],"labelPageInfo":{"hasNextPage":false}},"assignees":{"nodes":[],"assigneePageInfo":{"hasNextPage":false}}}],"pageInfo":{"hasNextPage":${cursor != null},"endCursor":${cursor?.let { "\"$it\"" } ?: "null"}}}}}}"""
+
+    fun `test periodic refresh keeps all loaded pages until complete and skips busy loads`() {
+        val repo = GitHubRepo("github.com", "acme", "shop")
+        val first = pullRequestsPage(repo)
+        val second = pullRequestsPage(repo, after = "next")
+        gh.respond(first, stdout = response(12, "Old 12", "next"), times = 1)
+        val loadingMore = gh.respond(second, stdout = response(13, "Old 13"), hold = true, times = 1)
+        gh.respond(first, stdout = response(12, "New 12", "next"))
+        val refreshingMore = gh.respond(second, stdout = response(13, "New 13"), hold = true)
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
+        val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
+        try {
+            onEdt { refresh.doClick() }
+            waitUntil("first page") { onEdt { list.model.size == 1 && more.isEnabled } }
+            onEdt { more.doClick() }
+            waitUntil("second page started") { second in gh.calls() }
+            UpstackSettings.getInstance().refreshIntervalSeconds = 10
+            Thread.sleep(800)
+            assertEquals(1, gh.calls().count { it == first })
+            loadingMore.release()
+            waitUntil("second page loaded") { onEdt { list.model.size == 2 } }
+            onEdt { list.selectedIndex = 1 }
+            waitUntil("periodic second page started") { gh.calls().count { it == second } >= 2 }
+            onEdt {
+                assertEquals(listOf("Old 12", "Old 13"), (0 until list.model.size).map { list.model.getElementAt(it).title })
+                assertEquals(13, list.selectedValue?.number)
+            }
+            refreshingMore.release()
+            waitUntil("both pages updated") { onEdt { list.model.size == 2 && list.model.getElementAt(1).title == "New 13" } }
+            onEdt { assertEquals(13, list.selectedValue?.number) }
+        } finally {
+            UpstackSettings.getInstance().refreshIntervalSeconds = 0
+            loadingMore.release()
+            refreshingMore.release()
+        }
+    }
+
+    fun `test periodic refresh is disabled when hidden or interval is zero`() {
+        val first = pullRequestsPage(GitHubRepo("github.com", "acme", "shop"))
+        gh.respond(first, stdout = response(12, "PR"))
+        val visible = AtomicBoolean(false)
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = visible::get } }
+        val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        try {
+            onEdt { refresh.doClick() }
+            waitUntil("initial load") { onEdt { list.model.size == 1 } }
+            UpstackSettings.getInstance().refreshIntervalSeconds = 10
+            Thread.sleep(700)
+            assertEquals(1, gh.calls().count { it == first })
+            UpstackSettings.getInstance().refreshIntervalSeconds = 0
+            visible.set(true)
+            Thread.sleep(700)
+            assertEquals(1, gh.calls().count { it == first })
+            UpstackSettings.getInstance().refreshIntervalSeconds = 10
+            waitUntil("visible periodic refresh") { gh.calls().count { it == first } >= 2 }
+        } finally { UpstackSettings.getInstance().refreshIntervalSeconds = 0 }
+    }
+
+    fun `test failure in later periodic page retains all rows`() {
+        val repo = GitHubRepo("github.com", "acme", "shop")
+        val first = pullRequestsPage(repo)
+        val second = pullRequestsPage(repo, after = "next")
+        gh.respond(first, stdout = response(12, "Old 12", "next"), times = 1)
+        gh.respond(second, stdout = response(13, "Old 13"), times = 1)
+        gh.respond(first, stdout = response(12, "New 12", "next"))
+        val failed = gh.respond(second, exit = 1, stderr = "Page denied", hold = true)
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
+        val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
+        try {
+            onEdt { refresh.doClick() }
+            waitUntil("first page") { onEdt { list.model.size == 1 && more.isEnabled } }
+            onEdt { more.doClick() }
+            waitUntil("second page") { onEdt { list.model.size == 2 } }
+            onEdt { list.selectedIndex = 1 }
+            UpstackSettings.getInstance().refreshIntervalSeconds = 10
+            waitUntil("refresh second page") { gh.calls().count { it == second } >= 2 }
+            UpstackSettings.getInstance().refreshIntervalSeconds = 0
+            failed.release()
+            waitUntil("error") { onEdt { descendants(panel).filterIsInstance<com.intellij.ui.components.JBLabel>().any { it.text.contains("Page denied") } } }
+            onEdt {
+                assertEquals(listOf("Old 12", "Old 13"), (0 until list.model.size).map { list.model.getElementAt(it).title })
+                assertEquals(13, list.selectedValue?.number)
+            }
+        } finally { UpstackSettings.getInstance().refreshIntervalSeconds = 0; failed.release() }
+    }
+}

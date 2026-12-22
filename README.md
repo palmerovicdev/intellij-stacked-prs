@@ -11,7 +11,7 @@ every button runs the same `gh stack` or `gh pr` command you would type. No acco
 server: it uses your own `gh` and its login.
 
 [![IntelliJ IDEA 2026.2+](https://img.shields.io/badge/IntelliJ%20IDEA-2026.2%2B-000?logo=intellijidea)](#install)
-[![gh-stack v0.1.1](https://img.shields.io/badge/gh--stack-v0.1.1-8250DF?logo=github)](https://github.com/github/gh-stack)
+[![gh-stack v0.2.1](https://img.shields.io/badge/gh--stack-v0.2.1-8250DF?logo=github)](https://github.com/github/gh-stack)
 [![License: MIT](https://img.shields.io/github/license/palmerovicdev/intellij-stacked-prs)](LICENSE)
 
 [Install](#install) · [Feature tour](#feature-tour) · [Commands](#every-button-is-a-command) · [Full manual](docs/manual.md) · [Changelog](CHANGELOG.md)
@@ -29,7 +29,7 @@ the terminal gets old fast: which layer am I on, which ones need a rebase, which
 is approved, why did the rebase stop.
 
 - **The whole stack in one place**, with the state of every pull request, refreshed when git
-  changes.
+  changes and, while the window is on screen, every 60 seconds (or as often as you set).
 - **The terminal, with buttons.** Every action maps to a `gh stack`, `gh pr` or `git`
   command. Dialogs show it before running it, hovering shows it, and the Log tab keeps it
   with its output. Switch to the terminal at any point.
@@ -53,16 +53,52 @@ is approved, why did the rebase stop.
   pull requests GitHub can't merge as they are (**Conflicts**, **Behind**).
 - Hover a layer for its position in the stack, review, CI, files changed, labels and link.
   On top, a summary: `5 layers on main · 1 draft · 1 not published`.
+- Click a layer's **Checks** badge (or right-click it → **Checks…**) to see every check of
+  its pull request as GitHub shows a run: the checks on the left (failed first, with who runs
+  them and how long they took) and the selected one on the right. A GitHub Actions check lists
+  the steps of its job (`gh run view <run> --json jobs`); click a step to open its own lines of
+  the log (`gh run view --job <job> --log`), numbered as on GitHub, errors in red. The failed
+  step opens by itself and its errors are listed at the top, each linked to its step.
+  **Copy failure** (or the copy button of any step) puts on the clipboard the pull request, the
+  check, the step, its errors and its log, ready to paste. **Re-run** runs the failed jobs again
+  (`gh run rerun <run> --failed`) and **Open on GitHub** opens its page. Only GitHub Actions
+  checks can be re-run from here: other apps (Vercel, CircleCI…) re-run their own checks, and
+  the window says so instead of offering the button; for them it shows what the app published.
 - The data of every pull request in the stack comes in one GraphQL call, and it refreshes
-  when git changes: branch, commits or refs.
+  when git changes: branch, commits or refs. While the **Stack** tab is on screen it also
+  refreshes on its own every 60 seconds (`gh stack view --json` and that GraphQL call), so
+  reviews, finished checks and changes made outside the IDE show up without pressing
+  **Refresh**; never while a command runs. Set the interval in *Settings → Version Control →
+  Upstack → Refresh the stack every*: 0 turns it off, otherwise at least 10 seconds.
+
+### Every pull request, and its stack
+
+![The Pull Requests tab with the cards of the repository's pull requests, and the layers of stack #485 listed over it: #484, #483, #482, which is the one it was opened from, and #481, with main as the base](docs/marketplace/11-every-pull-request-and-its-stack.png)
+
+- The **Pull Requests** tab lists the pull requests of the repository as cards: state, author,
+  branch (the one checked out is marked), review, checks, conflicts, size, labels and how many
+  review conversations each has. Search, filter by status, author, label, assignee or review,
+  sort by date, and **Load more**. It refreshes on its own at the same interval as the stack.
+- A pull request in a stack shows where it is, as on GitHub: **1/4**. Click it to see every
+  layer, from the top one down to the base branch, and choose one to check out its branch. The
+  stack is read from GitHub, so it doesn't have to be on your machine: a branch you don't have
+  yet is fetched.
+- Double-click a card to open the pull request in its own tab, laid out like its page on GitHub:
+  what it still needs to merge, its checks, conversations and approvals, the description, every
+  comment and review, and its reviewers, assignees, labels, projects and milestone. Comment,
+  reply, resolve, react, review or close it from there. While the tab is open it refreshes every
+  30 seconds, without touching what you are writing. **Details** folds its side column.
+
+![The tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
 
 ### Start a stack, add layers
 
 ![The New Stack dialog based on main with three layers, search/fuzzy-matching, search/typo-tolerance and search/results-page, drawn as a graph above the gh stack init command it will run; below it, Add Layer creating refunds/refund-emails on top of refunds/audit-log and committing all current changes, with its gh stack top && gh stack add command](docs/marketplace/03-start-a-stack.png)
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before
-  anything runs. The base can be **any branch**, local or only on the remote, even a layer of
-  another stack.
+  anything runs. Each name is suggested as you type, like in Add Layer: every branch of the
+  project, local and remote (one only on the remote gets a local branch tracking it first).
+  The base can be **any branch**, local or only on the remote, even a layer of another stack.
 - **Add Layer…** on top, optionally committing your current changes in the new layer: all
   changes, tracked files only, or just what's staged. If you're not on the top layer, it
   checks it out first. As you type, it suggests every branch of the project, local and remote,
@@ -83,8 +119,14 @@ is approved, why did the rebase stop.
   existing drafts ready).
 - **Publish a single layer** from its own menu, any layer without a pull request: the layers
   below it go as drafts (they are its base) and the ones above stay unpublished.
-- From each layer: **Mark Ready / Convert to Draft**, **Edit Title…**, **Labels…** and a
-  **final-layer label** (`stack-final` by default, one per stack).
+- From each layer: **Mark Ready / Convert to Draft**, **Edit Title and Description…**, **Labels…** and a
+  **final-layer label** (`stack-final` by default, one per stack). Its name, color and
+  description are set in *Settings → Version Control → Upstack*.
+- **Pull request templates and a Markdown file per layer.** Keep templates (title and
+  description, with `{branch}` and `{commits}`) in *Settings → Version Control → Upstack*. When you
+  publish a layer, or edit a pull request's title and description, write them in the dialog or in
+  `.upstack/<branch>.md` at the repository root (`# Title` on the first line, the description
+  below), starting empty or from a template; what the file says when you accept is what goes to GitHub.
 
 ### Rebase only what changed
 
@@ -123,6 +165,24 @@ is approved, why did the rebase stop.
 - **Show Layer Changes** opens the IDE diff with what a layer adds on top of the one below:
   the same changes its pull request shows. If the layer below moved on, it compares from
   their common commit, so new work below doesn't look as if the layer removed it.
+- **Review Changes and Comments…** opens a read-only pull-request diff with review
+  conversations beside their lines. It is available from a layer with a pull request and from
+  the separate Pull Requests tab. All conversations are also listed below the diff, including
+  outdated or file-level threads that cannot be placed on a current line. If the selected diff
+  layout cannot display inline comments, the conversation list remains available. The viewer
+  reads GitHub data through `gh` and does not change the repository or publish a review.
+- **Copy Review Comments…** lists the review conversations of a pull request one by one,
+  grouped by file, the unresolved ones first (filters for resolved, all, outdated and any text).
+  The selected one shows its file and lines, the code it is on with the commented lines marked,
+  and every comment as GitHub shows it (Markdown: bold, `code`, lists, quotes, links; an image is
+  a small chip with its name, nothing is loaded from the web), the replies under the first one;
+  a suggested change shows as a diff. **Resolve conversation** / **Unresolve conversation** marks
+  it on GitHub, as its own button does; it stays in the list until the filters change. **Copy** takes one comment, the
+  conversation, every conversation of its file, or the checked ones (the unresolved ones when it
+  opens), as Markdown with the pull request, `path:lines`, the code and the comments, ready to
+  paste into an assistant. From a layer with a pull request and from the Pull Requests tab
+  (right-click, the button in its details, or the comment icon on its card, which shows how
+  many conversations it has, as the IDE's own list does). Resolving is the only thing it changes.
 - **Change Pull Request Base** points a *Wrong base* pull request back to the layer below
   (`gh pr edit <url> --base <branch>`).
 
@@ -136,13 +196,19 @@ is approved, why did the rebase stop.
 - The dialog shows which layers go in, with their review and CI, and only the merge methods
   the repository allows, remembering the last one. With a **merge queue**, they join the
   queue.
+- **Optional, off by default:** turn on *Before Merge Stack, add the label to the last pull
+  request being merged if it does not have it* in the settings, and the merge first creates or
+  updates the final-layer label, adds it to the top pull request being merged and removes it
+  from any other layer that has it. The dialog shows those commands too; if one fails, nothing
+  is merged.
 - Before running it, it checks that the number isn't also a *stack* number, so it never
   merges the wrong thing. Afterwards, **Sync and Prune** (`gh stack sync --prune`) deletes
   the merged branches.
 - **Close Stack…**: unstack it, close its open pull requests with an optional comment, and
   delete its remote and local branches, one checkbox each, in an order that never leaves a
   stack without branches. Local branches that differ from the remote are flagged and kept by
-  default.
+  default. A stack in the list of stacks has it too, in its right-click menu: it first checks
+  out a layer only that stack has, so two stacks on the same base can be closed one by one.
 
 ### Every option says what it runs
 
@@ -164,7 +230,7 @@ is approved, why did the rebase stop.
   **Install**, **Upgrade gh-stack** or **Log In…**.
 - **Log In without a terminal**: `gh auth login --web` gets a one-time code, and a dialog
   shows it, copies it and opens GitHub. The token stays with `gh`; Upstack never sees it.
-- If `gh-stack` isn't v0.1.1, the version whose JSON and exit codes the plugin reads, it
+- If `gh-stack` isn't v0.2.1 or v0.1.1, the versions the plugin recognizes, it
   says so once. It blocks nothing.
 
 ### And also
@@ -174,14 +240,16 @@ is approved, why did the rebase stop.
   its last known commit; **Remove From Stack…** takes it out.
 - **Stacks whose branches are all gone**: **Forget Stack** stops tracking one without
   touching anything else, and **Recreate on Another Base…** starts the same layers again.
+  Select several in the list (Shift or Cmd/Ctrl-click) to forget them all in one go.
 - **Delete Layer…** for the top layer without a pull request, and **Rename Branch…** for
   layers without one, here and on GitHub. Layers with a pull request can't be renamed:
   GitHub closes the pull request of a renamed branch.
 - **Back to Stacks**, the arrow in the toolbar, lists every local stack without changing
   branch; double-click yours to see its layers again. On the trunk, that list is what you see
   first, even with a single stack.
-- **A branch in several stacks** (a layer of one and the base of another): it says so and
-  lists them all.
+- **A branch in several stacks** (a layer of one and the base of another, or the base of
+  several): it says so and lists them all. Right-click one and **Close Stack…** to close just
+  that one.
 - **Several remotes**: it asks once which one to use and remembers it per project.
 - **The Pull Requests tool window** gets a **Stack** menu in its list and details: ready /
   draft, labels, final-layer label and **Check Out Stack Locally**
@@ -201,7 +269,7 @@ It needs:
   optional: only the *Pull Requests* menus use it.
 - The [GitHub CLI](https://cli.github.com), signed in (`gh auth login`, or *Log In…* from
   the plugin).
-- The `gh-stack` extension, v0.1.1 (`gh extension install github/gh-stack`). The plugin
+- The `gh-stack` extension, v0.2.1 or v0.1.1 (`gh extension install github/gh-stack`). The plugin
   offers to install it if it's missing, and warns about any other version.
 - A GitHub repository with stacked pull requests. *Check* tells you if it doesn't have them.
 
@@ -227,15 +295,27 @@ It needs:
 | Mark Ready / Convert to Draft | `gh pr ready <url>` / `gh pr ready <url> --undo` |
 | Change Pull Request Base | `gh pr edit <url> --base <layer below>` |
 | Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
+| Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations and exact Git blobs (read only) |
+| Pull Requests tab | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (read only) |
+| Layers of a pull request's stack (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (read only) |
+| Check out one of those layers | `git checkout <branch>`, or `gh pr checkout <url>` if the branch isn't local |
+| Copy Review Comments… | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (read only) |
+| Resolve / Unresolve conversation | `gh api graphql --hostname <host> -f threadId=<thread> -f query=…resolveReviewThread…` (or `unresolveReviewThread`) |
 | Labels…, final layer | `gh pr edit <url> --add-label … --remove-label …` |
-| Edit Title… | `gh pr edit <url> --title …` |
+| Edit Title and Description… | `gh pr view <url> --json body` (read only), then `gh pr edit <url> --title …` (with `--body …` if the description changed) |
+| Checks… (or the Checks badge) | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (read only) |
+| Steps of a check | `gh run view <run> --repo OWNER/REPO --json jobs` (read only; GitHub Actions) |
+| Log of a step, Copy failure, copy a step | `gh run view --job <job> --repo OWNER/REPO --log` (read only; GitHub Actions) |
+| Re-run | `gh run rerun <run> --failed --repo OWNER/REPO` (GitHub Actions only) |
 | Sync / Rebase | `gh stack sync` / `gh stack rebase` (`--continue`, `--abort`) |
 | Rebase Upstack | `gh stack rebase --upstack --no-trunk` |
 | Other rebases | `gh stack rebase --downstack` and `gh stack rebase --no-trunk` |
 | Push Stack | `gh stack push` |
 | Merge Stack… | `gh stack merge <pr> --yes --squash` (or `--merge`, `--rebase`; no method with a merge queue) |
+| Final-layer label before merging (if turned on and the top pull request lacks it) | `gh label create <label> --repo OWNER/REPO --color <hex> --description <text> --force`, `gh pr edit <url> --add-label <label>` and `gh pr edit <url> --remove-label <label>` on any other layer that has it, before `gh stack merge` |
 | Sync and Prune | `gh stack sync --prune` |
 | Close Stack… | `gh stack unstack`, then `gh pr close <url>`, `git push origin --delete …` and `git branch -D …` |
+| Close Stack… on a stack in the list | `git checkout <a layer only that stack has>`, then the same as Close Stack… |
 | Restore Branch | `git branch <branch> <last commit>` or `git branch --track <branch> origin/<branch>` |
 | Check | `gh --version`, `gh auth status --json hosts`, `gh stack --version` and `gh api repos/OWNER/REPO/stacks?per_page=1` (read only) |
 | Log In… | `gh auth login --web --hostname <host>` |
@@ -248,7 +328,7 @@ The full table, with *Delete Layer…* and *Rename Branch…*, is in the
 
 | Where | What | In version control |
 |---|---|---|
-| `upstack.xml`, in the IDE settings | The path to `gh`, the final-layer label and what to do after a commit on a lower layer | No |
+| `upstack.xml`, in the IDE settings | The path to `gh`, the final-layer label (name, color, description, and whether Merge Stack adds it first), what to do after a commit on a lower layer, how often the window refreshes, the pull request templates and whether the text of a pull request is edited in the dialog or in its Markdown file | No |
 | The project's `workspace.xml` | The repository and remote to use, and the last merge method | No |
 | The repository's git config | Your `git rerere` answer, in the same keys `gh stack` uses | No |
 

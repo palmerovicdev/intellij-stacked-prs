@@ -102,6 +102,8 @@ class StackStateFlowTest : FlowTestCase() {
 
         val state = awaitState<StackState.Loaded>()
         assertTrue(state.repo.stackRebaseInProgress)
+        // Ends with no gh still closing: its reader threads would count as leaked.
+        awaitQuiet()
     }
 
     /** La pila de [Samples.VIEW_TWO_LAYERS] en `.git/gh-stack`, como la deja gh-stack. */

@@ -7,9 +7,10 @@ import com.intellij.ui.UiInterceptors
 import com.upstack.actions.LayerSelection
 import com.upstack.actions.PrTarget
 import com.upstack.actions.StackFlows
+import com.upstack.settings.UpstackSettings
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.StackState
-import com.upstack.ui.EditTitleDialog
+import com.upstack.ui.EditPrDialog
 
 /**
  * Los flujos que escriben en GitHub, de la accion al comando: que se ejecuta exactamente, en
@@ -91,12 +92,50 @@ class GitHubWritesFlowTest : FlowTestCase() {
     fun `test editing the title starts from the current one and changes only that`() {
         val state = loadStack()
         val edit = listOf("pr", "edit", Samples.URL_B, "--title", "Payment API")
+        gh.respond(listOf("pr", "view", Samples.URL_B, "--json", "body"), stdout = "{\"body\":\"\"}")
         gh.respond(edit)
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<EditTitleDialog>(EditTitleDialog::class.java) {
-            override fun doIntercept(component: EditTitleDialog) {
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<EditPrDialog>(EditPrDialog::class.java) {
+            override fun doIntercept(component: EditPrDialog) {
                 assertEquals("API", component.newTitle)
                 component.enterTitle("Payment API")
                 assertNull(component.doValidate())
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+
+        onEdt { StackFlows.editTitle(project, fromStacks(state, "feat/b")) }
+        awaitNotificationWith(msg("op.title.done", 12, "Payment API"))
+        assertEquals(listOf(edit), gh.writes())
+    }
+
+    fun `test editing the description sends it with the title`() {
+        val state = loadStack()
+        gh.respond(listOf("pr", "view", Samples.URL_B, "--json", "body"), stdout = "{\"body\":\"Old text\"}")
+        val edit = listOf("pr", "edit", Samples.URL_B, "--title", "API", "--body", "New text")
+        gh.respond(edit)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<EditPrDialog>(EditPrDialog::class.java) {
+            override fun doIntercept(component: EditPrDialog) {
+                assertEquals("Old text", component.editor.bodyArea.text)
+                assertNull(component.newBody)
+                component.editor.bodyArea.text = "New text"
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+
+        onEdt { StackFlows.editTitle(project, fromStacks(state, "feat/b")) }
+        awaitNotificationWith(msg("op.title.done", 12, "API"))
+        assertEquals(listOf(edit), gh.writes())
+    }
+
+    fun `test an unreadable description is left alone unless one is written`() {
+        val state = loadStack()
+        gh.respond(listOf("pr", "view", Samples.URL_B, "--json", "body"), exit = 1, stderr = "boom")
+        val edit = listOf("pr", "edit", Samples.URL_B, "--title", "Payment API")
+        gh.respond(edit)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<EditPrDialog>(EditPrDialog::class.java) {
+            override fun doIntercept(component: EditPrDialog) {
+                component.enterTitle("Payment API")
+                assertNull(component.newBody)
                 component.close(DialogWrapper.OK_EXIT_CODE)
             }
         })
@@ -190,5 +229,29 @@ class GitHubWritesFlowTest : FlowTestCase() {
         assertTrue("--force" in writes[2])
         assertEquals(add, writes[3])
         assertEquals(4, writes.size)
+    }
+
+    fun `test Create It and Retry creates the label with the color and description of Settings`() {
+        val settings = UpstackSettings.getInstance()
+        // Lo que no es un color hex de 6 cifras no se guarda: se queda el de siempre.
+        settings.finalLabelColor = "purple"
+        assertEquals("8250DF", settings.finalLabelColor)
+        settings.finalLabelColor = "#0e8a16"
+        settings.finalLabelDescription = "Last PR of the stack"
+        val add = listOf("pr", "edit", Samples.URL_A, "--add-label", "stack-final")
+        gh.respond(listOf("pr", "view", Samples.URL_A, "--json", "labels"), stdout = """{"labels":[]}""")
+        gh.respond(add, exit = 1, stderr = "could not add label: 'stack-final' not found\n", times = 1)
+        gh.respond(listOf("label", "create", "stack-final"), prefix = true)
+        gh.respond(add)
+
+        onEdt { StackFlows.toggleFinal(project, fromPullRequests(Samples.URL_A, 11)) }
+        val missing = awaitNotificationWith(msg("final.missing", "stack-final", "acme/shop"))
+        awaitIdle()
+        press(missing, msg("final.create"))
+        awaitNotificationWith(msg("op.final.added", "stack-final", 11))
+        assertEquals(
+            listOf("label", "create", "stack-final", "--repo", "acme/shop", "--color", "0E8A16", "--description", "Last PR of the stack", "--force"),
+            gh.writes()[2],
+        )
     }
 }

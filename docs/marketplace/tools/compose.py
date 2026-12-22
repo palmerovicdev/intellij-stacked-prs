@@ -1,5 +1,5 @@
-"""Builds the Marketplace slides from the captures: one HTML page per slide, rendered by headless
-Chrome at 2x into docs/marketplace/.
+"""Builds the Marketplace slides from the captures: one HTML page per slide, rendered at 2x by
+render.swift (the WebKit of macOS) into docs/marketplace/.
 
 Every capture in build/marketplace/shots/raw is painted at 2x of its logical size, so crops are
 given in logical pixels (x, y, w, h) and scaled with `s` (CSS px per logical px).
@@ -21,7 +21,6 @@ RAW = os.path.join(W_DIR, "shots", "raw")
 HTML = os.path.join(W_DIR, "slides")
 OUT = os.path.join(ROOT, "docs", "marketplace")
 ICON = os.path.join(ROOT, "src", "main", "resources", "META-INF", "pluginIcon_dark.svg")
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 W, H = 1200, 760
 M = 56  # side margin
 
@@ -111,10 +110,10 @@ def dialog(name, title, s, left, top, w=None, h=None):
     )
 
 
-def island(top_to=None, pad=3):
+def island(top_to=None, pad=3, name="toolwindow"):
     """The Upstack tool window island: the decorator is [pad] px larger on every side. [top_to]:
     where the island's content ends, for a crop through its empty lower part."""
-    x, y, w, h = GEOM["toolwindow"]
+    x, y, w, h = GEOM[name]
     x, y, w, h = x + pad, y + pad, w - 2 * pad, h - 2 * pad
     if top_to is not None:
         h = top_to - y
@@ -162,11 +161,7 @@ def render(name, slide, body):
     with open(html, "w") as f:
         f.write(page(slide, body))
     out = os.path.join(OUT, name + ".png")
-    subprocess.run([
-        CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files",
-        f"--user-data-dir={os.path.join(W_DIR, 'chrome-profile')}", "--force-device-scale-factor=2",
-        f"--window-size={W},{H}", f"--screenshot={out}", "file://" + html,
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["swift", os.path.join(TOOLS, "render.swift"), ROOT, str(W), str(H), html, out], check=True, timeout=60)
     print("slide", out)
 
 
@@ -252,7 +247,7 @@ def _():
     total = (28 + nh) * s + gap + (28 + ah) * s
     top_n = (H - total) / 2
     top_a = top_n + (28 + nh) * s + gap
-    text_w = left_a - M - 40
+    text_w = min(left_a, left_n) - M - 40
     after = legend((("New Stack…", "layers on any base branch, as a graph"),
                     ("Add Layer…", "on top, committing your changes")), M, 372, text_w)
     return header_side("Start a stack,<br>add layers", "Name the layers and see the stack before it exists. "
@@ -343,7 +338,7 @@ def _():
 # 9 ---------------------------------------------------------------- help everywhere
 @slide("09-every-option-explains-itself", glow=(BLUE, PURPLE))
 def _():
-    x, y, w, h = island(top_to=640)
+    x, y, w, h = island()
     pops = POPUPS["03-layer-menu"]
     right_edge = max(p[0] + p[2] for p in pops)
     span = right_edge - x
@@ -377,6 +372,45 @@ def _():
                          "stacks, with the fix next to what is missing. Log in without a terminal.") + \
         dialog("15-settings", "Upstack", s, left, top) + \
         dialog("16-login", "Log In to github.com", s, left + sw * s + gap, top + 90)
+
+
+# 11 --------------------------------------------------------------- pull requests
+@slide("11-every-pull-request-and-its-stack", glow=(BLUE, GREEN))
+def _():
+    rx, ry, rw, rh = GEOM["pr-rows"]
+    x, y, w, h = island(name="pr-window", top_to=ry + rh)
+    s = min((H - 2 * 50) / h, 600 / w)
+    left, top = M, (H - h * s) / 2
+    layers = max(POPUPS["18-stack-popup"], key=lambda p: p[2] * p[3])
+    px, py, pw, ph = layers
+    pieces = shot("17-pull-requests", x, y, w, h, s=s, left=left, top=top)
+    right = M + w * s + 52
+    col = W - M - right
+    ps = min(1.0, col / pw)
+    after = caption("Click 2/4", right, 330) + \
+        shot("18-stack-popup", px, py, pw, ph, s=ps, left=right, top=356, radius=10)
+    return header_side("Every pull request,<br>and its stack",
+                       "See where each one is in its stack and check out any layer, as on GitHub, "
+                       "even if the stack is not on your machine.", right, col, 96, after=after) + pieces
+
+
+
+# 12 --------------------------------------------------------------- the page of a pull request
+@slide("12-a-pull-request-without-the-browser", glow=(PURPLE, BLUE))
+def _():
+    x, y, w, h = island(name="page-window")
+    s = min((H - 2 * 40) / h, 660 / w)
+    top = (H - h * s) / 2
+    right = M + w * s + 44
+    col = W - M - right
+    tx, ty, tw, th = GEOM["page-thread"]
+    ts = col / tw
+    after = caption("Reply and resolve on the code", right, 380) + \
+        shot("20-pull-request-thread", tx, ty, tw, th, s=ts, left=right, top=406, radius=8)
+    return header_side("The whole pull<br>request, without<br>the browser",
+                       "What it needs to merge, checks, description and every comment. Comment, review or close it "
+                       "from here. It refreshes every 30 seconds.", right, col, 96, title_lines=3, after=after) + \
+        shot("19-pull-request-page", x, y, w, h, s=s, left=M, top=top)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,11 @@ tasks.withType<JavaCompile>().configureEach {
 // instalada). No-null -> todo contra el IDE ya instalado.
 val localIde: String? = providers.gradleProperty("localIdePath").orNull?.takeIf(String::isNotBlank)
 
+// La rama (262, 263...) del IDE instalado, de su product-info.json; null en el camino de CI.
+val localIdeBranch: Int? = localIde?.let { file("$it/Contents/Resources/product-info.json") }
+    ?.takeIf { it.isFile }
+    ?.let { Regex("\"buildNumber\"\\s*:\\s*\"(\\d+)").find(it.readText())?.groupValues?.get(1)?.toInt() }
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
     // El framework de pruebas de la plataforma lo pide en tiempo de ejecucion.
@@ -42,7 +47,13 @@ dependencies {
     intellijPlatform {
         // Los tests de flujo (StackService con un `gh` falso) corren dentro de una aplicacion
         // headless: son unas librerias, no otro IDE.
-        testFramework(TestFrameworkType.Platform)
+        // -PplatformLibsVersion=263.x fija unas ya descargadas: tras actualizar la IDEA, las de su
+        // build pueden no estar en la cache y --offline falla.
+        val platformLibsVersion = providers.gradleProperty("platformLibsVersion").orNull
+        if (platformLibsVersion != null) {
+            testFramework(TestFrameworkType.Platform, platformLibsVersion)
+            javaCompiler(platformLibsVersion)
+        } else testFramework(TestFrameworkType.Platform)
         // Obligatorio: la pila vive en un repositorio Git y el plugin la lee con git4idea.
         bundledPlugin("Git4Idea")
         // GitRepository y GitRepositoryManager exponen tipos de dvcs (Repository.State,
@@ -50,6 +61,13 @@ dependencies {
         // plataforma no entran solos en el classpath.
         bundledModule("intellij.platform.vcs.dvcs")
         bundledModule("intellij.platform.vcs.dvcs.impl")
+        // Desde 2026.3 (263) el VCS es un plugin incluido y parte de sus clases (Hash,
+        // CommitContext) estan en modulos aparte; en 262 todo eso iba en el nucleo.
+        if (localIdeBranch != null && localIdeBranch >= 263) {
+            bundledPlugin("com.intellij.platform.vcs")
+            bundledModule("intellij.platform.vcs.shared")
+            bundledModule("intellij.platform.vcs.core")
+        }
 
         // El plugin GitHub NO se compila: solo se referencian sus grupos de acciones por
         // id en upstack-github.xml. Ni una clase suya en el classpath -> imposible usar
@@ -85,6 +103,171 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.16.0 &mdash; Every pull request of the repository, and its stack</h3>
+            <ul>
+              <li><b>Pull Requests tab.</b> The pull requests of the repository as cards: state, author,
+                branch, review, checks, conflicts, size, labels and review conversations. Search, filter by
+                status, author, label, assignee or review, sort by date, and <b>Load more</b>. It refreshes on
+                its own while it is on screen.</li>
+              <li><b>Go through a stack as on GitHub.</b> A pull request in a stack shows where it is
+                (<i>1/4</i>). Click it to see every layer, from the top one down to the base branch, and check
+                out any of them (<code>git checkout</code>, or <code>gh pr checkout</code> when its branch is
+                not on your machine yet).</li>
+              <li><b>A tab per pull request.</b> Double-click a card to see the pull request as on its GitHub
+                page: what it needs to merge, checks, description, comments and conversations. Comment, reply,
+                resolve, review or close it there. It refreshes every 30 seconds.</li>
+              <li><b>Copy Review Comments&hellip;</b> The review conversations one by one, by file, with their
+                code and rendered as on GitHub. Resolve or unresolve them, and copy one, a file's or the checked
+                ones as Markdown, ready to paste into an assistant.</li>
+              <li><b>Checks step by step.</b> The checks window lists the steps of each GitHub Actions job and
+                opens the log of each one, with the errors of the failed step at the top. <b>Copy failure</b>
+                copies them with their context.</li>
+            </ul>
+            <h3>0.15.12 &mdash; Pull request templates and a Markdown file per layer</h3>
+            <ul>
+              <li><b>Templates.</b> <b>Settings | Version Control | Upstack | Pull request templates</b>
+                keeps a list of templates (name, title, description) you can add, edit and remove.
+                <code>{branch}</code> becomes the layer's branch and <code>{commits}</code> what is
+                proposed from its commits.</li>
+              <li><b>Where a pull request is written.</b> <b>Publish as Draft…</b>, <b>Publish Ready for
+                Review…</b> and, for each new layer, <b>Publish Stack…</b> let you write it in the dialog or
+                in a Markdown file of the layer, <code>.upstack/&lt;branch&gt;.md</code> at the repository root
+                (the first <code># Title</code> line is the title, the rest the description). With the file,
+                what it says when you accept the dialog goes to GitHub with
+                <code>gh pr edit --title … --body …</code>. <b>Open in Editor</b> closes the dialog (it is
+                modal) and opens the file; publish again when it is ready.</li>
+              <li><b>Apply a template, or start empty.</b> <b>Template:</b> offers <b>Empty</b> and your
+                templates; <b>Apply Template</b> fills the fields or, when you edit in the file, rewrites it
+                (it asks before replacing other text).</li>
+              <li><b>Edit the title and the description of a pull request.</b> <b>Edit Title…</b> is now
+                <b>Edit Title and Description…</b>: it reads the description
+                (<code>gh pr view --json body</code>) and sends it with the title only if you changed it
+                (<code>gh pr edit --title … --body …</code>). Same editor: fields or file, template or empty.</li>
+            </ul>
+            <h3>0.15.11 &mdash; The window refreshes on its own, as often as you choose</h3>
+            <ul>
+              <li>While the <b>Stack</b> tab of the <b>Stacks</b> window is on screen, the stack is read
+                again every 60 seconds (<code>gh stack view --json</code> and the state of its pull
+                requests with <code>gh api graphql</code>), so reviews, finished checks and changes made
+                outside the IDE show up without pressing <b>Refresh</b>. Never while a command runs; it
+                counts from the last read.</li>
+              <li>Set the interval in <b>Settings | Version Control | Upstack | Refresh the stack every</b>:
+                0 turns it off; otherwise at least 10 seconds.</li>
+            </ul>
+            <h3>0.15.10 &mdash; Add Layer no longer jumps to the top of the screen</h3>
+            <ul>
+              <li>Typing a branch that already exists in <b>Add Layer…</b> made the dialog flicker
+                and jump to the top of the screen when its note appeared: before the width was laid
+                out, the note was measured at a negative width and asked for thousands of pixels.
+                It now asks for one line and the dialog grows downward, in place.</li>
+            </ul>
+            <h3>0.15.9 &mdash; The final-layer label your way, and before Merge Stack if you want</h3>
+            <ul>
+              <li><b>The label in Settings.</b> <i>Settings | Version Control | Upstack</i> has a
+                <i>Final-layer label</i> group with its name, color (color picker or hex code) and
+                description; the defaults are the usual ones (<code>stack-final</code>,
+                <code>8250DF</code>). Each field says what it is for and the command that uses it.
+                <b>Create It and Retry</b> creates the label with that color and description
+                (<code>gh label create NAME --color RRGGBB --description TEXT --force</code>).</li>
+              <li><b>Add it before Merge Stack (optional, off by default).</b> With the new checkbox
+                on, when the top pull request being merged lacks the label, <b>Merge Stack…</b> and
+                <b>Merge Up to Here…</b> first create or update the label, add it to that pull
+                request and remove it from any other layer that has it, as <b>Mark as Final
+                Layer</b> does, then merge. The merge dialog shows every command. If one fails,
+                nothing is merged and the notification says why.</li>
+            </ul>
+            <h3>0.15.8 &mdash; The help of Close Stack… in the stack list</h3>
+            <ul>
+              <li>The help of <b>Close Stack…</b> on a row of the stack list showed the help of the
+                Close dialog's <i>local</i> checkbox (both used the same text). It now says that it
+                first checks out a layer only that stack has, then opens the usual dialog.</li>
+              <li>After Push Stack, a stack read landing at the same moment can no longer mark the
+                layers as waiting to be pushed again.</li>
+            </ul>
+            <h3>0.15.7 &mdash; The checks of a pull request: why they failed, re-run them, open them on GitHub</h3>
+            <ul>
+              <li><b>Checks window.</b> Click the <i>Checks</i> badge of a layer (or right-click the
+                layer &rarr; <b>Checks&hellip;</b>) to see every check of its pull request with its
+                state, who runs it (GitHub Actions or another app) and a summary. They are read when
+                the window opens (<code>gh pr checks &lt;n&gt; --json &hellip;</code>), not on every
+                refresh; <b>Refresh</b> reads them again.</li>
+              <li><b>On each failed check</b>: <b>Why it failed</b> shows in the window the last lines
+                of the log of the failed steps (<code>gh run view &lt;run&gt; --log-failed</code>),
+                without timestamps or colours and only for that check's job; <b>Re-run</b> runs the
+                failed jobs of that run again (<code>gh run rerun &lt;run&gt; --failed</code>) and
+                reads the window and the stack again; <b>Open on GitHub</b> opens the check's page.</li>
+              <li><b>Only GitHub Actions checks can be re-run from here.</b> Checks of other apps
+                (Vercel, CircleCI&hellip;) can only be re-run by the app that created them: the window
+                offers no Re-run and says so; Why it failed shows what that app publishes, and the full
+                detail is on its page. If GitHub refuses the re-run (no write access to the
+                repository), the window shows gh's error.</li>
+              <li>One window per pull request, which does not block the IDE; the line at the bottom
+                shows the last command.</li>
+            </ul>
+            <h3>0.15.6 &mdash; Banners up to date, never two that contradict each other</h3>
+            <ul>
+              <li><b>After a rebase, the Push Stack banner arrives as the needs-rebase banner
+                goes.</b> It used to show as soon as the rebase finished, next to the rebase banner
+                of the previous read, which took a moment to go. Now both change with the same read
+                of the rebased stack. The notification with Push Stack still shows right away.</li>
+              <li><b>The stopped-rebase banner goes as soon as Continue or Abort finish.</b> It used
+                to stay until the next read and, meanwhile, turn yellow (unknown conflicts). And when
+                a rebase stops, the earlier needs-rebase banner steps aside until the stopped-rebase
+                banner shows.</li>
+              <li><b>Git changes in the middle of an operation no longer re-read the stack</b>: it is
+                read when the operation ends. A rebase or a push could show banners from an
+                intermediate step.</li>
+            </ul>
+            <h3>0.15.5 &mdash; Close a stack from the list of stacks</h3>
+            <ul>
+              <li><b>Two stacks on the same base can be closed one by one.</b> On a branch that is
+                the base of both (both on <code>main</code>), gh stack cannot tell which one to
+                show or close, and nothing removed either of them. Now each stack with branches in
+                the list has <b>Close Stack…</b> in its right-click menu: it checks out a layer
+                that only that stack has, waits for it to load, and opens the usual Close Stack
+                dialog for that stack alone. Cancel the dialog and you stay on that layer. When a
+                stack has no local layer of its own, the option is disabled and says why.</li>
+            </ul>
+            <h3>0.15.4 &mdash; Forget several stacks at once</h3>
+            <ul>
+              <li><b>The list of stacks takes several at once</b> (Shift or Cmd/Ctrl-click). When
+                every selected stack has lost its branches, the right-click menu offers
+                <b>Forget N Stacks</b>: one confirmation listing them and one operation that
+                forgets them one after another (<code>gh stack unstack --local</code> from a
+                temporary branch of each, as when forgetting one). It is not offered if any of
+                them still has branches. Recreate on Another Base… stays for one stack, and
+                double-click and Enter still act on one row.</li>
+            </ul>
+            <h3>0.15.3 &mdash; Create Stack completes the layer names</h3>
+            <ul>
+              <li><b>The layers field of Create Stack… suggests the project's branches</b> as you
+                type, like Add Layer: local and remote, matched by any word of the name, each one
+                saying what it is. It completes the word you are typing, so it works for every
+                layer of the list; layers of another active stack come last, greyed out.</li>
+              <li><b>A branch only on the remote is adopted</b>: a local branch tracking it is
+                created before <code>gh stack init</code>, and deleted if init fails. Before, init
+                created another branch with that name from the base.</li>
+            </ul>
+            <h3>0.15.2 &mdash; Merge Stack always in view</h3>
+            <ul>
+              <li><b>Merge Stack…</b> and <b>Close Stack…</b> move to the start of the toolbar,
+                right after Refresh. They used to be last and fell into the overflow (›) when the
+                tool window was narrow.</li>
+            </ul>
+            <h3>0.15.1 &mdash; Add Layer notes no longer widen the dialog</h3>
+            <ul>
+              <li>The notes in <b>Add Layer…</b> (switching to the top layer first, a branch that
+                already exists or is only on the remote, a top layer without commits) wrap to the
+                dialog's width instead of stretching it to the length of the note.</li>
+            </ul>
+            <h3>0.15.0 &mdash; gh-stack 0.2.1 and repository link</h3>
+            <ul>
+              <li>Supports <b>gh-stack 0.2.1</b> and its shared stack catalog across Git worktrees,
+                while continuing to support 0.1.1.</li>
+              <li>When a stack rebase stops in another worktree, Upstack shows where to resolve and
+                stage the conflicts before continuing.</li>
+              <li>The plugin page now links to the public source repository.</li>
+            </ul>
             <h3>0.14.0 &mdash; publish any layer</h3>
             <ul>
               <li><b>Publish any layer without a pull request</b> from its menu, not just the top one:

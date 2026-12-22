@@ -43,7 +43,9 @@ import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.RebaseStop
 import com.upstack.stack.StackService
 import com.upstack.stack.StackState
+import com.upstack.stack.rebaseStopShown
 import com.upstack.stack.repo
+import com.upstack.stack.stackBannersWait
 import git4idea.repo.GitRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +76,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
 
     private val model = CollectionListModel<StackRow>()
-    private val list = StackList(model)
+    private val list = StackList(model, ::openChecks, ::checksHelp)
 
     private val repositories = ComboBox<GitRepository>()
     private var fillingRepositories = false
@@ -121,6 +123,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
 
         // El menu es el de la fila bajo el raton, no el de la que estuviera seleccionada: se
         // selecciona antes de abrirlo, y fuera de las filas se quita la seleccion (menu de la pila).
+        // Si la fila ya estaba entre las seleccionadas, el menu es el de todas (olvidar varias pilas).
         // Un popup de lista y no un JPopupMenu: solo asi cada opcion ensena su tooltip.
         list.addMouseListener(object : PopupHandler() {
             override fun invokePopup(comp: Component, x: Int, y: Int) {
@@ -136,8 +139,9 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         ListSpeedSearch.installOn(list) { it.searchText }
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean {
-                // Dos clics seguidos sobre el chevron son desplegar, no un checkout.
-                if (list.toggleAt(event.point) != null) return false
+                // Dos clics seguidos sobre el chevron son desplegar, no un checkout; sobre la
+                // pastilla de checks, abrir los checks.
+                if (list.toggleAt(event.point) != null || list.checksAt(event.point) != null) return false
                 activateSelection()
                 return true
             }
@@ -151,9 +155,13 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
             }
         })
         // Al volver a la ventana se relee: gh stack pudo usarse en la terminal sin mover
-        // ninguna ref (un init que adopta ramas existentes, por ejemplo).
+        // ninguna ref (un init que adopta ramas existentes, por ejemplo). Mientras se ve, el
+        // servicio la relee ademas cada tanto (Settings); oculta (otra pestana, ventana cerrada), no.
         addHierarchyListener { event ->
-            if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && isShowing) service.requestRefresh()
+            if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) {
+                service.setStackShown(isShowing)
+                if (isShowing) service.requestRefresh()
+            }
         }
 
         scope.launch { service.state.collect(::render) }
@@ -164,33 +172,69 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
             service.running.collect {
                 running = it
                 renderSummary()
+                // Al acabar una escritura se vuelven a mirar: un rebase pudo dejar de estar parado
+                // sin que cambie nada mas de lo que se escucha.
+                renderBanners()
             }
         }
     }
 
     override fun dispose() {
         scope.cancel()
+        service.setStackShown(false)
+    }
+
+    /**
+     * La pastilla de checks de [row] se pulso: lo mismo que *Checks…* en el menu de la capa, con la
+     * capa seleccionada como contexto.
+     */
+    private fun openChecks(row: StackRow.Layer, event: MouseEvent) {
+        list.setSelectedValue(row, false)
+        val actions = ActionManager.getInstance()
+        val action = actions.getAction(CHECKS_ACTION) ?: return
+        actions.tryToExecute(action, event, list, POPUP_PLACE, true)
+    }
+
+    /** El tooltip de la pastilla de checks: que abre y el comando que lee. */
+    private fun checksHelp(row: StackRow.Layer): String? {
+        val loaded = state as? StackState.Loaded ?: return null
+        val number = row.layer.pr?.number ?: return null
+        val command = StackFlows.checksCommand(LayerSelection(loaded, row.layer)) ?: return null
+        // The number as text: MessageFormat would group its digits (#1,459).
+        return Help(message("help.checks.chip", number.toString()), listOf(Help.gh(command))).html
     }
 
     override fun uiDataSnapshot(sink: DataSink) {
         val loaded = state as? StackState.Loaded
         val row = list.selectedValue as? StackRow.Layer
         sink[StackDataKeys.LAYER] = if (loaded != null && row != null) LayerSelection(loaded, row.layer) else null
-        sink[StackDataKeys.LOCAL_STACK] = (list.selectedValue as? StackRow.Local)?.entry
+        // Varias pilas elegidas: solo lo que sirve para todas (olvidarlas); lo de una, con una sola.
+        val selected = list.selectedValuesList
+        val locals = selected.filterIsInstance<StackRow.Local>().map { it.entry }
+        sink[StackDataKeys.LOCAL_STACK] = locals.singleOrNull()?.takeIf { selected.size == 1 }
+        sink[StackDataKeys.LOCAL_STACKS] = locals.takeIf { it.isNotEmpty() && it.size == selected.size }
     }
 
     // ---------------------------------------------------------------- pintado
 
     private fun render(newState: StackState) {
-        val selectedKey = list.selectedValue?.key
+        val selectedKeys = list.selectedValuesList.mapTo(HashSet()) { it.key }
         state = newState
         renderRepositories()
         renderSummary()
         renderBanners()
         renderEmptyText()
-        model.replaceAll(rows(newState))
-        val index = model.items.indexOfFirst { it.key == selectedKey }
-        if (index >= 0) list.selectedIndex = index
+        val newRows = rows(newState)
+        // Varias filas a la vez solo en la lista de pilas locales, para olvidar varias juntas. Las
+        // capas y la base se eligen de una en una, como siempre.
+        list.selectionMode = if (newRows.isNotEmpty() && newRows.all { it is StackRow.Local }) {
+            ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+        } else {
+            ListSelectionModel.SINGLE_SELECTION
+        }
+        model.replaceAll(newRows)
+        val indices = model.items.indices.filter { model.items[it].key in selectedKeys }
+        if (indices.isNotEmpty()) list.selectedIndices = indices.toIntArray()
     }
 
     private fun rows(state: StackState): List<StackRow> = when (state) {
@@ -284,8 +328,11 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
     private fun renderBanners() {
         banners.removeAll()
         val current = state
-        val repo = current.repo
-        repo?.rebase?.let(::renderRebaseStop)
+        // Si el rebase de la pila sigue parado lo dice el disco antes que el refresco: un *Continue*
+        // que termina se lleva su banda ya, y uno que se para aparta las demas hasta que se lea.
+        val stillStopped = current.repo?.let { service.repositoryFor(it) }?.let { service.stackRebaseInProgress(it) } == true
+        val waiting = current.stackBannersWait(stillStopped)
+        current.rebaseStopShown(stillStopped)?.let(::renderRebaseStop)
         // Con la lista de pilas delante, lo de una pila no: hay que abrirla.
         if (current is StackState.Loaded && !current.listShown) {
             current.detailsError?.let { error ->
@@ -298,7 +345,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
                         .withAction(message("action.retry"), Helps.refresh()) { service.requestRefresh() }
                 )
             }
-            if (!current.repo.stackRebaseInProgress) {
+            if (!waiting) {
                 renderMissing(current)
                 renderMerged(current)
                 renderNeedsRebase(current)
@@ -306,7 +353,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
                 renderPushPending(current)
             }
         }
-        if (current !is StackState.Loaded || current.listShown || current.snapshot.upstackStart == null || current.repo.stackRebaseInProgress) {
+        if (current !is StackState.Loaded || current.listShown || current.snapshot.upstackStart == null || waiting) {
             hideUpstackTip()
         }
         banners.isVisible = banners.componentCount > 0
@@ -329,6 +376,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
                 else -> message("banner.rebase")
             },
             stop.commit?.let { message("banner.rebase.commit", it, stop.subject.orEmpty()) },
+            stop.otherWorktree?.let { message("conflict.rebase.worktree", it) },
             when (conflicts) {
                 null -> message("banner.rebase.unknown")
                 0 -> message("banner.rebase.resolved")
@@ -337,7 +385,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         ).joinToString(" ")
         val status = if (conflicts == 0) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning
         val banner = banner(text, status)
-        if (conflicts != 0) {
+        if (conflicts != 0 && stop.otherWorktree == null) {
             banner.withAction(message("action.resolve.conflicts"), Helps.resolveConflicts()) { service.resolveConflicts() }
         }
         if (conflicts == null || conflicts == 0) {
@@ -523,9 +571,10 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         is StackRow.Trunk, null -> STACK_POPUP_GROUP
     }
 
+    /** Doble clic o Enter: lo de esa fila. Con varias pilas elegidas no hay una sola que abrir. */
     private fun activateSelection() {
         val repository = state.repo?.let(service::repositoryFor) ?: return
-        when (val row = list.selectedValue) {
+        when (val row = list.selectedValuesList.singleOrNull()) {
             // Sin rama no hay checkout: recuperarla es lo que la vuelve a hacer util.
             is StackRow.Layer -> when {
                 row.missing != null -> StackFlows.restoreBranches(project, listOf(row.missing))
@@ -558,6 +607,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         const val LAYER_POPUP_GROUP = "Upstack.Layer.Popup"
         const val STACK_POPUP_GROUP = "Upstack.Stack.Popup"
         const val POPUP_PLACE = "UpstackLayerPopup"
+        const val CHECKS_ACTION = "Upstack.Checks"
         const val UPSTACK_TIP_ID = "upstack.rebase.upstack"
     }
 }
@@ -565,9 +615,16 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
 /**
  * La lista de la pila. Sigue el ancho del viewport, sin barra horizontal: el renderer envuelve
  * cada fila a ese ancho, y cada vez que cambia se vuelven a medir las alturas. Tambien lleva
- * que filas estan desplegadas y atiende el chevron que las despliega ([ExpandToggle]).
+ * que filas estan desplegadas y atiende el chevron que las despliega ([ExpandToggle]) y la
+ * pastilla de checks de cada capa ([Chip.CHECKS]), que abre sus checks.
  */
-private class StackList(private val rows: CollectionListModel<StackRow>) : JBList<StackRow>(rows) {
+private class StackList(
+    private val rows: CollectionListModel<StackRow>,
+    /** Se pulso la pastilla de checks de esta capa. */
+    private val openChecks: (StackRow.Layer, MouseEvent) -> Unit,
+    /** El tooltip de esa pastilla, o null si no hay que ensenar ninguno. */
+    private val checksHelp: (StackRow.Layer) -> String?,
+) : JBList<StackRow>(rows) {
 
     /** Las filas desplegadas, por [StackRow.key]. */
     private val expanded = HashSet<String>()
@@ -584,6 +641,11 @@ private class StackList(private val rows: CollectionListModel<StackRow>) : JBLis
         val mouse = object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount != 1 || !SwingUtilities.isLeftMouseButton(e)) return
+                checksAt(e.point)?.let { layer ->
+                    e.consume()
+                    openChecks(layer, e)
+                    return
+                }
                 val row = toggleAt(e.point) ?: return
                 if (!expanded.remove(row.key)) expanded += row.key
                 rows.allContentsChanged()
@@ -591,7 +653,8 @@ private class StackList(private val rows: CollectionListModel<StackRow>) : JBLis
             }
 
             override fun mouseMoved(e: MouseEvent) {
-                val hand = toggleAt(e.point) != null
+                val under = hit(e.point)?.second
+                val hand = under is ExpandToggle || (under != null && Chip.isChecks(under))
                 if (hand != (cursor.type == Cursor.HAND_CURSOR)) {
                     cursor = if (hand) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else null
                 }
@@ -604,12 +667,16 @@ private class StackList(private val rows: CollectionListModel<StackRow>) : JBLis
     override fun getScrollableTracksViewportWidth(): Boolean = true
 
     /**
-     * Selecciona la fila bajo [point] o, si no hay ninguna, quita la seleccion. El menu por
-     * teclado se abre dentro de la fila seleccionada, asi que ahi no cambia nada.
+     * Selecciona la fila bajo [point] o, si no hay ninguna, quita la seleccion. Si la fila ya
+     * estaba seleccionada no cambia nada: con varias pilas elegidas, el menu es el de todas. El
+     * menu por teclado se abre dentro de la fila seleccionada, asi que ahi tampoco.
      */
     fun selectAt(point: Point) {
         val index = locationToIndex(point)
-        if (index >= 0 && getCellBounds(index, index)?.contains(point) == true) selectedIndex = index else clearSelection()
+        when {
+            index < 0 || getCellBounds(index, index)?.contains(point) != true -> clearSelection()
+            !isSelectedIndex(index) -> selectedIndex = index
+        }
     }
 
     /**
@@ -626,16 +693,24 @@ private class StackList(private val rows: CollectionListModel<StackRow>) : JBLis
 
     override fun getToolTipText(event: MouseEvent): String? {
         toggleAt(event.point)?.let { return message(if (it.key in expanded) "tooltip.collapse" else "tooltip.expand") }
+        checksAt(event.point)?.let { layer -> checksHelp(layer)?.let { return it } }
         val index = locationToIndex(event.point)
         if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
         return model.getElementAt(index).tooltip()
     }
 
+    /** La fila cuyo chevron esta bajo [point], o null. */
+    fun toggleAt(point: Point): StackRow? = hit(point)?.takeIf { it.second is ExpandToggle }?.first
+
+    /** La capa cuya pastilla de checks esta bajo [point], o null. */
+    fun checksAt(point: Point): StackRow.Layer? =
+        hit(point)?.takeIf { (_, under) -> under != null && Chip.isChecks(under) }?.first as? StackRow.Layer
+
     /**
-     * La fila cuyo chevron esta bajo [point], o null. Se prepara la fila como se pinta, se coloca
-     * en su celda y se busca el componente que queda debajo.
+     * La fila bajo [point] y el componente de su dibujo que queda debajo. Se prepara la fila como
+     * se pinta, se coloca en su celda y se busca el componente; null fuera de las filas.
      */
-    fun toggleAt(point: Point): StackRow? {
+    private fun hit(point: Point): Pair<StackRow, Component?>? {
         val index = locationToIndex(point)
         if (index < 0) return null
         val bounds = getCellBounds(index, index)?.takeIf { it.contains(point) } ?: return null
@@ -643,7 +718,7 @@ private class StackList(private val rows: CollectionListModel<StackRow>) : JBLis
         val cell = cellRenderer.getListCellRendererComponent(this, row, index, isSelectedIndex(index), false)
         cell.setBounds(0, 0, bounds.width, bounds.height)
         layOut(cell)
-        return row.takeIf { SwingUtilities.getDeepestComponentAt(cell, point.x - bounds.x, point.y - bounds.y) is ExpandToggle }
+        return row to SwingUtilities.getDeepestComponentAt(cell, point.x - bounds.x, point.y - bounds.y)
     }
 
     private fun layOut(component: Component) {

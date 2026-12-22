@@ -1,0 +1,199 @@
+package com.upstack.ui
+
+import com.intellij.icons.AllIcons
+import com.intellij.ide.BrowserUtil
+import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.ui.JBColor
+import com.intellij.util.ui.JBFont
+import com.intellij.util.ui.JBUI
+import com.upstack.UpstackBundle.message
+import com.upstack.gh.CommentKind
+import com.upstack.gh.GhCommands
+import com.upstack.stack.HunkKind
+import com.upstack.stack.HunkLine
+import com.upstack.stack.PrComment
+import com.upstack.stack.Reaction
+import com.upstack.stack.ReviewComment
+import com.upstack.stack.ReviewReport
+import com.upstack.stack.ReviewState
+import com.upstack.stack.ReviewThread
+import java.awt.BorderLayout
+import java.awt.datatransfer.StringSelection
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.Toolkit
+import java.time.Instant
+import javax.swing.BorderFactory
+import javax.swing.JButton
+import javax.swing.JComponent
+import javax.swing.JPanel
+import javax.swing.KeyStroke
+import javax.swing.SwingUtilities
+
+/** The comments, reviews and code conversations of a pull request, as its page on GitHub shows them. */
+internal class PageConversation(private val page: PrPage) {
+
+    /** *Write a reply*: kept while the page is open, so a refresh does not lose what is in it. */
+    inner class Reply(threadId: String) : JPanel(BorderLayout(JBUI.scale(8), 0)) {
+        val area = GrowingArea(message("page.reply.placeholder"))
+        private val send = JButton(message("page.reply")).apply {
+            isVisible = false
+            showHelp(Help(message("help.page.reply"), listOf(Help.gh(GhCommands.replyToThread(page.target.github, threadId, "BODY")))))
+            addActionListener { page.reply(threadId, area) }
+        }
+
+        init {
+            isOpaque = false
+            add(area, BorderLayout.CENTER)
+            add(send, BorderLayout.EAST)
+            // Later: Swing's text area breaks if it is measured before it has taken in the change it announces.
+            area.onChange {
+                SwingUtilities.invokeLater {
+                    val some = area.text.isNotBlank()
+                    if (send.isVisible != some) { send.isVisible = some; revalidate() }
+                }
+            }
+            area.registerKeyboardAction({ if (send.isVisible && send.isEnabled) send.doClick() }, SUBMIT, WHEN_FOCUSED)
+        }
+
+        fun setBusy(busy: Boolean) {
+            send.isEnabled = !busy
+            area.isEditable = !busy
+        }
+    }
+
+    fun comment(comment: PrComment, author: String?): JComponent {
+        val badges = listOfNotNull(
+            comment.review?.takeIf { it != ReviewState.COMMENTED }?.let { state ->
+                Chip.status(message("page.review.state.${state.name.lowercase()}"), when (state) {
+                    ReviewState.APPROVED -> StackColors.READY
+                    ReviewState.CHANGES_REQUESTED -> StackColors.CLOSED
+                    else -> StackColors.DRAFT
+                })
+            },
+            comment.hidden?.let { Chip.status(message("page.comment.hidden", it), StackColors.DRAFT) },
+        )
+        return box(entry(
+            Entry(comment.id, comment.kind, comment.body, comment.url, comment.author, comment.bot, comment.association, comment.createdAt,
+                comment.editedAt, comment.canEdit, comment.reactions),
+            author, badges, emptyList(),
+        ) { page.quote(comment.body) })
+    }
+
+    fun thread(thread: ReviewThread, author: String?, expanded: Boolean, busy: Boolean, reply: Reply, toggle: () -> Unit): JComponent {
+        val lines = ReviewReport.lines(thread)
+        val head = ends(
+            WrapRow(*listOfNotNull(
+                textLink(thread.path, Help(message(if (expanded) "help.page.thread.collapse" else "help.page.thread.expand")),
+                    if (expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight, toggle),
+                lines?.let { hint(message("page.thread.lines", it.replace('-', '–'))) },
+                if (thread.resolved) Chip.status(message("comments.state.resolved"), StackColors.READY) else null,
+                if (thread.outdated) Chip.status(message("comments.state.outdated"), StackColors.DRAFT) else null,
+            ).toTypedArray<JComponent>()),
+            iconLink(AllIcons.Actions.Diff, message("comments.show.diff"), Help(message("help.page.thread.diff", thread.path),
+                listOf(Help.gh(GhCommands.prFiles(page.target.github, page.target.number))))) { page.showDiff(thread.path) },
+        )
+        if (!expanded) return box(head)
+        val content = column(head, gap = 10)
+        val code = ReviewReport.excerpt(thread)
+        if (code.isNotEmpty()) content.add(codeBlock(code))
+        thread.comments.forEachIndexed { index, comment ->
+            val view = entry(
+                Entry(comment.id, CommentKind.CODE, comment.body, comment.url, comment.author, comment.author?.endsWith("[bot]") == true, comment.association,
+                    comment.createdAt, comment.editedAt, comment.canEdit, comment.reactions),
+                author, emptyList(), code,
+            ) { appendQuote(reply.area, comment.body) }
+            content.add(if (index == 0) view else JPanel(BorderLayout()).apply {
+                isOpaque = false
+                border = BorderFactory.createCompoundBorder(JBUI.Borders.emptyLeft(AVATAR / 2),
+                    BorderFactory.createCompoundBorder(JBUI.Borders.customLine(JBColor.border(), 0, 2, 0, 0), JBUI.Borders.emptyLeft(14)))
+                add(view, BorderLayout.CENTER)
+            })
+        }
+        val resolve = JButton(message(if (thread.resolved) "page.unresolve" else "page.resolve")).apply {
+            isEnabled = !busy
+            showHelp(Help(message(if (thread.resolved) "help.comments.unresolve" else "help.comments.resolve"),
+                listOf(Help.gh(GhCommands.setThreadResolved(page.target.github, thread.id, !thread.resolved)))))
+            addActionListener { page.resolve(thread, !thread.resolved) }
+        }
+        content.add(ends(reply, JPanel(BorderLayout()).apply { isOpaque = false; add(resolve, BorderLayout.NORTH) }))
+        return box(content)
+    }
+
+    /** What a comment on the pull request, a review and a comment on the code have in common. */
+    private class Entry(
+        val id: String, val kind: CommentKind, val body: String, val url: String, val author: String?, val bot: Boolean,
+        val association: String?, val at: Instant?, val editedAt: Instant?, val canEdit: Boolean, val reactions: List<Reaction>,
+    )
+
+    private fun entry(entry: Entry, prAuthor: String?, badges: List<JComponent>, code: List<HunkLine>, quote: () -> Unit): JComponent {
+        val name = entry.author ?: message("review.thread.deleted.author")
+        val who = WrapRow(textLabel(name, page.avatar(name)).apply { font = JBFont.label().asBold() }, AgeLabel(entry.at, page.now()))
+        if (entry.editedAt != null) who.add(AgeLabel(entry.editedAt, page.now()) { message("page.comment.edited", it) })
+        badges.forEach(who::add)
+        val role = when {
+            entry.bot -> message("page.role.bot")
+            entry.author != null && entry.author == prAuthor -> message("page.role.author")
+            entry.association in ROLES -> message("page.role.${entry.association!!.lowercase()}")
+            else -> null
+        }
+        val end = row(*listOfNotNull(
+            role?.let { Chip.status(it, StackColors.DRAFT) },
+            iconLink(AllIcons.Actions.More, message("page.more"), Help(message("help.page.more", name))) { showMenu(it, menu(entry, quote)) },
+        ).toTypedArray<JComponent>())
+        val content = column(ends(who, end))
+        body(entry.body, code).forEach(content::add)
+        content.add(reactions(entry.id, entry.reactions))
+        return content
+    }
+
+    /** The Markdown of a comment, and each change it suggests as a diff of the lines it is on. */
+    private fun body(body: String, code: List<HunkLine>): List<JComponent> = ReviewReport.parts(body).flatMap { part ->
+        when (part) {
+            is ReviewReport.BodyPart.Text -> listOf(MarkdownView(part.text, page.web))
+            is ReviewReport.BodyPart.Suggestion -> {
+                val removed = code.filter { it.commented }.map { HunkLine(HunkKind.REMOVED, it.newLine ?: it.oldLine, null, it.text) }
+                listOf(hint(message("comments.suggestion")), codeBlock(removed + part.lines.map { HunkLine(HunkKind.ADDED, null, null, it) }))
+            }
+        }
+    }
+
+    /** The reactions there are, each a click to add or take back one's own, and a face to pick another. */
+    fun reactions(id: String, reactions: List<Reaction>): JComponent {
+        fun help(content: String, add: Boolean) = Help(message(if (add) "help.page.react.add" else "help.page.react.remove", Reaction.EMOJIS[content] ?: content),
+            listOf(Help.gh(GhCommands.react(page.target.github, id, content, add))))
+        val line = WrapRow()
+        line.add(iconLink(SMILE, message("page.react"), Help(message("help.page.react"))) { anchor ->
+            showMenu(anchor, Reaction.EMOJIS.map { (content, emoji) ->
+                val add = reactions.none { it.content == content && it.mine }
+                MenuItem("$emoji  " + message("page.reaction.${content.lowercase()}"), help(content, add)) { page.react(id, content, add) }
+            })
+        })
+        reactions.forEach { reaction ->
+            line.add(textLink("${reaction.emoji} ${reaction.count}", help(reaction.content, !reaction.mine)) { page.react(id, reaction.content, !reaction.mine) }
+                .apply { if (reaction.mine) font = JBFont.label().asBold() })
+        }
+        return line
+    }
+
+    private fun menu(entry: Entry, quote: () -> Unit): List<MenuItem> = listOfNotNull(
+        MenuItem(message("page.menu.link"), Help(message("help.page.menu.link", entry.url)), AllIcons.Actions.Copy) { copy(entry.url) },
+        MenuItem(message("page.menu.markdown"), Help(message("help.page.menu.markdown")), AllIcons.Actions.Copy) { copy(entry.body) },
+        MenuItem(message("page.menu.quote"), Help(message("help.page.menu.quote")), AllIcons.General.Balloon, quote),
+        if (entry.canEdit) MenuItem(message("page.menu.edit"), Help(message("help.page.menu.edit"),
+            listOf(Help.gh(GhCommands.editComment(page.target.github, entry.kind, entry.id, "BODY")))), AllIcons.Actions.Edit) { page.edit(entry.kind, entry.id, entry.body) } else null,
+        MenuItem(message("page.open.github"), Help(message("help.page.open", entry.url)), AllIcons.Ide.External_link_arrow) { BrowserUtil.browse(entry.url) },
+    )
+
+    private fun copy(text: String) = CopyPasteManager.getInstance().setContents(StringSelection(text))
+
+    companion object {
+        const val AVATAR = 20
+        private val ROLES = setOf("OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER")
+        private val SMILE = AllIcons.General.Add
+
+        /** ⌘↩ or Ctrl+Enter, as on GitHub. */
+        val SUBMIT: KeyStroke get() = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER,
+            if (java.awt.GraphicsEnvironment.isHeadless()) InputEvent.CTRL_DOWN_MASK else Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx)
+    }
+}

@@ -23,15 +23,92 @@ cualquier momento.
   capas que necesitan rebase, los PRs cuya base en GitHub no es la capa de debajo
   (*Wrong base*) y los que GitHub no puede fusionar sin conflictos (*Conflicts*) o sin
   ponerse al día con su base (*Behind*).
-- Barra: refrescar, **nueva pila**, **añadir capa encima**, **publicar como drafts**,
-  **publicar listos para revisión**, **sync**, **rebase** (desplegable: upstack desde la
-  capa actual, pila entera, downstack y capas entre sí), **fusionar**, **cerrar** y ajustes.
-- Menú de cada capa (clic derecho sobre ella): solo lo de esa capa. Checkout, **ver los
+- Barra: refrescar, **fusionar**, **cerrar**, **nueva pila**, **añadir capa encima**,
+  **publicar como drafts**, **publicar listos para revisión**, **sync**, **rebase**
+  (desplegable: upstack desde la capa actual, pila entera, downstack y capas entre sí) y
+  ajustes. Fusionar y cerrar van justo tras refrescar para que no se pierdan en el desborde
+  (›) cuando la ventana es estrecha.
+- **Refresco**: la pila se relee cuando git cambia (rama, commits o refs), al volver a la
+  ventana, al terminar cada comando y con *Refresh*. Además, mientras la pestaña *Stack* está
+  en pantalla, se relee sola cada 60 segundos (`gh stack view --json` y el estado de los PRs
+  con `gh api graphql`), para que lleguen las revisiones, los checks que terminan y lo hecho
+  fuera del IDE. Nunca mientras corre un comando, y cuenta desde la última lectura. El
+  intervalo se cambia en *Settings | Version Control | Upstack*, *Refresh the stack every*: 0
+  lo apaga; si no, como mínimo 10 segundos.
+- Menú de cada capa (clic derecho sobre ella): solo lo de esa capa. En la lista de pilas,
+  el menú de cada pila: cerrarla (*Close Stack…*) o, si ya no tiene ramas, olvidarla o
+  recrearla. Checkout, **ver los
   cambios de la capa** (el diff del IDE contra la de debajo, lo mismo que enseña su PR),
-  abrir o copiar el PR, **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
+  abrir o copiar el PR, **ver sus checks** (*Checks…*), **copiar sus comentarios de revisión** (*Copy Review Comments…*), **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
   de debajo cuando no coincide, **marcar listo / volver a draft**,
   **labels…** y **marcar como capa final** (`stack-final`). Clic derecho fuera de las filas
   o sobre la base: lo de toda la pila (añadir capa, publicar, fusionar y cerrar).
+- **Checks de un PR**: pulsar la pastilla *Checks* de una capa (o *Checks…* en su menú) abre
+  una ventana como la de una ejecución en GitHub: a la izquierda todos los checks de su PR
+  (los que fallan primero, agrupados por estado, con quién los lanza y cuánto tardaron) y a la
+  derecha el seleccionado. Se leen al abrirla (`gh pr checks`), no en cada refresco; *Refresh*
+  los vuelve a leer.
+  - En un check de GitHub Actions, los pasos de su job (`gh run view <run> --json jobs`), cada
+    uno con su icono y su duración. Al pulsar un paso se despliegan sus líneas del log
+    (`gh run view --job <job> --log`), sin horas ni colores, numeradas como en GitHub y con los
+    errores en rojo. El paso que falló se abre solo, y sus errores salen arriba, cada uno con
+    un enlace a su paso. gh ya no dice de qué paso es cada línea: se reparten por las marcas
+    del runner (`Run …`, `Post job cleanup.`, `Cleaning up orphan processes`) dentro de las
+    horas de cada paso.
+  - *Copy failure* (y el botón de copiar de cada paso): copia el PR, el check, el paso, sus
+    errores y su log, listo para pegar. En un check de otra app, *Copy* copia lo que esa app
+    publica; la ventana lo enseña, y el detalle completo está en su página.
+  - *Re-run*: vuelve a lanzar los jobs que fallaron (y los cancelados) de esa ejecución, no
+    los que pasaron (`gh run rerun <run> --failed`), y relee la ventana y la pila. **Solo
+    los checks de GitHub Actions se pueden relanzar desde aquí**: los de otras apps (Vercel,
+    CircleCI…) solo los relanza la app que los creó, y la ventana lo dice en vez del botón
+    («Only Vercel can re-run it»). Necesita permiso de escritura en el repositorio; si GitHub
+    lo rechaza, la ventana enseña el error de gh.
+  - *Open on GitHub*: la página del check en el navegador.
+
+  Es una ventana por PR y no bloquea el IDE; la línea de abajo enseña el último comando.
+- **Review Changes and Comments…** abre un diff del PR en modo de solo lectura, tanto desde
+  una capa con PR como desde la pestaña propia *Pull Requests*. Los hilos actuales se muestran
+  junto a sus líneas en el diff de dos paneles; debajo se listan todas las conversaciones,
+  incluidas las desactualizadas o las que no se pueden situar en una línea. Si el formato de
+  diff no admite comentarios en línea, la lista sigue disponible. Se leen revisiones, archivos,
+  blobs e hilos de GitHub con `gh`; esta ventana no modifica el repositorio ni publica una
+  revisión.
+- **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
+  autor, label, asignado y review), orden por fecha y *Load more*. Doble clic abre el PR en su
+  propia pestaña.
+- **La pestaña de un PR, como su página en GitHub**: arriba, título, estado, posición en la pila,
+  ramas y tamaño (al pulsarlo se abren los cambios) y *Submit Review…*. Debajo, un resumen de lo
+  que falta para el merge, con *View Merge Status* y tres recuadros (*Checks*, *Comments* y
+  *Approvals*) que se despliegan al pulsarlos. Siguen la descripción y los comentarios, revisiones
+  y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
+  revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
+  Ese lateral se pliega entero con *Details*, y *Activity* también por separado; se recuerda para los demás PRs.
+  Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea.
+  Cada pestaña abierta vuelve a leer GitHub cada 30 segundos y al pulsar *Refresh*; lo que se está
+  escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
+  como enlaces, no se pueden subir archivos, y los proyectos y los issues enlazados se cambian en
+  GitHub. Para ver los proyectos, `gh` necesita permiso: `gh auth refresh -s read:project`.
+- **La pila de un PR, como en GitHub**: un PR apilado enseña su posición (**1/4**, contando desde
+  la base) en su tarjeta. Al pulsarla salen todas las capas, la de arriba primero
+  y la rama base al final; con las flechas e Intro, o con un clic, se hace checkout de la rama
+  de la elegida. Se lee de GitHub en ese momento: vale para pilas que no están en local y para
+  capas que la lista no ha cargado u oculta un filtro. Una rama local cambia con el checkout del
+  IDE; una que aún no está la trae `gh pr checkout`. Si el servidor no tiene pilas (un GitHub Enterprise anterior), la lista se vuelve a
+  pedir sin esos campos y las tarjetas salen sin posición.
+- **Copy Review Comments…** lista las conversaciones de revisión del PR una por una,
+  agrupadas por archivo, primero las sin resolver (con filtros para las resueltas, todas, las
+  desactualizadas y por texto). La seleccionada muestra su archivo y sus líneas, el código
+  comentado con esas líneas marcadas y cada comentario como lo muestra GitHub (Markdown: negrita,
+  `código`, listas, citas, enlaces; una imagen es un chip con su nombre y no se descarga nada),
+  con las respuestas debajo del primero; una sugerencia se ve como diff. **Resolve conversation**
+  / **Unresolve conversation** la marca en GitHub como su propio botón; sigue en la lista hasta
+  que cambian los filtros. **Copy**
+  copia un comentario, la conversación, todas las de su archivo o las marcadas (al abrir, las sin
+  resolver), en Markdown con el PR, `ruta:líneas`, el código y los comentarios, listo para pegar
+  en un asistente. Se abre desde una capa con PR y desde *Pull Requests*: clic derecho, el botón
+  del detalle o el icono de comentarios de su tarjeta, que dice cuántas conversaciones tiene,
+  como la lista del propio IDE. Lo único que cambia en GitHub es resolver o reabrir.
 - **Cada opción explica lo que hace y el comando que ejecuta** al pasar el ratón: barra,
   menús, botones de las bandas y opciones de los diálogos. Los comandos llevan los datos
   reales (rama, URL del PR), cada uno en su bloque con fondo, y las URLs en azul; los
@@ -42,16 +119,20 @@ cualquier momento.
   ajustes) y en la banda *needs rebase*, que distingue una capa atrasada (upstack) de la
   capa de abajo atrás del trunk (rebase de toda la pila).
 - Al terminar un rebase, una banda ofrece **Push Stack** hasta que las ramas se suben (desde
-  el plugin o desde la terminal). El primer rebase de cada repositorio pregunta si
+  el plugin o desde la terminal). Llega con la lectura de la pila rebasada, la misma que quita
+  la banda *needs rebase*: nunca salen las dos a la vez. El primer rebase de cada repositorio pregunta si
   activar **git rerere**, como gh-stack en la terminal, y guarda la respuesta en las mismas
   claves.
 - **Conflictos guiados**: cuando un rebase se para, el diálogo de conflictos del IDE se abre
   solo. La banda dice en qué capa y en qué commit se paró y cuántos ficheros siguen en
   conflicto; cuando el IDE ya no ve ninguno, se vuelve azul con **Continuar**. *Abortar*
-  pide confirmación: deshace también las capas ya rebasadas.
+  pide confirmación: deshace también las capas ya rebasadas. La banda se va en cuanto
+  *Continuar* o *Abortar* terminan, sin esperar a que se vuelva a leer la pila.
 - **Pilas locales sin ramas** (se cerró el PR y se borró la rama a mano): se marcan
   *Branches deleted* y se pueden **olvidar** o **recrear sobre otra base**, recuperando el
-  último commit de cada rama. *New Stack* también limpia antes los nombres que retienen.
+  último commit de cada rama. Se pueden elegir varias en la lista (Mayúsculas o Cmd/Ctrl +
+  clic) y olvidarlas todas a la vez (*Forget N Stacks*, una sola confirmación).
+  *New Stack* también limpia antes los nombres que retienen.
 - **Una capa sin rama dentro de una pila activa** (se borró a mano o al cerrar su PR):
   se marca *Branch deleted* (o *Only on origin*) y una banda avisa de que gh-stack no puede
   rebasar, sincronizar ni subir la pila sin ella. **Restore Branch** (o doble clic) la
@@ -61,18 +142,44 @@ cualquier momento.
 - **Borrar la capa de arriba sin PR** (*Delete Layer…*): sale de la pila sin
   `gh stack modify`, con su rama local y, si se marca, la remota.
 - **Renombrar la rama de una capa sin PR** (*Rename Branch…*), aquí y en GitHub si se subió,
-  y **cambiar el título de un PR** (*Edit Title…*), por separado.
+  y **cambiar el título y la descripción de un PR** (*Edit Title and Description…*), por separado.
 - **Publicar una capa desde su menú** (*Publish as Draft…* / *Publish Ready for Review…*),
   con el nombre de la rama como título propuesto y la descripción de sus commits, en
   cualquier capa sin PR: las de encima se quedan sin el.
+- **Plantillas y md por capa.** En *Settings → Version Control → Upstack* hay una lista de
+  plantillas de PR (nombre, título y descripción; `{branch}` y `{commits}`). Los diálogos de
+  publicar y el de *Edit Title and Description…* dejan escribir el PR en sus campos o en
+  `.upstack/<rama>.md` (en la raíz del repositorio; `# Título` en la primera línea y la
+  descripción debajo), y elegir una plantilla o empezar vacío. Con el md, al aceptar se
+  publica lo que diga el archivo en ese momento. El diálogo es modal: *Open in Editor* lo
+  cierra y abre el archivo, y se vuelve a publicar. El plugin no toca `.gitignore`: añade
+  `.upstack/` si no quieres versionar esos archivos.
 - **Una rama en varias pilas** (capa de una y base de otra, o base de varias): se dice en
   cuántas está y se listan primero, marcadas *HEAD*. Cada una se abre desde su capa más alta
   que no sea base de otra pila, que es desde donde gh-stack la enseña.
+- **Cerrar una pila desde la lista** (*Close Stack…* en el menú de su fila): gh-stack solo
+  sabe qué pila cerrar desde una de sus ramas, y en la base de varias (dos pilas sobre
+  `main`) no hay ninguna. Cambia antes a una capa que solo tiene esa pila (`git checkout`),
+  espera a que se cargue y abre el diálogo de siempre de *Close Stack…*. Si se cancela, HEAD
+  se queda en esa capa. Sin una capa local solo suya (todas son base de otra pila, o solo
+  están en el remoto) sale desactivada y dice por qué. No se ofrece en las capas, ni con
+  varias pilas elegidas, ni en las pilas sin ramas (esas se olvidan).
 - **Fusionar la pila** (*Merge Stack…* o, desde una capa, *Merge Up to Here…*): GitHub
   fusiona ese PR y todos los de debajo de una vez, o ninguno. El diálogo enseña qué capas
   entran, su review y su CI, y el método (solo los que admite el repositorio; se recuerda el
   último). Con cola de merge, entran en la cola. Después, **Sync and Prune** borra las ramas
   fusionadas, desde el aviso o desde la banda que se queda hasta hacerlo.
+- **La label de capa final** (*Settings | Version Control | Upstack*, grupo *Final-layer
+  label*): nombre, color (selector o código hex) y descripción, por defecto `stack-final`,
+  `8250DF` y "Top layer of a stack of pull requests". Cuando Upstack crea la label (*Create It
+  and Retry*, o antes de fusionar) usa ese color y esa descripción, con `--force`: si ya existe,
+  la actualiza.
+- **Poner la label antes de fusionar** (opcional, **apagado por defecto**): con la casilla
+  *Before Merge Stack, add the label to the last pull request being merged if it does not have
+  it*, si el PR de arriba de lo que se fusiona no tiene la label, *Merge Stack…* y *Merge Up to
+  Here…* primero la crean o actualizan, se la ponen a ese PR y se la quitan a las otras capas que
+  la tengan (como *Mark as Final Layer*), y después fusionan. El diálogo enseña todos los
+  comandos; si uno falla, no se fusiona nada.
 - **Cerrar una pila entera** (*Close Stack…*): deshacerla en GitHub, cerrar sus PRs
   abiertos con un comentario opcional y borrar sus ramas remotas y locales. El diálogo lista
   cada PR y rama que toca y los comandos en el orden en que se ejecutan.
@@ -84,7 +191,7 @@ cualquier momento.
   solo uso, y un diálogo lo enseña, lo copia y abre la página de GitHub donde se escribe.
   Se ofrece también en la ventana, en una banda, cuando los datos de los PRs fallan por
   falta de sesión, y en el aviso de una escritura que falla por lo mismo.
-- **Aviso si gh-stack no es la v0.1.1**, una vez por versión: el plugin lee su JSON y sus
+- **Aviso si gh-stack no es la v0.2.1 ni la v0.1.1**, una vez por versión: el plugin lee su JSON y sus
   códigos de salida de esa versión. No bloquea nada.
 - Pestaña **Log** con cada comando ejecutado y su salida.
 
@@ -93,7 +200,7 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 
 | Operación | Comando |
 |---|---|
-| Nueva pila | `gh stack init [--base rama] capas…`: la base puede ser **cualquier rama**, local o solo remota, también una capa de otra pila |
+| Nueva pila | `gh stack init [--base rama] capas…`: la base puede ser **cualquier rama**, local o solo remota, también una capa de otra pila. Las capas se autocompletan con las ramas del proyecto, como en *Añadir capa*; una que solo está en el remoto, antes `git branch --track rama origin/rama` |
 | Añadir capa | `gh stack add rama` (con `gh stack top` antes si no estás arriba; commit opcional `-A`/`-u` `-m`; una rama que solo está en el remoto, antes `git branch --track rama origin/rama`) |
 | Publicar decidiendo PR a PR | `gh stack submit --auto`, y después `gh pr edit <rama> --title … --body …` por cada PR nuevo y `gh pr ready` (o `--undo`) por cada cambio |
 | Publicar como drafts | `gh stack submit --auto` |
@@ -108,11 +215,22 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Otros rebase | `gh stack rebase --downstack` y `gh stack rebase --no-trunk` |
 | Push tras el rebase | `gh stack push` |
 | Fusionar | `gh stack merge <pr> --yes --squash` (o `--merge`, `--rebase`; sin método con cola de merge), tras comprobar con `gh api repos/OWNER/REPO/stacks/<pr>` que no hay una pila con ese número |
+| Label antes de fusionar (si está activado y el PR de arriba no la tiene) | `gh label create <label> --repo OWNER/REPO --color <hex> --description <texto> --force`, `gh pr edit <url> --add-label <label>` y `gh pr edit <url> --remove-label <label>` en las otras capas que la tengan, antes de `gh stack merge` |
 | Tras fusionar | `gh stack sync --prune` |
+| Cerrar una pila desde la lista | `git checkout <capa solo de esa pila>` y después lo de *Close Stack…*: `gh stack unstack`, `gh pr close <url>`, `git push origin --delete …`, `git switch <trunk>` y `git branch -D …` |
 | Recuperar la rama de una capa | `git branch <rama> <último commit>` o `git branch --track <rama> origin/<rama>` |
 | Borrar la capa de arriba sin PR | `git switch <capa de debajo>` si estás en ella, `gh stack unstack --local`, `gh stack init --base <trunk> <demás capas>`, `git branch -D <rama>` (y `git push origin --delete <rama>`) |
 | Renombrar la rama de una capa sin PR | `gh stack unstack --local`, `gh api --method POST repos/OWNER/REPO/branches/<rama>/rename -f new_name=<nueva>` si está en GitHub, `git branch -m`, `gh stack init` con el nombre nuevo |
 | Título de un PR | `gh pr edit <url> --title …` |
+| Pestaña Pull Requests | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (solo lee) |
+| Capas de la pila de un PR (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (solo lee) |
+| Checkout de una de esas capas | `git checkout <rama>`, o `gh pr checkout <url>` si la rama no está en local |
+| Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
+| Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |
+| Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (solo lee) |
+| Pasos de un check | `gh run view <run> --repo OWNER/REPO --json jobs` (solo lee; GitHub Actions) |
+| Log de un paso, copiar un fallo o un paso | `gh run view --job <job> --repo OWNER/REPO --log` (solo lee; GitHub Actions) |
+| Relanzar un check | `gh run rerun <run> --failed --repo OWNER/REPO` (solo GitHub Actions) |
 | Publicar una capa | `gh stack submit --auto`, `gh pr edit <rama> --title … --body …` y, si es lista, `gh pr ready <rama>`. Con capas sin PR encima, antes `gh stack unstack --local` y `gh stack init --base <trunk> <capas hasta ella>`, y después otra vez con todas |
 | Pregunta de rerere | `git config rerere.enabled true` y `git config rerere.autoupdate true`, o `git config gh-stack.rerere-declined true` |
 | Comprobar el entorno | `gh --version`, `gh auth status --json hosts`, `gh stack --version` y `gh api repos/OWNER/REPO/stacks?per_page=1` (solo leen) |
@@ -125,7 +243,7 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
 
 - [GitHub CLI](https://cli.github.com) con sesión iniciada (`gh auth login`, o *Log In…*
   desde el plugin).
-- La extensión `gh-stack` (`gh extension install github/gh-stack`), en su v0.1.1. Si falta,
+- La extensión `gh-stack` (`gh extension install github/gh-stack`), en su v0.2.1 o v0.1.1. Si falta,
   el plugin ofrece instalarla; si es otra versión, avisa.
 - IntelliJ IDEA 2026.2 o posterior, con el plugin Git activo.
 
@@ -135,7 +253,7 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
 
 - **`stack-final` es única por pila.** Al marcar una capa como final desde Stacks se quita
   de las otras capas que la tuvieran. Si la label no existe en el repositorio, se ofrece
-  crearla.
+  crearla, con el color y la descripción de *Settings*.
 - **Publicar listos pide confirmación** y enseña qué PRs cambian. La opción *Publish as
   Drafts* queda en el mismo diálogo. Para elegir PR a PR está *Publish Stack…*.
 - **El menú de una capa solo tiene acciones de esa capa.** Las de toda la pila dicen
@@ -146,7 +264,7 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
   se puede, y avisa de las de debajo que salen con ella.
 - **Renombrar solo ramas sin PR.** GitHub cierra el PR cuya rama se renombra, y un PR no
   puede cambiar de rama. Con PR, la acción se ve desactivada y lo explica. El título es otra
-  acción, *Edit Title…*.
+  acción, *Edit Title and Description…*.
 - **Menús de lista, no `JPopupMenu`**, para que cada opción enseñe su tooltip. El menú
   *Stack* de Pull Requests es del plugin GitHub: ahí la explicación y el comando solo salen
   en la barra de estado.
@@ -156,7 +274,7 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
   espera. Va sin `--git-protocol`, para no cambiar el protocolo de git del host. El token lo
   guarda gh; el plugin solo ve el código, que también queda en el Log.
 - **La versión de gh-stack se avisa, no se exige.** Una vez por sesión se mira
-  `gh stack --version`; si no es la v0.1.1, sale un aviso (uno por versión) con *Upgrade* si
+  `gh stack --version`; si no es la v0.2.1 ni la v0.1.1, sale un aviso (uno por versión) con *Upgrade* si
   es anterior. Con una posterior todo sigue igual: el JSON se lee de forma tolerante.
 - **Varios remotos**: si gh-stack no sabe cuál usar, se pregunta una vez y se recuerda por
   proyecto.

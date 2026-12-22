@@ -12,6 +12,7 @@ import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
+import com.upstack.gh.GitCommands
 import com.upstack.gh.RebaseScope
 import com.upstack.settings.UpstackConfigurable
 import com.upstack.settings.UpstackProjectSettings
@@ -23,6 +24,7 @@ import com.upstack.stack.RenameBlock
 import com.upstack.stack.ClosePlans
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.MergePlans
+import com.upstack.Notifier
 import com.upstack.stack.MissingBranch
 import com.upstack.stack.Position
 import com.upstack.stack.PrState
@@ -278,12 +280,25 @@ internal class MergeStackAction : ToolbarAction(AllIcons.Vcs.Merge) {
         val state = loaded(e) ?: return super.help(e)
         val targets = MergePlans.targets(state.snapshot, state.details)
         val top = targets.candidates.lastOrNull() ?: return super.help(e)
-        return Help(templatePresentation.description.orEmpty(), listOf(mergeCommand(e.project, top.number)))
+        return Help(templatePresentation.description.orEmpty(), labelBeforeMerge(top) + mergeCommand(e.project, top.number))
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         e.project?.let { StackFlows.mergeStack(it) }
     }
+}
+
+/**
+ * Con *Before Merge Stack, add the label…* activo en Settings y sin la label en [target]: lo que
+ * Merge Stack hace antes del merge (ver [MergePlans.calls]). Si no, nada.
+ */
+internal fun labelBeforeMerge(target: com.upstack.stack.MergeCandidate): List<String> {
+    val label = UpstackSettings.getInstance().labelBeforeMerge ?: return emptyList()
+    if (target.details.hasLabel(label.name)) return emptyList()
+    return listOf(
+        "gh label create ${label.name} --color ${label.color} --description '${label.description}' --force",
+        "gh pr edit ${target.number} --add-label ${label.name}",
+    )
 }
 
 /** `gh stack merge` con el ultimo metodo usado en el proyecto, o los tres si aun no se uso ninguno. */
@@ -383,7 +398,7 @@ internal class MergeUpToLayerAction : UpstackAction(AllIcons.Vcs.Merge) {
             return Help(message("help.merge.unavailable", name, mergeBlockText(blocker.reason)))
         }
         val prs = targets.upTo(candidate).joinToString(", ") { "#${it.number}" }
-        return Help(message("help.merge.up.to.layer", prs, targets.trunk), listOf(mergeCommand(e.project, candidate.number)))
+        return Help(message("help.merge.up.to.layer", prs, targets.trunk), labelBeforeMerge(candidate) + mergeCommand(e.project, candidate.number))
     }
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -544,47 +559,130 @@ internal class RemoveFromStackAction : MissingBranchAction(AllIcons.General.Remo
 
 // ---------------------------------------------------------------------- una pila local sin ramas
 
-/** Acciones sobre una pila local cuyas ramas ya no existen (ver StackFlows.cleanUpStaleStack). */
+/**
+ * Acciones sobre pilas locales cuyas ramas ya no existen (ver StackFlows.cleanUpStaleStack). Solo
+ * se ven si todas las pilas sobre las que actuan estan asi: las que siguen en uso no se tocan.
+ */
 internal abstract class StaleStackAction(icon: Icon? = null) : UpstackAction(icon) {
 
+    /** Las pilas elegidas sobre las que actua; vacia si no aplica. */
+    protected abstract fun entries(e: AnActionEvent): List<LocalStackEntry>
+
     override fun updateState(e: AnActionEvent) {
-        val entry = e.getData(StackDataKeys.LOCAL_STACK)
-        e.presentation.isVisible = entry != null && entry.isStale
+        val entries = entries(e)
+        e.presentation.isVisible = entries.isNotEmpty() && entries.all { it.isStale }
         e.presentation.isEnabled = e.presentation.isVisible && !busy(e.project)
     }
 
     override fun commands(e: AnActionEvent): List<String> {
-        val entry = e.getData(StackDataKeys.LOCAL_STACK) ?: return emptyList()
+        val entries = entries(e).ifEmpty { return emptyList() }
         val repository = e.project?.getServiceIfCreated(StackService::class.java)?.repository() ?: return emptyList()
-        return commands(entry, Position(repository.currentBranchName, repository.currentRevision))
+        return commands(entries, Position(repository.currentBranchName, repository.currentRevision))
     }
 
-    /** [from]: donde esta HEAD, adonde se vuelve tras olvidar la pila. */
-    protected abstract fun commands(entry: LocalStackEntry, from: Position): List<String>
+    /** [from]: donde esta HEAD, adonde se vuelve tras olvidar cada pila. */
+    protected abstract fun commands(entries: List<LocalStackEntry>, from: Position): List<String>
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        perform(project, e.getData(StackDataKeys.LOCAL_STACK) ?: return)
+        perform(project, entries(e).ifEmpty { return })
     }
 
-    protected abstract fun perform(project: Project, entry: LocalStackEntry)
+    protected abstract fun perform(project: Project, entries: List<LocalStackEntry>)
 
-    protected fun forget(entry: LocalStackEntry, from: Position): List<String> =
-        StackPlans.forget(entry.stack, from)?.calls?.let(Help::of).orEmpty()
+    protected fun forget(entries: List<LocalStackEntry>, from: Position): List<String> =
+        StackFlows.forgetPlan(entries, from)?.calls?.let(Help::of).orEmpty()
 }
 
+/** Una o varias pilas elegidas en la lista: todas se olvidan en una sola operacion. */
 internal class ForgetStackAction : StaleStackAction(AllIcons.Actions.GC) {
-    override fun commands(entry: LocalStackEntry, from: Position): List<String> = forget(entry, from)
-    override fun perform(project: Project, entry: LocalStackEntry) = StackFlows.forgetStack(project, entry)
+    override fun entries(e: AnActionEvent): List<LocalStackEntry> = e.getData(StackDataKeys.LOCAL_STACKS).orEmpty()
+
+    override fun updateState(e: AnActionEvent) {
+        super.updateState(e)
+        val count = entries(e).size
+        e.presentation.text = if (count > 1) message("action.forget.several", count) else templateText
+    }
+
+    override fun help(e: AnActionEvent): Help {
+        val count = entries(e).size
+        return if (count > 1) Help(message("action.forget.several.description", count), commands(e)) else super.help(e)
+    }
+
+    override fun commands(entries: List<LocalStackEntry>, from: Position): List<String> = forget(entries, from)
+    override fun perform(project: Project, entries: List<LocalStackEntry>) = StackFlows.forgetStacks(project, entries)
 }
 
-/** Lo que propone el dialogo de pila nueva: olvidarla, recuperar sus ramas y `gh stack init`. */
+/** Lo que propone el dialogo de pila nueva: olvidarla, recuperar sus ramas y `gh stack init`. Solo una pila. */
 internal class RecreateStackAction : StaleStackAction(AllIcons.Actions.Restart) {
-    override fun commands(entry: LocalStackEntry, from: Position): List<String> =
-        forget(entry, from) + Help.of(StackPlans.restore(entry.restorable).calls) +
-            Help.gh(GhCommands.init(entry.stack.branches, "BASE"))
+    override fun entries(e: AnActionEvent): List<LocalStackEntry> = listOfNotNull(e.getData(StackDataKeys.LOCAL_STACK))
 
-    override fun perform(project: Project, entry: LocalStackEntry) = StackFlows.initStack(project, prefill = entry.stack)
+    override fun commands(entries: List<LocalStackEntry>, from: Position): List<String> {
+        val entry = entries.single()
+        return forget(entries, from) + Help.of(StackPlans.restore(entry.restorable).calls) +
+            Help.gh(GhCommands.init(entry.stack.branches, "BASE"))
+    }
+
+    override fun perform(project: Project, entries: List<LocalStackEntry>) = StackFlows.initStack(project, prefill = entries.single().stack)
+}
+
+// ---------------------------------------------------------------------- una pila local con ramas
+
+/**
+ * *Close Stack…* en la fila de una pila de la lista, con ramas (ver StackFlows.closeFromList).
+ * La fila es la pila, asi que aqui si va una accion de pila entera; en las capas no se ve, ni
+ * con varias filas elegidas. Sin una capa local solo suya, desactivada y la ayuda dice por que.
+ */
+internal class CloseLocalStackAction : UpstackAction(AllIcons.Actions.Cancel) {
+
+    override fun updateState(e: AnActionEvent) {
+        val entry = e.getData(StackDataKeys.LOCAL_STACK)
+        e.presentation.isVisible = entry != null && !entry.isStale
+        // Con un rebase parado a medias no, como en la barra: las ramas estan a medio reescribir.
+        val rebasing = e.project?.getServiceIfCreated(StackService::class.java)?.state?.value?.repo?.stackRebaseInProgress == true
+        e.presentation.isEnabled = e.presentation.isVisible && entry != null && !busy(e.project) && !rebasing &&
+            StackFlows.closeFromListTarget(entry, currentBranch(e)) != null
+    }
+
+    override fun help(e: AnActionEvent): Help {
+        val entry = e.getData(StackDataKeys.LOCAL_STACK) ?: return super.help(e)
+        val current = currentBranch(e)
+        val target = StackFlows.closeFromListTarget(entry, current)
+        return when {
+            target == null && entry.remoteOnlyBranches.any { it !in entry.sharedBranches } -> Help(message("help.close.local.remote"))
+            target == null -> Help(message("help.close.local.blocked"))
+            target == current -> Help(message("help.close.local.here", target), closeCommands(entry))
+            else -> Help(message("help.close.local.switch", target), listOf(Help.checkout(target)) + closeCommands(entry))
+        }
+    }
+
+    /**
+     * Lo que propone despues el dialogo de cerrar, con lo que se sabe sin abrir la pila: sus PRs y
+     * en que remoto estan sus ramas se leen al abrirla. Las capas que son base de otra pila no se borran.
+     */
+    private fun closeCommands(entry: LocalStackEntry): List<String> {
+        val deletable = entry.stack.branches.filter { it !in entry.sharedBranches }
+        val local = deletable.filter { it in entry.localBranches }
+        return listOf(
+            Help.gh(GhCommands.unstack()),
+            Help.gh(GhCommands.closePr("PR", null)),
+            Help.git(GitCommands.deleteRemoteBranches("REMOTE", deletable)),
+        ) + if (local.isEmpty()) emptyList() else listOf(
+            Help.git(GitCommands.switch(entry.stack.trunk)),
+            Help.git(GitCommands.deleteBranches(local)),
+        )
+    }
+
+    /** La rama actual del repositorio que ensena la ventana. */
+    private fun currentBranch(e: AnActionEvent): String? {
+        val service = e.project?.getServiceIfCreated(StackService::class.java) ?: return null
+        return (service.state.value.repo?.let(service::repositoryFor) ?: service.repository())?.currentBranchName
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        StackFlows.closeFromList(project, e.getData(StackDataKeys.LOCAL_STACK)?.takeUnless { it.isStale } ?: return)
+    }
 }
 
 // ---------------------------------------------------------------------- un PR (Stacks y Pull Requests)
@@ -633,9 +731,78 @@ internal class OpenPrAction : PrAction(AllIcons.General.Web) {
     override fun perform(project: Project, target: PrTarget) = BrowserUtil.browse(target.url)
 }
 
+internal class ReviewChangesAction : PrAction(AllIcons.Actions.Diff) {
+    override val needsIdle: Boolean get() = false
+    override fun commands(target: PrTarget): List<String> = listOf(
+        Help.gh(GhCommands.prRevisions(target.url)),
+        Help.gh(GhCommands.prFiles(target.github, target.number)),
+        Help.gh(GhCommands.reviewThreads(target.github, target.number)),
+    )
+    override fun perform(project: Project, target: PrTarget) = StackFlows.showReviewChanges(project, target)
+}
+
+/**
+ * La ventana con las conversaciones de revision del PR, una por una, para copiarlas con su
+ * archivo, lineas y codigo (ver ReviewCommentsDialog). Solo lee: no espera a la escritura en curso.
+ */
+internal class ReviewCommentsAction : PrAction(AllIcons.General.Balloon) {
+    override val needsIdle: Boolean get() = false
+    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.reviewThreads(target.github, target.number)))
+    override fun perform(project: Project, target: PrTarget) = StackFlows.showReviewComments(project, target)
+}
+
+/**
+ * La ventana con los checks del PR: por que fallo cada uno, volver a lanzarlo (solo GitHub
+ * Actions) y su pagina (ver ChecksDialog). Abrirla solo lee: no espera a la escritura en curso.
+ */
+internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
+    override val needsIdle: Boolean get() = false
+
+    /** Sin ningun check en el ultimo commit no hay nada que ensenar; sin datos de GitHub aun, se ofrece. */
+    override fun isVisible(target: PrTarget): Boolean = target.details?.let { it.checks != null } ?: true
+
+    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(StackFlows.checksCommand(target)))
+
+    override fun perform(project: Project, target: PrTarget) = StackFlows.showChecks(project, target)
+}
+
 internal class CopyPrLinkAction : PrAction(AllIcons.Actions.Copy) {
     override val needsIdle: Boolean get() = false
     override fun perform(project: Project, target: PrTarget) = CopyPasteManager.getInstance().setContents(StringSelection(target.url))
+}
+
+/** Solo en Pull Requests (la rama sale de la lista): cambia a la rama de origen del PR con el checkout del IDE. */
+internal class CheckoutPrBranchAction : PrAction(AllIcons.Actions.CheckOut) {
+
+    override fun isVisible(target: PrTarget): Boolean = target.listBranch != null && isOpen(target)
+
+    override fun updateText(e: AnActionEvent, target: PrTarget) {
+        if (!e.presentation.isVisible) return
+        val repository = e.project?.getServiceIfCreated(StackService::class.java)?.repositoryFor(target.github)
+        if (repository == null) e.presentation.isVisible = false
+        else if (repository.currentBranchName == target.listBranch) e.presentation.isEnabled = false
+    }
+
+    override fun commands(target: PrTarget): List<String> = listOfNotNull(target.listBranch?.let(Help::checkout))
+
+    override fun perform(project: Project, target: PrTarget) {
+        val branch = target.listBranch ?: return
+        val service = StackService.getInstance(project)
+        val repository = service.repositoryFor(target.github)
+        if (repository == null) {
+            Notifier.error(project, message("op.checkout.branch", branch), message("checkout.no.repository", target.github.cliName))
+            return
+        }
+        service.checkout(repository, branch)
+    }
+}
+
+internal class CopyPrBranchAction : PrAction(AllIcons.Actions.Copy) {
+    override val needsIdle: Boolean get() = false
+    override fun isVisible(target: PrTarget): Boolean = target.listBranch != null
+    override fun perform(project: Project, target: PrTarget) {
+        CopyPasteManager.getInstance().setContents(StringSelection(target.listBranch ?: return))
+    }
 }
 
 internal class MarkReadyAction : PrAction(AllIcons.Actions.Checked) {
@@ -677,7 +844,7 @@ internal class ChangePrBaseAction : PrAction(AllIcons.Actions.Edit) {
 }
 
 internal class EditTitleAction : PrAction(AllIcons.Actions.Edit) {
-    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.editTitle(target.url, "TITLE")))
+    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.editTitle(target.url, "TITLE")), Help.gh(GhCommands.editPr(target.url, null, "TITLE", "BODY")))
     override fun perform(project: Project, target: PrTarget) = StackFlows.editTitle(project, target)
 }
 

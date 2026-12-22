@@ -84,7 +84,11 @@ def node(branch, pr, base):
         "state": pr.get("state", "OPEN"),
         "isDraft": pr.get("draft", False),
         "reviewDecision": pr.get("review"),
+        "headRefName": branch,
         "baseRefName": pr.get("baseRefName", base),
+        "author": {"login": pr.get("author", DATA["account"]["login"])},
+        "createdAt": "2026-10-%02dT09:00:00Z" % (pr["number"] - 465),
+        "reviewThreads": {"totalCount": pr.get("threads", 0)},
         "additions": pr.get("additions", additions),
         "deletions": pr.get("deletions", deletions),
         "changedFiles": files,
@@ -108,6 +112,65 @@ def stack_order():
             below[b["branch"]] = prev
             prev = b["branch"]
     return below
+
+
+def published():
+    """The published layers as GitHub has them, from the base up: (branch, pull request, base)."""
+    below, pulls = stack_order(), prs()
+    return [(b, pulls[b], below[b]) for b in below if b in pulls]
+
+
+# ---------------------------------------------------------------- the page of a pull request
+PAGE = DATA["page"]
+
+
+def ago(hours, seconds=0):
+    """A date relative to now, so the page always says the same."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 3600 + seconds))
+
+
+def page_comment(id, comment, **more):
+    return dict({"id": id, "url": f"https://github.com/{REPO}/pull/{PAGE['number']}#{id}", "body": comment["body"],
+                 "author": {"__typename": "User", "login": comment["author"]}, "authorAssociation": "MEMBER",
+                 "lastEditedAt": None, "viewerCanUpdate": comment["author"] == DATA["account"]["login"], "isMinimized": False,
+                 "minimizedReason": None, "reactionGroups": [], "createdAt": ago(comment["hoursAgo"])}, **more)
+
+
+def page_overview():
+    branch, pr, base = next(l for l in published() if l[1]["number"] == PAGE["number"])
+    people = lambda logins: [{"login": l} for l in logins]
+    layers = [l[1]["number"] for l in published()]
+    page = dict(node(branch, pr, base), id="PR_demo", body=PAGE["body"], locked=False, isArchived=False,
+                stack={"number": 485, "size": len(layers)}, stackEntry={"position": layers.index(PAGE["number"]) + 1},
+                baseRef={"branchProtectionRule": {"requiredApprovingReviewCount": 1, "requiresConversationResolution": False}, "rules": {"nodes": []}},
+                author={"__typename": "User", "login": DATA["account"]["login"]}, createdAt=ago(PAGE["hoursAgo"]),
+                lastEditedAt=None, editor=None, viewerCanUpdate=True, viewerCanClose=True, viewerCanReopen=True,
+                reactionGroups=[{"content": "ROCKET", "viewerHasReacted": False, "reactors": {"totalCount": 2}}],
+                assignees={"nodes": people(PAGE["assignees"])}, milestone=None, reviewRequests={"nodes": []})
+    approved = {"nodes": [{"state": "APPROVED", "author": {"login": l}} for l in PAGE["reviewers"]]}
+    page.update(latestReviews=approved, opinions=approved,
+                comments={"totalCount": len(PAGE["comments"]), "nodes": [page_comment(f"issuecomment-{i}", c) for i, c in enumerate(PAGE["comments"])]},
+                reviews={"totalCount": 1, "nodes": [page_comment("review-1", {"author": PAGE["reviewers"][0], "hoursAgo": 2, "body": ""}, state="APPROVED", submittedAt=ago(2))]},
+                closingIssuesReferences={"nodes": []},
+                participants={"totalCount": len(PAGE["participants"]), "nodes": people(PAGE["participants"])},
+                ready={"nodes": []}, requests={"nodes": [{"createdAt": ago(20)}]}, deployed={"nodes": []})
+    return {"data": {"viewer": {"login": DATA["account"]["login"]}, "repository": {"pullRequest": page}}}
+
+
+def page_checks():
+    contexts = [{"__typename": "CheckRun", "name": c["name"], "status": "COMPLETED", "conclusion": "SUCCESS", "title": None,
+                 "startedAt": ago(6), "completedAt": ago(6, c["seconds"]), "isRequired": c["required"],
+                 "detailsUrl": f"https://github.com/{REPO}/actions/runs/1/job/{i}",
+                 "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": c["workflow"]}}}} for i, c in enumerate(PAGE["checks"])]
+    rollup = {"contexts": {"nodes": contexts, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+    return [{"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}}}}]
+
+
+def page_threads():
+    thread = PAGE["thread"]
+    comments = [page_comment(f"discussion_r{i}", c, diffHunk=thread["diffHunk"]) for i, c in enumerate(thread["comments"])]
+    return [{"id": "T1", "path": thread["path"], "line": thread["line"], "startLine": None, "originalLine": thread["line"], "originalStartLine": None,
+             "diffSide": "RIGHT", "isOutdated": False, "isResolved": False, "comments": {"totalCount": len(comments), "nodes": comments}}]
 
 
 # ---------------------------------------------------------------- gh stack
@@ -138,6 +201,32 @@ if args[:1] == ["stack"]:
 # ---------------------------------------------------------------- gh api
 if args[:2] == ["api", "graphql"]:
     query = next((a[6:] for a in args if a.startswith("query=")), "")
+    if "pullRequests(states" in query:
+        layers = published()
+        nodes = []
+        for i, (branch, pr, base) in enumerate(layers):
+            nodes.append(dict(node(branch, pr, base), stack={"number": 485, "size": len(layers)}, stackEntry={"position": i + 1}))
+        nodes += [dict(node(pr["head"], pr, "main"), stack=None, stackEntry=None) for pr in DATA["otherPulls"]]
+        for n in nodes:
+            n["labels"]["labelPageInfo"] = {"hasNextPage": False}
+            n["assignees"] = {"nodes": [], "assigneePageInfo": {"hasNextPage": False}}
+        nodes.sort(key=lambda n: -n["number"])
+        page = {"nodes": nodes, "pageInfo": {"hasNextPage": False}}
+        done(json.dumps({"data": {"repository": {"pullRequests": page}}}) + "\n")
+    if "entries(first" in query:
+        layers = published()
+        entries = [{"position": i + 1, "pullRequest": node(*layer)} for i, layer in enumerate(layers)]
+        stack = {"number": 485, "size": len(layers), "baseRefName": "main", "entries": {"nodes": entries}}
+        done(json.dumps({"data": {"repository": {"pullRequest": {"stack": stack}}}}) + "\n")
+    if "latestOpinionatedReviews" in query:
+        done(json.dumps(page_overview()) + "\n")
+    if "isRequired(pullRequestNumber" in query:
+        done(json.dumps(page_checks()) + "\n")
+    if "projectItems" in query:
+        done(json.dumps({"data": {"repository": {"pullRequest": {"projectItems": {"nodes": []}}}}}) + "\n")
+    if "reviewThreads(first" in query:
+        threads = {"nodes": page_threads() if f"number={PAGE['number']}" in args else [], "pageInfo": {"hasNextPage": False}}
+        done(json.dumps([{"data": {"repository": {"pullRequest": {"reviewThreads": threads}}}}]) + "\n")
     if "pullRequest(number" in query:
         wanted = [int(n) for n in re.findall(r"pullRequest\(number: (\d+)\)", query)]
         below = stack_order()
@@ -154,6 +243,15 @@ if args[:1] == ["api"] and len(args) > 1:
     path = args[1]
     if re.match(r"repos/[^/]+/[^/]+/stacks\?per_page=1$", path):
         done("[]\n")
+    compare = re.match(r"repos/[^/]+/[^/]+/compare/(\w+)\.\.\.(\w+)\?", path)
+    if compare:
+        done(json.dumps({"merge_base_commit": {"sha": git("merge-base", *compare.groups())}}) + "\n")
+    files = re.match(r"repos/[^/]+/[^/]+/pulls/(\d+)/files", path)
+    if files:
+        branch, _, base = next(l for l in published() if l[1]["number"] == int(files.group(1)))
+        status = {"A": "added", "M": "modified", "D": "removed"}
+        rows = [l.split("\t") for l in git("diff", "--no-renames", "--name-status", f"{base}...{branch}").splitlines()]
+        done(json.dumps([[{"filename": name, "status": status[s]} for s, name in rows]]) + "\n")
     if re.match(r"repos/[^/]+/[^/]+/stacks/\d+$", path):
         done('{"message":"Not Found","status":"404"}\n', 1, "gh: Not Found (HTTP 404)\n")
     done("", 1, "demo: gh api %s needs GitHub\n" % path)
@@ -175,6 +273,12 @@ if args[:3] == ["auth", "login", "--web"]:
 if args[:2] == ["label", "list"]:
     done(json.dumps([{"name": n, "color": l["color"], "description": l["description"]}
                      for n, l in DATA["labels"].items()]) + "\n")
+
+if args[:2] == ["pr", "view"] and "baseRefOid,headRefOid,changedFiles" in args:
+    number = int(args[2].rsplit("/", 1)[1])
+    branch, _, base = next(l for l in published() if l[1]["number"] == number)
+    done(json.dumps({"baseRefOid": git("rev-parse", base), "headRefOid": git("rev-parse", branch),
+                     "changedFiles": size(branch, base)[2]}) + "\n")
 
 if args[:2] == ["pr", "view"] and "labels" in args:
     number = int(re.search(r"(\d+)$", args[2]).group(1)) if len(args) > 2 and re.search(r"(\d+)$", args[2]) else 0
