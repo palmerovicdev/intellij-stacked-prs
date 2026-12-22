@@ -507,7 +507,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
     // ---------------------------------------------------------------- escritura
 
     fun execute(operation: Operation): Job = cs.launch {
-        if (!writeLock.tryLock()) {
+        // El argumento, escrito: sin el, lo que se compila contra 2026.3 no existe en 2026.2
+        // (BinaryCompatibilityTest). Igual en cada `Job.cancel(null)`.
+        if (!writeLock.tryLock(null)) {
             Notifier.warning(project, operation.title, message("operation.busy", _running.value.orEmpty()))
             return@launch
         }
@@ -557,7 +559,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                 repository?.let(::syncIde)
             }
             _running.value = null
-            writeLock.unlock()
+            writeLock.unlock(null)
             requestRefresh()
         }
         // Despues de syncIde: el dialogo espera al repaso de cambios que ve los conflictos nuevos.

@@ -251,7 +251,7 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
     }
 
     override fun dispose() {
-        jobs.forEach { it.cancel() }
+        jobs.forEach { it.cancel(null) }
         super.dispose()
     }
 

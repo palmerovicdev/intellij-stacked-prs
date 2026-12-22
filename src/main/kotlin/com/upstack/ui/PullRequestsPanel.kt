@@ -447,7 +447,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     private fun refresh(clear: Boolean = false) {
-        load?.cancel()
+        load?.cancel(null)
         val repository = service.repository()
         val root = repository?.root?.path
         val github = repository?.let(service::githubOf)
@@ -486,7 +486,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val repository = service.repository() ?: return
         val github = service.githubOf(repository) ?: return
         if (repository.root.path != shownRoot || github != shownGithub) return refresh()
-        load?.cancel()
+        load?.cancel(null)
         fetch(repository, github, after)
     }
 

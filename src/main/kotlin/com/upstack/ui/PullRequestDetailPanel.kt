@@ -244,7 +244,7 @@ internal class PullRequestDetailPanel(
     /** [quiet]: the one of every 30 seconds, which says nothing while it reads. */
     private fun reload(quiet: Boolean = false, withProjects: Boolean = false) {
         val version = ++generation
-        loadJob?.cancel()
+        loadJob?.cancel(null)
         if (!quiet) status.text = message("page.loading")
         loadJob = scope.launch {
             val github = openedWith.github

@@ -103,6 +103,12 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.16.1 &mdash; Works on 2026.2 again</h3>
+            <ul>
+              <li><b>IntelliJ IDEA 2026.2.</b> 0.16.0 failed there with <code>NoSuchMethodError</code> when
+                running any stack operation, refreshing the pull requests or closing some dialogs.</li>
+              <li>No more deprecated platform API.</li>
+            </ul>
             <h3>0.16.0 &mdash; Every pull request of the repository, and its stack</h3>
             <ul>
               <li><b>Pull Requests tab.</b> The pull requests of the repository as cards: state, author,

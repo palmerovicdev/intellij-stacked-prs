@@ -8,6 +8,7 @@ import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.HtmlGenerator
+import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 import java.net.URI
@@ -27,7 +28,7 @@ object ReviewMarkdown {
      */
     fun html(body: String, repository: String? = null): String {
         val text = body.replace("\r\n", "\n").trimEnd()
-        val tree = MarkdownParser(Flavour).buildMarkdownTreeFromString(text)
+        val tree = MarkdownParser(Flavour, true, CancellationToken.NonCancellable).buildMarkdownTreeFromString(text as CharSequence)
         // The task list boxes: the generator writes them as form fields (raw HTML ones were dropped already).
         // Its links keep their address only when it is a web one: not a path, `//host` or `#`.
         return HtmlGenerator(text, tree, Flavour, false).generateHtml()

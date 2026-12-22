@@ -6,8 +6,30 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class EnvironmentTest {
+
+    @Test
+    fun `the first executable file of the PATH`() {
+        val root = Files.createTempDirectory("upstack-path").toRealPath()
+        try {
+            val dirs = listOf("missing", "folder", "plain", "first", "second").map(root::resolve)
+            val (_, folder, plain, first, second) = dirs
+            dirs.drop(1).forEach(Files::createDirectory)
+            Files.createDirectory(folder.resolve("gh"))
+            Files.createFile(plain.resolve("gh"))
+            listOf(first, second).forEach { assertTrue(Files.createFile(it.resolve("gh")).toFile().setExecutable(true)) }
+
+            assertEquals(first.resolve("gh"), GhCli.findOnPath("gh", dirs.joinToString(File.pathSeparator)))
+            assertNull(GhCli.findOnPath("git", dirs.joinToString(File.pathSeparator)))
+            assertNull(GhCli.findOnPath("gh", ""))
+            assertNull(GhCli.findOnPath("gh", null))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
 
     @Test
     fun `versions as gh and gh-stack print them`() {

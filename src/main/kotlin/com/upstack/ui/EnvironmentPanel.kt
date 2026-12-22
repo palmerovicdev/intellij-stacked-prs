@@ -53,7 +53,7 @@ internal class EnvironmentPanel(
 
     /** Lanza la comprobacion; una en curso se descarta. */
     fun check() {
-        job?.cancel()
+        job?.cancel(null)
         removeAll()
         add(JBLabel(message("environment.checking"), AnimatedIcon.Default(), JBLabel.LEADING))
         refresh()
@@ -66,7 +66,7 @@ internal class EnvironmentPanel(
     }
 
     fun dispose() {
-        job?.cancel()
+        job?.cancel(null)
     }
 
     /** Para los tests: cada linea tal y como se lee, con sus enlaces detras de `|`. */

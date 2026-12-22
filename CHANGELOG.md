@@ -3,6 +3,13 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.16.1 — Compatible otra vez con la 2026.2
+
+- **IntelliJ IDEA 2026.2.** La 0.16.0 fallaba ahí con `NoSuchMethodError` al ejecutar cualquier
+  operación de la pila, al refrescar los pull requests o al cerrar algunos diálogos.
+- Sin las API obsoletas de la plataforma que avisaba el Marketplace: buscar `gh` en el PATH, abrir
+  el md de un PR en el editor y leer el Markdown de los comentarios.
+
 ## 0.16.0 — Todos los PRs del repositorio, y su pila
 
 - **Pestaña Pull Requests.** Los PRs del repositorio en tarjetas: estado, autor, rama, review,

@@ -92,7 +92,7 @@ internal class LoginDialog(project: Project, private val host: String) : DialogW
     }.apply { preferredSize = JBUI.size(WIDTH, preferredSize.height) }
 
     override fun dispose() {
-        job.cancel()
+        job.cancel(null)
         super.dispose()
     }
 

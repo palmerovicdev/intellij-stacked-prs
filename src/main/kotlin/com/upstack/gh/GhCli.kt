@@ -92,9 +92,18 @@ object GhCli {
             configured(configured)?.let { return it }
         }
         val name = if (SystemInfo.isWindows) "${tool.command}.exe" else tool.command
-        PathEnvironmentVariableUtil.findInPath(name)?.let { return it.toPath() }
+        findOnPath(name, PathEnvironmentVariableUtil.getPathVariableValue())?.let { return it }
         return FALLBACK_DIRS.map { Path.of(it, tool.command) }.firstOrNull(Files::isExecutable)
     }
+
+    /**
+     * El primer ejecutable [name] de las carpetas de [pathVariable]. A mano porque `findInPath` de la
+     * plataforma desaparecera y su sustituto es experimental.
+     */
+    internal fun findOnPath(name: String, pathVariable: String?): Path? =
+        PathEnvironmentVariableUtil.getPathDirs(pathVariable.orEmpty()).asSequence()
+            .mapNotNull { dir -> runCatching { Path.of(dir, name) }.getOrNull() }
+            .firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
 
     /** [path] si es un ejecutable; null si esta vacia o no lo es (ni siquiera una ruta). */
     fun configured(path: String): Path? =
