@@ -25,6 +25,8 @@ class FakeGh(private val dir: Path) {
     val executable: Path = dir.resolve("gh")
     private val rules: Path = dir.resolve("rules")
     private val calls: Path = dir.resolve("calls")
+    // Un fichero por proceso, con su pid por nombre.
+    private val running: Path = dir.resolve("running").createDirectories()
     private var next = 0
     private var nextFallback = 0
 
@@ -97,6 +99,16 @@ class FakeGh(private val dir: Path) {
         return Rule(rule)
     }
 
+    /** Espera a que acaben los procesos en marcha: sus hilos de lectura contarian como perdidos al cerrar el test. */
+    fun awaitExit(timeoutMs: Long = 3_000) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val alive = running.toFile().list().orEmpty().any { pid -> ProcessHandle.of(pid.toLong()).map(ProcessHandle::isAlive).orElse(false) }
+            if (!alive) return
+            Thread.sleep(20)
+        }
+    }
+
     /** Todas las llamadas, en orden, cada una con sus argumentos. */
     fun calls(): List<List<String>> =
         if (!calls.exists()) emptyList()
@@ -119,10 +131,10 @@ class FakeGh(private val dir: Path) {
         |dir='$dir'
         |key=''
         |for a in "${'$'}@"; do key+="${'$'}a"${'$'}'\x1f'; done
-        |# De una en una: una llamada larga se escribe a trozos y se mezclaria con otra a la vez.
-        |until mkdir "${'$'}dir/calls.lock" 2>/dev/null; do sleep 0.01; done
-        |printf '%s\x1e' "${'$'}key" >> "${'$'}dir/calls"
-        |rmdir "${'$'}dir/calls.lock"
+        |# Entera y de una vez (cat): printf parte una llamada larga y se mezclaria con otra a la vez.
+        |# Sin cerrojo: un gh cancelado con el cerrojo cogido dejaria esperando a todos los demas.
+        |printf '%s\x1e' "${'$'}key" > "${'$'}dir/running/${'$'}${'$'}"
+        |cat "${'$'}dir/running/${'$'}${'$'}" >> "${'$'}dir/calls"
         |for rule in "${'$'}dir"/rules/*/; do
         |  expected=${'$'}(<"${'$'}rule/args")
         |  if [[ -f "${'$'}rule/prefix" ]]; then

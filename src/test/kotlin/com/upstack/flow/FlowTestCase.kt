@@ -132,6 +132,7 @@ abstract class FlowTestCase : HeavyPlatformTestCase() {
             UpstackSettings.getInstance().refreshIntervalSeconds = previousRefreshInterval
             UpstackSettings.getInstance().prTemplates = previousTemplates
             UpstackSettings.getInstance().prTextInFile = previousTextInFile
+            gh.awaitExit()
         } catch (e: Throwable) {
             addSuppressedException(e)
         } finally {
