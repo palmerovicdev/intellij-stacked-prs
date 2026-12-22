@@ -394,6 +394,25 @@ def _():
                        "even if the stack is not on your machine.", right, col, 96, after=after) + pieces
 
 
+
+# 12 --------------------------------------------------------------- the page of a pull request
+@slide("12-a-pull-request-without-the-browser", glow=(PURPLE, BLUE))
+def _():
+    x, y, w, h = island(name="page-window")
+    s = min((H - 2 * 40) / h, 660 / w)
+    top = (H - h * s) / 2
+    right = M + w * s + 44
+    col = W - M - right
+    tx, ty, tw, th = GEOM["page-thread"]
+    ts = col / tw
+    after = caption("Reply and resolve on the code", right, 380) + \
+        shot("20-pull-request-thread", tx, ty, tw, th, s=ts, left=right, top=406, radius=8)
+    return header_side("The whole pull<br>request, without<br>the browser",
+                       "What it needs to merge, checks, description and every comment. Comment, review or close it "
+                       "from here. It refreshes every 30 seconds.", right, col, 96, title_lines=3, after=after) + \
+        shot("19-pull-request-page", x, y, w, h, s=s, left=M, top=top)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])
     for name, kw, fn in SLIDES:

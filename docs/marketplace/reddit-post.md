@@ -24,11 +24,13 @@ Here's everything it does. It's a long list, sorry 😅
 
 - A **Pull Requests** tab with every PR of the repo as a card: review, CI, conflicts, size, labels and review conversations. Search, filters and sorting included.
 - A PR that's in a stack shows **1/4**, like on GitHub. Click it to see all the layers and check out any of them, **even if you don't have that stack locally**. Great for reviewing someone else's.
-- Each PR opens in its own tab, with its files and the review conversations next to their lines.
+- Double-click a PR and you get **its GitHub page in a tab**: what it still needs to merge, checks, description, every comment and review conversation, reviewers, labels… Comment, reply, resolve, approve or close it right there. It refreshes every 30 seconds and never touches what you're typing.
 - **Copy Review Comments…**: the conversations one by one, with their code, to resolve them or copy them as Markdown into your assistant.
 - **Checks**: click the badge to see each step of a GitHub Actions job with its log, copy the failure or re-run it.
 
 [📷 11-every-pull-request-and-its-stack.png]
+
+[📷 12-a-pull-request-without-the-browser.png]
 
 ## Starting a stack
 
@@ -125,7 +127,7 @@ If you use IntelliJ's own *Pull Requests* tool window, its list and details get 
 - Needs the [GitHub CLI](https://cli.github.com), signed in, and the `gh-stack` extension (`gh extension install github/gh-stack`). The plugin offers to install it if it's missing.
 - Your repository needs GitHub's stacked pull requests. *Check* tells you if it doesn't have them.
 - No internal IntelliJ APIs: the build fails if the Plugin Verifier finds any internal, deprecated or experimental API, so it shouldn't break on the next IDE update.
-- Tested with 460+ unit and flow tests that run the real git against a fake `gh`.
+- Tested with 490+ unit and flow tests that run the real git against a fake `gh`.
 - **Free.**
 
 **Install:** *Settings → Plugins → Marketplace*, search for Upstack

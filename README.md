@@ -87,7 +87,9 @@ is approved, why did the rebase stop.
   what it still needs to merge, its checks, conversations and approvals, the description, every
   comment and review, and its reviewers, assignees, labels, projects and milestone. Comment,
   reply, resolve, react, review or close it from there. While the tab is open it refreshes every
-  30 seconds, without touching what you are writing.
+  30 seconds, without touching what you are writing. **Details** folds its side column.
+
+![The tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
 
 ### Start a stack, add layers
 

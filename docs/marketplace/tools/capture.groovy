@@ -445,6 +445,53 @@ Thread.start("upstack-shots") {
             pause(1000)
         }
 
+        step("page of a pull request") {
+            def cm = tw.contentManager
+            edt {
+                def screen = frame.graphicsConfiguration.bounds
+                frame.setSize(1280, (int) Math.min(864, screen.height - 100))
+                cm.setSelectedContent(cm.contents.find { it.displayName == "Pull Requests" })
+                tw.stretchWidth(300)
+            }
+            def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+            for (int i = 0; i < 40 && !(edt { prs()?.model?.size }); i++) pause(500)
+            def l = prs()
+            def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 482 } }
+            def method = { Object o, String name -> def m = (o.getClass().methods + o.getClass().declaredMethods).find { it.name.startsWith(name) }; m.accessible = true; m }
+            def fn = java.lang.reflect.Proxy.newProxyInstance(CL, [cls("kotlin.jvm.functions.Function0")] as Class[], { p, m, a -> null } as java.lang.reflect.InvocationHandler)
+            def targets = cls("com.upstack.actions.PrTarget").getField("Companion").get(null)
+            def target = method(targets, "fromPullRequest").invoke(targets, pr, fn)
+            def opener = cls("com.upstack.ui.StackToolWindow").getField("INSTANCE").get(null)
+            def page = { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" } }
+            edt {
+                method(opener, "showPullRequest").invoke(opener, project, pr, target)
+                // Initials, not the pictures of whoever has these logins on GitHub: set before anything asks for one.
+                def icons = field(field(page(), "avatars"), "icons")
+                def make = cls("com.upstack.ui.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
+                make.accessible = true
+                ["sam-rivera", "noa-lin", "teo-marsh"].each { icons[it] = make.newInstance(it, null, 20, fn) }
+            }
+            for (int i = 0; i < 40 && !(edt { field(page(), "page").visible }); i++) pause(500)
+            pause(1000)
+            say("page opens at ${edt { all(page()).find { it instanceof JViewport }.viewPosition.y }}")
+            say("page: ${edt { field(page(), 'status').text }}")
+            def tile = edt { all(page()).find { it.getClass().simpleName == "Tile" && it.part.name() == "CHECKS" } }
+            edt { method(tile, "toggle").invoke(tile) }
+            pause(1500)
+            geom("page-window", toolRect())
+            shot("19-pull-request-page", frame)
+            def slot = edt { field(page(), "items")["T1"] }
+            edt { slot.scrollRectToVisible(new Rectangle(0, 0, slot.width, slot.height)) }
+            pause(1000)
+            geom("page-thread", edt { rectIn(slot, frame.rootPane) })
+            shot("20-pull-request-thread", frame)
+            edt {
+                cm.removeContent(cm.contents.find { it.displayName == "#482" }, true)
+                cm.setSelectedContent(cm.contents.find { it.displayName == "Stack" })
+            }
+            mainLayout()
+        }
+
         step("toolbar tooltip") {
             def button = toolbarButton("Upstack.PublishDraft")
             say("publish draft button: $button")

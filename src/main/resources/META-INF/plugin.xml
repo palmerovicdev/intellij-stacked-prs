@@ -16,9 +16,11 @@
                 changing branch.</li>
             <li><b>Pull Requests tab</b>: every pull request of the repository as a card, with search,
                 filters and sorting. One that is in a stack shows where (<i>1/4</i>): click it to see
-                every layer as on GitHub and check out any of them, even if the stack is not on your machine.
-                Each pull request opens in its own tab, with its files and the review conversations
-                next to their lines.</li>
+                every layer as on GitHub and check out any of them, even if the stack is not on your machine.</li>
+            <li><b>A pull request without the browser</b>: double-click a card to open it in its own tab,
+                laid out like its GitHub page: what it needs to merge, its checks, the description, every
+                comment and conversation, reviewers, labels and more. Comment, reply, resolve, review or
+                close it there. It refreshes every 30 seconds while it is open.</li>
             <li><b>Start a stack</b>, <b>add a layer</b> on top (a new branch or an existing
                 one, local or remote, optionally committing your changes), <b>publish</b> choosing layer by layer which pull requests are ready for
                 review and the title of the new ones, a single layer from its menu, or in one go as <b>drafts</b>

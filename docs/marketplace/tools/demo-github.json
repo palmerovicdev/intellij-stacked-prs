@@ -55,6 +55,31 @@
     {"number": 476, "head": "cart/keep-after-login", "title": "Keep the cart after signing in", "author": "teo-marsh",
      "review": "REVIEW_REQUIRED", "checks": "FAILURE", "labels": ["bug"], "additions": 31, "deletions": 9}
   ],
+  "page": {
+    "number": 482,
+    "hoursAgo": 26,
+    "body": "Refunds go back in the currency the customer paid in, whatever currency the refund was asked in.\n\n### What changes\n\n- `convert()` takes an amount to another currency and rounds **once**, at the end.\n- `PaymentService.refund` converts before calling the gateway, instead of failing with *currency mismatch*.\n\n### How to check\n\n1. Pay an order in EUR and refund 10 USD: the gateway gets the amount in EUR.\n2. Builds on #481, which adds `Money`.",
+    "reviewers": ["noa-lin"],
+    "assignees": ["sam-rivera"],
+    "participants": ["sam-rivera", "noa-lin", "teo-marsh"],
+    "comments": [
+      {"author": "teo-marsh", "hoursAgo": 5, "body": "Tried it on staging with an order in GBP: the refund matches to the penny. 🎉"}
+    ],
+    "thread": {
+      "path": "src/shared/exchange-rates.ts",
+      "line": 13,
+      "diffHunk": "@@ -0,0 +8,7 @@\n+export async function convert(amount: Money, to: Currency, rates: RateSource) {\n+  if (amount.currency === to) {\n+    return amount;\n+  }\n+  const rate = await rates.rate(amount.currency, to);\n+  return Money.of(amount.toNumber() * rate, to);",
+      "comments": [
+        {"author": "noa-lin", "hoursAgo": 4, "body": "Does `Money.of` round half up here? The gateway does."},
+        {"author": "sam-rivera", "hoursAgo": 3, "body": "Yes, and there is a test for it in the layer below, #481."}
+      ]
+    },
+    "checks": [
+      {"workflow": "CI", "name": "test", "seconds": 148, "required": true},
+      {"workflow": "CI", "name": "lint", "seconds": 31, "required": true},
+      {"workflow": "CI", "name": "build", "seconds": 74, "required": false}
+    ]
+  },
   "scenarios": {
     "default": {},
     "publish": {

@@ -17,6 +17,7 @@ Cada versión, con lo que trae. La regla de versiones está en
 - **Una pestaña por PR.** Doble clic en una tarjeta: el PR como en su página de GitHub, con lo que
   falta para el merge, los checks, la descripción, los comentarios y las conversaciones. Se comenta,
   responde, resuelve, revisa o cierra desde ahí, y se actualiza sola cada 30 segundos.
+  La columna lateral se pliega con *Details*.
 - **Copy Review Comments…** Las conversaciones de revisión una por una, por archivo, con su código
   y como las muestra GitHub. Se resuelven o se reabren, y se copian (una, las de un archivo o las
   marcadas) en Markdown para pegarlas en un asistente.
