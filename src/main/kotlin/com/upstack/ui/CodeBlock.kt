@@ -59,6 +59,11 @@ internal class CodeView(private val lines: List<HunkLine>) : JBTextArea() {
         }
     }
 
+    // Its caret is not seen: it moves nothing unless its text is being selected.
+    override fun scrollRectToVisible(rect: Rectangle) {
+        if (isFocusOwner) super.scrollRectToVisible(rect)
+    }
+
     override fun paintComponent(g: Graphics) {
         g.color = scheme.defaultBackground
         g.fillRect(0, 0, width, height)

@@ -19,12 +19,11 @@ import java.awt.Dimension
 import javax.swing.ButtonGroup
 import javax.swing.JComponent
 import javax.swing.JPanel
-import javax.swing.JToggleButton
 import javax.swing.ScrollPaneConstants
 
 /** *Write* and *Preview*, as the box where GitHub writes a comment, with the buttons that put the Markdown in. */
 internal class MarkdownComposer(placeholder: String, private val repository: String?, initial: String = "", rows: Int = 5) : JPanel(BorderLayout(0, JBUI.scale(4))) {
-    val area = JBTextArea(initial, rows, 20).apply {
+    val area = PageTextArea(initial, rows, 20).apply {
         lineWrap = true
         wrapStyleWord = true
         emptyText.text = placeholder
@@ -33,8 +32,8 @@ internal class MarkdownComposer(placeholder: String, private val repository: Str
     }
     private val cards = JPanel(CardLayout())
     private val shown = JPanel(BorderLayout()).apply { border = JBUI.Borders.empty(6) }
-    private val write = JToggleButton(message("page.compose.write"), true)
-    private val preview = JToggleButton(message("page.compose.preview"))
+    private val write = ChoiceButton(message("page.compose.write"), true)
+    private val preview = ChoiceButton(message("page.compose.preview"))
 
     var text: String
         get() = area.text

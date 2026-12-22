@@ -69,7 +69,6 @@ import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
-import javax.swing.JToggleButton
 import javax.swing.ScrollPaneConstants
 import javax.swing.SwingUtilities
 
@@ -446,7 +445,7 @@ internal class PullRequestDetailPanel(
     private fun commentsHead(unresolved: Int): JComponent {
         val group = ButtonGroup()
         val buttons = Filter.entries.map { choice ->
-            JToggleButton(if (choice == Filter.UNRESOLVED) message("page.filter.unresolved", unresolved.toString()) else message("page.filter.${choice.key}"), choice == filter).apply {
+            ChoiceButton(if (choice == Filter.UNRESOLVED) message("page.filter.unresolved", unresolved.toString()) else message("page.filter.${choice.key}"), choice == filter).apply {
                 group.add(this)
                 showHelp(Help(message("help.page.filter.${choice.key}")))
                 addActionListener { filter = choice; render() }

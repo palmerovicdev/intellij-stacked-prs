@@ -58,6 +58,7 @@ import java.awt.Font
 import java.awt.KeyboardFocusManager
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.Rectangle
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.JLabel
@@ -90,6 +91,11 @@ internal open class WrappingText(
             else super.getPreferredSize().apply { width = JBUI.scale(MIN_WIDTH) }
 
         override fun getMinimumSize(): Dimension = preferredSize
+
+        // Su cursor no se ve: no desplaza nada salvo al seleccionar su texto.
+        override fun scrollRectToVisible(rect: Rectangle) {
+            if (isFocusOwner) super.scrollRectToVisible(rect)
+        }
     }
 
     var text: String

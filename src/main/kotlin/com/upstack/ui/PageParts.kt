@@ -2,6 +2,7 @@ package com.upstack.ui
 
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.DataManager
+import com.intellij.ide.ui.UISettings
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.ui.popup.JBPopupFactory
@@ -22,19 +23,25 @@ import com.upstack.stack.ReviewReport
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
+import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.FlowLayout
+import java.awt.Graphics
+import java.awt.Graphics2D
 import java.awt.KeyboardFocusManager
 import java.awt.LayoutManager
 import java.awt.Rectangle
+import java.awt.RenderingHints
 import java.time.Instant
 import javax.swing.BorderFactory
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.JToggleButton
 import javax.swing.Scrollable
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
+import javax.swing.plaf.basic.BasicToggleButtonUI
 
 /** Swing's switch that makes a label or a button show `<html>…` as text: what people write on GitHub is never markup. */
 private const val HTML_DISABLE = "html.disable"
@@ -120,8 +127,56 @@ internal class AgeLabel(private val time: Instant?, now: Instant, private val sa
     }
 }
 
+/** A text area of the page. Its caret moves the page only while it is written in: otherwise the page would open at it. */
+internal open class PageTextArea(text: String = "", rows: Int = 0, columns: Int = 0) : JBTextArea(text, rows, columns) {
+    init {
+        font = JBFont.label()
+    }
+
+    override fun scrollRectToVisible(rect: Rectangle) {
+        if (isFocusOwner) super.scrollRectToVisible(rect)
+    }
+}
+
+/** One of a few choices side by side: the chosen one is filled. A toggle button of the IDE looks the same either way. */
+internal class ChoiceButton(text: String, chosen: Boolean = false) : JToggleButton(text, chosen) {
+    init {
+        isOpaque = false
+        isContentAreaFilled = false
+        isRolloverEnabled = true
+        border = JBUI.Borders.empty(4, 10)
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+    }
+
+    override fun updateUI() = setUI(BasicToggleButtonUI())
+
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.create() as Graphics2D
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            val arc = JBUI.scale(8)
+            if (isSelected || model.isRollover) {
+                g2.color = if (isSelected) JBUI.CurrentTheme.ActionButton.pressedBackground() else JBUI.CurrentTheme.ActionButton.hoverBackground()
+                g2.fillRoundRect(0, 0, width, height, arc, arc)
+            }
+            if (isFocusOwner) {
+                g2.color = JBUI.CurrentTheme.Focus.focusColor()
+                g2.drawRoundRect(0, 0, width - 1, height - 1, arc, arc)
+            }
+            // Drawn here: the button's own painting cuts the text when the screen's font is a hair wider than its size.
+            UISettings.setupAntialiasing(g2)
+            g2.font = font
+            g2.color = if (isSelected) JBUI.CurrentTheme.Label.foreground() else NamedColorUtil.getInactiveTextColor()
+            val metrics = g2.fontMetrics
+            g2.drawString(text, (width - metrics.stringWidth(text)) / 2, (height - metrics.height) / 2 + metrics.ascent)
+        } finally {
+            g2.dispose()
+        }
+    }
+}
+
 /** A field that grows with its text, with no width of its own. */
-internal class GrowingArea(placeholder: String) : JBTextArea() {
+internal class GrowingArea(placeholder: String) : PageTextArea() {
     init {
         lineWrap = true
         wrapStyleWord = true

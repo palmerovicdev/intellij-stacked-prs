@@ -12,6 +12,7 @@ import com.intellij.util.ui.UIUtil
 import com.upstack.stack.ReviewMarkdown
 import java.awt.Color
 import java.awt.Dimension
+import java.awt.Rectangle
 import javax.swing.JEditorPane
 import javax.swing.event.HyperlinkEvent
 import javax.swing.text.View
@@ -55,6 +56,11 @@ internal class MarkdownView(markdown: String, repository: String? = null) : JEdi
     }
 
     override fun getMinimumSize(): Dimension = preferredSize
+
+    // Its caret is not seen: it moves nothing unless its text is being selected.
+    override fun scrollRectToVisible(rect: Rectangle) {
+        if (isFocusOwner) super.scrollRectToVisible(rect)
+    }
 
     // Its height depends on its width: once it has a new one, the column lays it out again.
     override fun setBounds(x: Int, y: Int, width: Int, height: Int) {

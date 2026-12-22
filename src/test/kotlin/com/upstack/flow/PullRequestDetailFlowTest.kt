@@ -22,11 +22,13 @@ import com.upstack.ui.StatusPart
 import com.upstack.ui.WrappingText
 import com.upstack.ui.componentsOf
 import java.awt.Point
+import java.awt.Rectangle
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.AbstractButton
 import javax.swing.JLabel
 import javax.swing.SwingUtilities
+import javax.swing.text.JTextComponent
 
 /** The tab of a pull request: its page as on GitHub, what can be done from it and its refresh every 30 seconds. */
 class PullRequestDetailFlowTest : FlowTestCase() {
@@ -426,6 +428,24 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         click(panel, "Details")
         assertTrue("Reviewers" in texts(panel) && "Review requests" in texts(panel))
         assertEquals(before, composerWidth(1000))
+        awaitQuiet()
+    }
+
+    fun `test the page opens at its top, not at the caret of its boxes`() {
+        gh.answerPage()
+        val panel = loaded()
+        onEdt {
+            panel.setSize(700, 400)
+            repeat(8) { componentsOf(panel).toList().forEach { it.invalidate() }; componentsOf(panel).toList().forEach { it.doLayout() } }
+            val page = componentsOf(panel).filterIsInstance<JBScrollPane>().first().viewport
+            // What Swing does with the caret of a text, also of one that nobody is writing in.
+            val texts = componentsOf(panel).filterIsInstance<JTextComponent>().toList()
+            assertTrue(panel.composerArea in texts && texts.any { it is MarkdownView } && texts.any { it is CodeView })
+            for (area in texts) {
+                area.scrollRectToVisible(Rectangle(0, 0, 1, area.height))
+                assertEquals("${area.javaClass.name}: ${area.text}", 0, page.viewPosition.y)
+            }
+        }
         awaitQuiet()
     }
 
