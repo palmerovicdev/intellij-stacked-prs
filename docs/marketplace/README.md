@@ -19,7 +19,7 @@ Lo necesario para presentar Upstack: quince diapositivas de 2400×1520 (el doble
 | `12-a-pull-request-without-the-browser.png` | La pestaña del editor de un PR, como su página de GitHub, y una conversación de revisión |
 | `13-fix-a-failed-check.png` | La pestaña *Checks* de un PR: el paso que falló con su log, repetir un job y parar la ejecución |
 | `14-merge-from-the-list.png` | El menú de una tarjeta de *Pull Requests* y su ventana de *Merge* |
-| `15-review-the-changes.png` | La pestaña *Changes* de un PR: archivos, vistos y el diff |
+| `15-review-the-changes.png` | La pestaña *Changes* de un PR: archivos, vistos, el diff y un comentario que espera a la revisión |
 
 `reddit-post.md` es el post (pensado para r/Jetbrains), con un `[📷 …]` donde va cada imagen.
 

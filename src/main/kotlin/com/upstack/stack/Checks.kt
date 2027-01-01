@@ -114,18 +114,6 @@ sealed interface ChecksRead {
     data class Failed(val error: String) : ChecksRead
 }
 
-/** How a *Re-run*, or stopping a run, asked from the checks window ended. */
-sealed interface RerunOutcome {
-    /** GitHub accepted it: it queues the jobs again, or cancels them. */
-    data object Requested : RerunOutcome
-
-    /** gh refused it (no write access, a run too old…): [error] is what gh said. */
-    data class Refused(val error: String) : RerunOutcome
-
-    /** It did not run: another operation was running, or there is no gh. A notification says which. */
-    data object NotRun : RerunOutcome
-}
-
 /** How a job of GitHub Actions, or one of its steps, ended or is going: `status` and `conclusion` of `gh run view --json jobs`. */
 enum class StepStatus {
     SUCCESS, FAILURE, CANCELLED, SKIPPED, IN_PROGRESS, QUEUED;

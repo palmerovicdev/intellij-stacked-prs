@@ -71,7 +71,7 @@ internal class StackRowRenderer(private val isExpanded: (StackRow) -> Boolean) :
         val status = row.status
 
         val missing = row.missing
-        val name = JLabel(layer.branch).apply {
+        val name = textLabel(layer.branch).apply {
             foreground = if (layer.isMerged || missing != null) colors.secondary else colors.primary
             font = if (layer.isCurrent) JBFont.label().asBold() else JBFont.label()
         }
@@ -129,7 +129,7 @@ internal class StackRowRenderer(private val isExpanded: (StackRow) -> Boolean) :
     }
 
     private fun trunkRow(row: StackRow.Trunk, colors: RowColors, width: Int): JComponent {
-        val name = JLabel(row.name).apply {
+        val name = textLabel(row.name).apply {
             foreground = colors.primary
             font = if (row.isCurrent) JBFont.label().asBold() else JBFont.label()
         }
@@ -140,7 +140,7 @@ internal class StackRowRenderer(private val isExpanded: (StackRow) -> Boolean) :
     private fun localRow(row: StackRow.Local, colors: RowColors, width: Int, expanded: Boolean): JComponent {
         val entry = row.entry
         val stack = entry.stack
-        val name = JLabel(stack.branches.last()).apply {
+        val name = textLabel(stack.branches.last()).apply {
             foreground = if (entry.isStale) colors.secondary else colors.primary
         }
         val badges = listOfNotNull(
@@ -236,7 +236,7 @@ internal class StackRowRenderer(private val isExpanded: (StackRow) -> Boolean) :
         lines.forEach { add(label(it, font, color).apply { alignmentX = Component.LEFT_ALIGNMENT }) }
     }
 
-    private fun label(text: String, font: Font, color: Color): JLabel = JLabel(text).apply {
+    private fun label(text: String, font: Font, color: Color): JLabel = textLabel(text).apply {
         this.font = font
         foreground = color
     }

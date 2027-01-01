@@ -71,9 +71,12 @@ internal enum class LayerStatus(val color: JBColor, private val key: String) {
  * linea (el `HorizontalLayout` por defecto, la fila de una casilla) la estiraban hasta
  * dejarla gorda.
  */
-internal class Chip(text: String, fg: Color, private val fill: Color, private val outline: Color? = null) : JLabel(text) {
+internal class Chip(text: String, fg: Color, private val fill: Color, private val outline: Color? = null) : JLabel() {
 
     init {
+        // The name of a label is whatever someone wrote on GitHub.
+        putClientProperty(HTML_DISABLE, true)
+        this.text = text
         font = JBFont.small()
         foreground = fg
         border = JBUI.Borders.empty(1, 7)

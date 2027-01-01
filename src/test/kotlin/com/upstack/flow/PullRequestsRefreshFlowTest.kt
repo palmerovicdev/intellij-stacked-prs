@@ -43,6 +43,22 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         } finally { held.release() }
     }
 
+    fun `test a pull request changed while the list is hidden is read again when it is back`() {
+        val args = pullRequestsPage(origin)
+        gh.respond(args, stdout = response(12), times = 1)
+        gh.respond(args, stdout = response(13))
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
+        val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
+        onEdt { panel.refresh() }
+        waitUntil("initial PR loaded") { onEdt { list.model.size == 1 } }
+        awaitQuiet()
+        onEdt { panel.comeBack() }
+        assertEquals("it is recent", 1, gh.calls().count { it == args })
+        onEdt { list.selectedIndex = 0; panel.currentTarget()!!.onListChanged!!(); panel.comeBack() }
+        waitUntil("the new one is there") { onEdt { list.model.size == 1 && list.model.getElementAt(0).number == 13 } }
+        awaitQuiet()
+    }
+
     fun `test changing remote clears previous rows while new remote loads`() {
         val oldArgs = pullRequestsPage(origin)
         val newArgs = pullRequestsPage(upstream)

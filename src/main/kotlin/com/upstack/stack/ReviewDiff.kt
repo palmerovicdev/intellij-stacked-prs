@@ -12,10 +12,37 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 data class ReviewRevisions(val base: String, val head: String, val changedFiles: Int)
-data class ReviewFile(val oldPath: String?, val newPath: String?, val status: String, val additions: Int = 0, val deletions: Int = 0) {
+data class ReviewFile(
+    val oldPath: String?, val newPath: String?, val status: String, val additions: Int = 0, val deletions: Int = 0,
+    /** The pieces of it GitHub shows, which are the ones it takes comments on; null when it does not say (a file too big). */
+    val pieces: List<ReviewPiece>? = null,
+) {
     /** Its path now or, when it is gone, the one it had. */
     val path: String get() = newPath ?: oldPath.orEmpty()
+
+    /** Whether GitHub takes a comment on the lines [from] to [to] of a side: one cannot be on two pieces. */
+    fun takes(new: Boolean, from: Int, to: Int): Boolean =
+        pieces?.any { piece -> (if (new) piece.new else piece.old).let { from in it && to in it } } ?: true
 }
+
+/** What changes and the lines around it, of each side, from 1. */
+data class ReviewPiece(val old: IntRange, val new: IntRange) {
+    companion object {
+        private val HEAD = Regex("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", RegexOption.MULTILINE)
+
+        /** The ones of a `patch` of GitHub. */
+        fun parse(patch: String): List<ReviewPiece> = HEAD.findAll(patch).mapNotNull { match ->
+            fun range(start: String, count: String): IntRange? {
+                val first = start.toIntOrNull() ?: return null
+                return first until first + (if (count.isEmpty()) 1 else count.toIntOrNull() ?: return null)
+            }
+            val (oldStart, oldCount, newStart, newCount) = match.destructured
+            ReviewPiece(range(oldStart, oldCount) ?: return@mapNotNull null, range(newStart, newCount) ?: return@mapNotNull null)
+        }.toList()
+    }
+}
+/** The text of a file in a commit, which never changes. */
+data class ReviewBlob(val path: String, val commit: String)
 data class PositionedReviewThread(val thread: ReviewThread, val lineIndex: Int)
 data class ReviewThreadPositions(val anchored: List<PositionedReviewThread>, val unplaced: List<ReviewThread>)
 
@@ -32,13 +59,16 @@ object ReviewDiff {
     fun parseMergeBase(text: String): String? =
         ((parse(text) as? JsonObject)?.get("merge_base_commit") as? JsonObject)?.string("sha")?.takeIf(::isCommitId)
 
-    /** Reads a Git blob, not the contents endpoint, which may dereference symbolic links. */
-    fun parseBlob(text: String): String? {
+    /** Reads Git blobs, not the contents endpoint, which may dereference symbolic links. null: one that is not a whole text. */
+    fun parseBlobs(text: String, count: Int): List<String?>? {
         val root = parse(text) as? JsonObject ?: return null
         if ((root["errors"] as? JsonArray)?.isNotEmpty() == true) return null
         val data = root["data"] as? JsonObject ?: return null
         val repo = data["repository"] as? JsonObject ?: return null
-        val blob = repo["object"] as? JsonObject ?: return null
+        return (0 until count).map { (repo["f$it"] as? JsonObject)?.let(::blob) }
+    }
+
+    private fun blob(blob: JsonObject): String? {
         if (blob.string("__typename") != "Blob") return null
         if ((blob["isBinary"] as? JsonPrimitive)?.booleanOrNull != false) return null
         if ((blob["isTruncated"] as? JsonPrimitive)?.booleanOrNull != false) return null
@@ -60,11 +90,12 @@ object ReviewDiff {
                 val status = node.string("status") ?: return null
                 val added = (node["additions"] as? JsonPrimitive)?.intOrNull ?: 0
                 val removed = (node["deletions"] as? JsonPrimitive)?.intOrNull ?: 0
+                val pieces = node.string("patch")?.let(ReviewPiece::parse)
                 val file = when (status) {
-                    "added" -> ReviewFile(null, name, status, added, removed)
-                    "removed" -> ReviewFile(name, null, status, added, removed)
-                    "renamed", "copied" -> ReviewFile(node.string("previous_filename")?.takeIf(::isSafePath) ?: return null, name, status, added, removed)
-                    "modified", "changed", "unchanged" -> ReviewFile(name, name, status, added, removed)
+                    "added" -> ReviewFile(null, name, status, added, removed, pieces)
+                    "removed" -> ReviewFile(name, null, status, added, removed, pieces)
+                    "renamed", "copied" -> ReviewFile(node.string("previous_filename")?.takeIf(::isSafePath) ?: return null, name, status, added, removed, pieces)
+                    "modified", "changed", "unchanged" -> ReviewFile(name, name, status, added, removed, pieces)
                     else -> return null
                 }
                 files += file
@@ -157,18 +188,15 @@ object ReviewDiffReader {
         return ReviewDiffRead.Success(ReviewSnapshot(revisions, mergeBase, files, threads))
     }
 
-    suspend fun readContent(
-        repo: GitHubRepo,
-        path: String?,
-        revision: String,
-        run: suspend (List<String>) -> GhResult,
-    ): ReviewFileRead {
-        if (path == null) return ReviewFileRead.Text("")
-        val result = run(GhCommands.prFileContent(repo, path, revision))
-        if (!result.ok) return ReviewFileRead.Failure(result.errorText)
-        val content = ReviewDiff.parseBlob(result.stdout)
-            ?: return ReviewFileRead.Failure("File is binary, truncated, or unavailable as a text blob")
-        return ReviewFileRead.Text(content)
+    /** All of [blobs] in one question. */
+    suspend fun readContents(repo: GitHubRepo, blobs: List<ReviewBlob>, run: suspend (List<String>) -> GhResult): Map<ReviewBlob, ReviewFileRead> {
+        if (blobs.isEmpty()) return emptyMap()
+        val result = run(GhCommands.prFileContents(repo, blobs))
+        if (!result.ok) return blobs.associateWith { ReviewFileRead.Failure(result.errorText) }
+        val texts = ReviewDiff.parseBlobs(result.stdout, blobs.size)
+        return blobs.withIndex().associate { (at, blob) ->
+            blob to (texts?.get(at)?.let { ReviewFileRead.Text(it) } ?: ReviewFileRead.Failure("File is binary, truncated, or unavailable as a text blob"))
+        }
     }
 }
 

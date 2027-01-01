@@ -27,6 +27,7 @@ class PullRequestMemory {
     private val changes = Latest<ReviewSnapshot>(PAGES)
     private val files = Latest<String>(FILES)
     private val logs = Latest<GhResult>(LOGS)
+    private val stacks = Latest<PullRequestStack>(PAGES)
 
     @Synchronized
     fun page(url: String): Page? = pages[url]
@@ -40,6 +41,18 @@ class PullRequestMemory {
     @Synchronized
     fun keep(url: String, snapshot: ReviewSnapshot) { changes[url] = snapshot }
 
+    /** The layers of the stack [pr] is in: any of them shows the same one. */
+    @Synchronized
+    fun stack(repo: GitHubRepo, pr: OpenPullRequest): PullRequestStack? = stacks[key(repo, pr)]
+
+    /** null: it is in none any more. */
+    @Synchronized
+    fun keep(repo: GitHubRepo, pr: OpenPullRequest, stack: PullRequestStack?) {
+        if (stack == null) stacks -= key(repo, pr) else stacks[key(repo, pr)] = stack
+    }
+
+    private fun key(repo: GitHubRepo, pr: OpenPullRequest) = "${repo.host}/${repo.owner}/${repo.name}#${pr.stack?.number ?: "pr ${pr.number}"}"
+
     /** The text of a file in a commit, which never changes. */
     @Synchronized
     fun file(repo: GitHubRepo, commit: String, path: String): String? = files[key(repo, commit, path)]
@@ -47,6 +60,14 @@ class PullRequestMemory {
     @Synchronized
     fun keepFile(repo: GitHubRepo, commit: String, path: String, text: String) {
         if (text.length <= FILE_LENGTH) files[key(repo, commit, path)] = text
+    }
+
+    /** The texts of [blobs]: the ones there are, and the others read in one question. */
+    suspend fun contents(repo: GitHubRepo, blobs: List<ReviewBlob>, run: suspend (List<String>) -> GhResult): Map<ReviewBlob, ReviewFileRead> {
+        val known = blobs.mapNotNull { blob -> file(repo, blob.commit, blob.path)?.let { blob to ReviewFileRead.Text(it) } }.toMap()
+        val read = ReviewDiffReader.readContents(repo, blobs.distinct() - known.keys, run)
+        read.forEach { (blob, text) -> if (text is ReviewFileRead.Text) keepFile(repo, blob.commit, blob.path, text.content) }
+        return known + read
     }
 
     /** The log of a job that ended, which never changes: running it again makes another job. */
@@ -64,7 +85,7 @@ class PullRequestMemory {
     companion object {
         /** One page with everything takes some hundreds of KB. */
         const val PAGES = 30
-        private const val FILES = 120
+        private const val FILES = 400
         private const val FILE_LENGTH = 300_000
         private const val LOGS = 20
         private const val LOG_LENGTH = 1_000_000

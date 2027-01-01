@@ -66,6 +66,8 @@ data class PullRequestOverview(
     val state: PullRequestState, val draft: Boolean, val locked: Boolean, val archived: Boolean,
     val author: String?, val createdAt: Instant?, val editor: String?, val editedAt: Instant?,
     val base: String, val head: String, val size: PrSize,
+    /** The last commit of its branch. */
+    val commit: String?,
     val decision: ReviewDecision?,
     /** `MERGEABLE`, `CONFLICTING` or `UNKNOWN`, and GitHub's `mergeStateStatus`. */
     val mergeable: String?, val mergeState: String?,
@@ -130,7 +132,7 @@ data class PullRequestOverview(
                 author = author, createdAt = pr.instant("createdAt"),
                 editor = pr.obj("editor")?.string("login"), editedAt = pr.instant("lastEditedAt"),
                 base = pr.string("baseRefName") ?: return null, head = pr.string("headRefName") ?: return null,
-                size = PrSize(pr.int("additions") ?: 0, pr.int("deletions") ?: 0, pr.int("changedFiles") ?: 0),
+                size = PrSize(pr.int("additions") ?: 0, pr.int("deletions") ?: 0, pr.int("changedFiles") ?: 0), commit = pr.string("headRefOid"),
                 // A rule can ask for a code owner and for no number of approvals: GitHub blocks the merge but leaves this empty.
                 decision = ReviewDecision.parse(pr.string("reviewDecision")) ?: ReviewDecision.REVIEW_REQUIRED.takeIf { asked.any { it.required } },
                 mergeable = pr.string("mergeable"), mergeState = pr.string("mergeStateStatus"),

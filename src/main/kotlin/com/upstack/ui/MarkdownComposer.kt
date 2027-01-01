@@ -3,6 +3,8 @@ package com.upstack.ui
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.CheckBoxList
+import com.intellij.ui.EditorNotificationPanel
+import com.intellij.ui.InlineBanner
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.components.JBRadioButton
@@ -11,11 +13,14 @@ import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.PrTarget
 import com.upstack.gh.GhCommands
 import com.upstack.gh.ReviewVerdict
+import com.upstack.stack.LineNote
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Dimension
+import javax.swing.Action
 import javax.swing.ButtonGroup
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -124,75 +129,122 @@ internal fun appendQuote(area: JBTextArea, quoted: String) {
 internal fun afterSending(text: String, sent: String): String =
     text.trimStart().let { if (it.startsWith(sent.trim())) it.removePrefix(sent.trim()).trimStart() else text }
 
-/** Changes what a comment says. [draft]: a change that did not reach GitHub. */
-internal class EditCommentDialog(project: Project, repository: String?, private val initial: String, draft: String = initial) : DialogWrapper(project) {
-    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft, rows = 14)
+/**
+ * *Comment* on the lines of a change: it waits for the review, or it is sent by itself. [commandOf]: what sending it with
+ * a text runs. [lines]: what the lines say, to suggest another thing; null where GitHub takes no suggestion.
+ */
+internal class LineCommentDialog(
+    project: Project, repository: String?, place: String, draft: String, lines: List<String>?,
+    /** It is one that waits already. */
+    private val waiting: Boolean,
+    private val commandOf: (String) -> List<String>,
+) : DialogWrapper(project) {
+    internal enum class Choice { KEEP, SEND, DISCARD }
+
+    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft, rows = 8)
+    internal val suggest = textLink(message("changes.comment.suggest"),
+        Help(message(if (lines == null) "help.changes.comment.suggest.old" else "help.changes.comment.suggest"))) { lines?.let(::suggest) }
+    private val preview = CommandPreview()
+    private val send = object : DialogWrapperExitAction(message("changes.comment.send"), SEND) {}.apply {
+        putValue(Action.SHORT_DESCRIPTION, Help(message("help.changes.comment.send")).html)
+    }
+    private val discard = object : DialogWrapperExitAction(message("changes.comment.discard"), DISCARD) {}.apply {
+        putValue(Action.SHORT_DESCRIPTION, Help(message("help.changes.comment.discard")).html)
+    }
     val text: String get() = composer.text.trim()
+    /** null: nothing. */
+    val choice: Choice? get() = when (exitCode) {
+        OK_EXIT_CODE -> Choice.KEEP
+        SEND -> Choice.SEND
+        DISCARD -> Choice.DISCARD
+        else -> null
+    }
 
     init {
-        title = message("page.edit.title")
-        setOKButtonText(message("page.edit.ok"))
+        title = message("changes.comment.title", place)
+        setOKButtonText(message(if (waiting) "changes.comment.save" else "changes.comment.add"))
+        okAction.putValue(Action.SHORT_DESCRIPTION, Help(message("help.changes.comment.add")).html)
+        suggest.autoHideOnDisable = false
+        suggest.isEnabled = lines != null
         init()
         composer.area.onChange(::update)
         update()
     }
 
-    private fun update() { isOKActionEnabled = text.isNotEmpty() && text != initial.trim() }
-    override fun createCenterPanel(): JComponent = composer.apply { preferredSize = JBUI.size(640, 360) }
-    override fun getPreferredFocusedComponent(): JComponent = composer.area
-}
-
-/** *Comment* on the lines of a change: sent by itself, without a review. [commandOf]: what runs with a text. */
-internal class LineCommentDialog(project: Project, repository: String?, place: String, draft: String, private val commandOf: (String) -> List<String>) : DialogWrapper(project) {
-    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft, rows = 8)
-    private val preview = CommandPreview()
-    val text: String get() = composer.text.trim()
-
-    init {
-        title = message("changes.comment.title", place)
-        setOKButtonText(message("changes.comment.ok"))
-        init()
-        composer.area.onChange(::update)
-        update()
+    /** The lines, in a block that GitHub shows as a change to them, to write over them. */
+    private fun suggest(lines: List<String>) {
+        val before = composer.area.text.trimEnd()
+        val block = LineNote.suggestion(lines)
+        composer.area.text = if (before.isEmpty()) block else "$before\n\n$block"
+        // At the end of what there was, which is what one changes.
+        composer.area.caretPosition = composer.area.text.lastIndexOf('\n')
+        composer.area.requestFocusInWindow()
     }
 
     private fun update() {
         isOKActionEnabled = text.isNotEmpty()
+        send.isEnabled = text.isNotEmpty()
         preview.show(listOf(commandOf(text.ifEmpty { "BODY" })))
     }
 
+    override fun createActions(): Array<Action> = arrayOf(okAction, send, cancelAction)
+    override fun createLeftSideActions(): Array<Action> = if (waiting) arrayOf(discard) else emptyArray()
+
     override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
-        add(hint(message("changes.comment.hint")), BorderLayout.NORTH)
+        add(ends(hint(message("changes.comment.hint")), suggest), BorderLayout.NORTH)
         add(composer, BorderLayout.CENTER)
         add(preview, BorderLayout.SOUTH)
-        preferredSize = JBUI.size(620, 340)
+        preferredSize = JBUI.size(660, 360)
     }
     override fun getPreferredFocusedComponent(): JComponent = composer.area
+
+    internal companion object {
+        const val SEND = NEXT_USER_EXIT_CODE
+        const val DISCARD = NEXT_USER_EXIT_CODE + 1
+    }
 }
 
 /** A review that did not reach GitHub. */
 internal class ReviewDraft(val verdict: ReviewVerdict, val text: String)
 
-/** *Submit review*: what it says and its verdict. GitHub lets nobody approve their own pull request. */
+/**
+ * *Submit review*: what it says and its verdict. GitHub lets nobody approve their own pull request. [id]: the one of the
+ * pull request in GraphQL. [notes]: the comments on lines that waited, which go with it.
+ */
 internal class SubmitReviewDialog(
-    project: Project, private val url: String, number: Int, repository: String?, own: Boolean, draft: ReviewDraft? = null,
+    project: Project, private val target: PrTarget, private val id: String, own: Boolean, private val notes: List<LineNote>, draft: ReviewDraft? = null,
 ) : DialogWrapper(project) {
-    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft?.text.orEmpty(), rows = 10)
+    internal val composer = MarkdownComposer(message("page.compose.placeholder"), with(target.github) { "https://$host/$owner/$name" }, draft?.text.orEmpty(), rows = 10)
     internal val verdicts = ReviewVerdict.entries.associateWith { JBRadioButton(message("page.review.${it.name.lowercase()}")) }
     private val preview = CommandPreview()
 
+    private val lost = notes.filter { it.lost }
+
     val verdict: ReviewVerdict get() = verdicts.entries.first { it.value.isSelected }.key
     val text: String get() = composer.text.trim()
+    val args: List<String> get() = argsOf(verdict, text, notes)
+
+    private fun argsOf(verdict: ReviewVerdict, text: String, notes: List<LineNote>): List<String> =
+        // With a comment without its lines nothing is sent, and its commit is another one.
+        if (notes.isEmpty() || lost.isNotEmpty()) GhCommands.reviewPr(target.url, verdict, text)
+        else GhCommands.reviewLines(target.github, id, verdict, text, notes)
+
+    /** What goes with the review, or what stops it. */
+    internal val notesText: String get() = when {
+        lost.isNotEmpty() -> message("page.review.notes.lost", lost.size, lost.joinToString(", ") { it.place })
+        notes.isNotEmpty() -> message("page.review.notes", notes.size, notes.joinToString(", ") { it.place })
+        else -> ""
+    }
 
     init {
-        title = message("page.review.title", number.toString())
+        title = message("page.review.title", target.number.toString())
         setOKButtonText(message("page.review.ok"))
         val group = ButtonGroup()
         verdicts.forEach { (verdict, button) ->
             group.add(button)
             button.isEnabled = verdict == ReviewVerdict.COMMENT || !own
             button.showHelp(Help(message(if (button.isEnabled) "help.page.review.${verdict.name.lowercase()}" else "help.page.review.own"),
-                listOf(Help.gh(GhCommands.reviewPr(url, verdict, "BODY")))))
+                listOf(Help.gh(GhCommands.reviewPr(target.url, verdict, "BODY")))))
             button.addActionListener { update() }
         }
         verdicts.getValue(draft?.verdict ?: ReviewVerdict.COMMENT).isSelected = true
@@ -202,13 +254,15 @@ internal class SubmitReviewDialog(
     }
 
     private fun update() {
-        // Only an approval can say nothing.
-        isOKActionEnabled = verdict == ReviewVerdict.APPROVE || text.isNotEmpty()
-        preview.show(listOf(GhCommands.reviewPr(url, verdict, if (text.isEmpty()) "" else "…")))
+        // Only an approval can say nothing, or a review that says something of the lines.
+        isOKActionEnabled = lost.isEmpty() && (verdict == ReviewVerdict.APPROVE || text.isNotEmpty() || notes.isNotEmpty())
+        preview.show(listOf(argsOf(verdict, if (text.isEmpty()) "" else "…", notes.map { it.copy(body = "…") })))
     }
 
     override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
-        preferredSize = JBUI.size(640, 380)
+        preferredSize = JBUI.size(640, if (notes.isEmpty()) 380 else 460)
+        if (notes.isNotEmpty()) add(InlineBanner(notesText, if (lost.isEmpty()) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning)
+            .showCloseButton(false), BorderLayout.NORTH)
         add(composer, BorderLayout.CENTER)
         add(column(*verdicts.values.toTypedArray(), preview), BorderLayout.SOUTH)
     }

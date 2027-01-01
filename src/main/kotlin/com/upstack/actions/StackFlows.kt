@@ -47,14 +47,13 @@ import com.upstack.stack.Plan
 import com.upstack.stack.Position
 import com.upstack.stack.PrCheck
 import com.upstack.stack.PublishPlans
-import com.upstack.stack.RerunOutcome
-import com.upstack.stack.ResolveOutcome
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
 import com.upstack.stack.StackService
 import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
+import com.upstack.stack.WriteOutcome
 import com.upstack.stack.repo
 import com.upstack.ui.AddLayerDialog
 import com.upstack.ui.ChecksPanel
@@ -85,7 +84,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.datatransfer.StringSelection
 import java.nio.file.Path
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Lo que hace cada accion, separado de las clases AnAction para poder lanzarlo tambien
@@ -425,15 +424,15 @@ internal object StackFlows {
 
             val number = choice.target.number
             val check = try {
-                withBackgroundProgress(project, message("merge.checking", number)) { GhCli.run(root, GhCommands.remoteStack(github, number)) }
+                withBackgroundProgress(project, message("merge.checking", number.toString())) { GhCli.run(root, GhCommands.remoteStack(github, number)) }
             } catch (_: GhNotFoundException) {
                 return@launch Notifier.error(project, message("merge.title"), message("state.gh.missing"))
             }
             when (MergePlans.numberCheck(number, check)) {
                 null -> return@launch Notifier.error(
-                    project, message("merge.check.failed.title"), message("merge.check.failed", number) + "<br>" + Notifier.html(check.errorText),
+                    project, message("merge.check.failed.title"), message("merge.check.failed", number.toString()) + "<br>" + Notifier.html(check.errorText),
                 )
-                NumberCheck.OTHER_STACK -> return@launch Notifier.warning(project, message("merge.number.taken.title"), message("merge.number.taken", number))
+                NumberCheck.OTHER_STACK -> return@launch Notifier.warning(project, message("merge.number.taken.title"), message("merge.number.taken", number.toString()))
                 NumberCheck.PULL_REQUEST, NumberCheck.SAME_MERGE -> Unit
             }
 
@@ -461,7 +460,7 @@ internal object StackFlows {
                             label != null && result.args != merge.args -> {
                                 Notifier.error(
                                     project, message("merge.label.failed.title"),
-                                    message("merge.label.failed", label.name, number) + "<br>" + Notifier.html(result.errorText),
+                                    message("merge.label.failed", label.name, number.toString()) + "<br>" + Notifier.html(result.errorText),
                                     showLog(project),
                                 )
                                 true
@@ -877,9 +876,9 @@ internal object StackFlows {
         val args = if (draft) GhCommands.markDraft(target.url) else GhCommands.markReady(target.url)
         executeOnPr(
             project, target,
-            title = message(if (draft) "op.draft" else "op.ready", target.number),
+            title = message(if (draft) "op.draft" else "op.ready", target.number.toString()),
             calls = listOf(GhCall(args)),
-            success = message(if (draft) "op.draft.done" else "op.ready.done", target.number),
+            success = message(if (draft) "op.draft.done" else "op.ready.done", target.number.toString()),
         )
     }
 
@@ -893,7 +892,7 @@ internal object StackFlows {
         val repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github)
         service.launch {
             val body = try {
-                withBackgroundProgress(project, message("title.reading", target.number)) {
+                withBackgroundProgress(project, message("title.reading", target.number.toString())) {
                     val result = GhCli.run(workDirFor(service, target), GhCommands.prBody(target.url))
                     if (result.ok) StackJson.parsePrBody(result.stdout) else null
                 }
@@ -915,9 +914,9 @@ internal object StackFlows {
             val (newTitle, newBody) = edit
             executeOnPr(
                 project, target,
-                title = message("op.title", target.number),
+                title = message("op.title", target.number.toString()),
                 calls = listOf(GhCall(newBody?.let { GhCommands.editPr(target.url, null, newTitle, it) } ?: GhCommands.editTitle(target.url, newTitle))),
-                success = message("op.title.done", target.number, newTitle),
+                success = message("op.title.done", target.number.toString(), newTitle),
             )
         }
     }
@@ -927,7 +926,7 @@ internal object StackFlows {
         val workDir = workDirFor(service, target)
         service.launch {
             val (all, applied) = try {
-                withBackgroundProgress(project, message("labels.loading", target.number)) {
+                withBackgroundProgress(project, message("labels.loading", target.number.toString())) {
                     coroutineScope {
                         val all = async { GhReads.getInstance(project).readKept(workDir, GhCommands.repoLabels(target.github)) }
                         val applied = async { GhCli.run(workDir, GhCommands.prLabels(target.url)) }
@@ -950,9 +949,9 @@ internal object StackFlows {
             if (toAdd.isEmpty() && toRemove.isEmpty()) return@launch
             executeOnPr(
                 project, target,
-                title = message("op.labels", target.number),
+                title = message("op.labels", target.number.toString()),
                 calls = listOf(GhCall(GhCommands.editLabels(target.url, toAdd, toRemove))),
-                success = message("op.labels.done", target.number),
+                success = message("op.labels.done", target.number.toString()),
             )
         }
     }
@@ -969,7 +968,7 @@ internal object StackFlows {
             // Desde Stacks ya se sabe; desde Pull Requests hay que preguntarlo.
             val hasLabel = target.details?.hasLabel(label) ?: run {
                 val result = try {
-                    withBackgroundProgress(project, message("labels.loading", target.number)) {
+                    withBackgroundProgress(project, message("labels.loading", target.number.toString())) {
                         GhCli.run(workDirFor(service, target), GhCommands.prLabels(target.url))
                     }
                 } catch (_: GhNotFoundException) {
@@ -982,18 +981,18 @@ internal object StackFlows {
             if (hasLabel) {
                 executeOnPr(
                     project, target,
-                    title = message("op.final.remove", label, target.number),
+                    title = message("op.final.remove", label, target.number.toString()),
                     calls = listOf(GhCall(GhCommands.editLabels(target.url, emptyList(), listOf(label)))),
-                    success = message("op.final.removed", label, target.number),
+                    success = message("op.final.removed", label, target.number.toString()),
                 )
                 return@launch
             }
 
             val others = otherFinalLayers(target, label)
             val calls = FinalLabelPlans.mark(target.url, others, label, target.github)
-            val success = if (others.isEmpty()) message("op.final.added", label, target.number)
-            else message("op.final.moved", label, target.number, others.joinToString(", ") { "#${it.pr?.number}" })
-            val title = message("op.final.add", label, target.number)
+            val success = if (others.isEmpty()) message("op.final.added", label, target.number.toString())
+            else message("op.final.moved", label, target.number.toString(), others.joinToString(", ") { "#${it.pr?.number}" })
+            val title = message("op.final.add", label, target.number.toString())
 
             executeOnPr(project, target, title, calls, success, onFailure = { result ->
                 // La label no existe en el repositorio: se ofrece crearla (color y descripcion de Settings) y repetir.
@@ -1053,9 +1052,9 @@ internal object StackFlows {
         val previous = target.details?.baseRef.orEmpty()
         executeOnPr(
             project, target,
-            title = message("op.base", target.number, base),
+            title = message("op.base", target.number.toString(), base),
             calls = listOf(GhCall(GhCommands.editBase(target.url, base))),
-            success = message("op.base.done", target.number, base, previous),
+            success = message("op.base.done", target.number.toString(), base, previous),
         )
     }
 
@@ -1156,98 +1155,54 @@ internal object StackFlows {
      * desde cualquier hilo. Si gh lo rechaza (sin permiso de escritura), lo dice la ventana, donde
      * se pulso; sin sesion, el aviso de siempre, que ofrece entrar.
      */
-    fun rerunFailed(project: Project, target: PrTarget, check: PrCheck, done: (RerunOutcome) -> Unit) {
-        val run = check.run ?: return done(RerunOutcome.NotRun)
+    fun rerunFailed(project: Project, target: PrTarget, check: PrCheck, done: (WriteOutcome) -> Unit) {
+        val run = check.run ?: return done(WriteOutcome.NotRun)
         val workflow = check.workflow.ifEmpty { check.name }
-        askRun(project, target, GhCommands.rerunFailed(run), message("op.rerun", workflow), message("op.rerun.done", workflow, target.number), done)
+        askRun(project, target, GhCommands.rerunFailed(run), message("op.rerun", workflow), message("op.rerun.done", workflow, target.number.toString()), done)
     }
 
     /** *Re-run This Job*: only the job [job] of [check], as [rerunFailed]. */
-    fun rerunJob(project: Project, target: PrTarget, check: PrCheck, job: Long, done: (RerunOutcome) -> Unit) {
-        val run = check.run ?: return done(RerunOutcome.NotRun)
+    fun rerunJob(project: Project, target: PrTarget, check: PrCheck, job: Long, done: (WriteOutcome) -> Unit) {
+        val run = check.run ?: return done(WriteOutcome.NotRun)
         askRun(
             project, target, GhCommands.rerunJob(run, job),
-            message("op.rerun.job", check.name), message("op.rerun.job.done", check.name, target.number), done,
+            message("op.rerun.job", check.name), message("op.rerun.job.done", check.name, target.number.toString()), done,
         )
     }
 
     /** *Stop the Run*: the jobs of the run of [check] that have not ended, as [rerunFailed]. */
-    fun stopRun(project: Project, target: PrTarget, check: PrCheck, done: (RerunOutcome) -> Unit) {
-        val run = check.run ?: return done(RerunOutcome.NotRun)
+    fun stopRun(project: Project, target: PrTarget, check: PrCheck, done: (WriteOutcome) -> Unit) {
+        val run = check.run ?: return done(WriteOutcome.NotRun)
         val workflow = check.workflow.ifEmpty { check.name }
-        askRun(project, target, GhCommands.cancelRun(run), message("op.run.stop", workflow), message("op.run.stop.done", workflow, target.number), done)
+        askRun(project, target, GhCommands.cancelRun(run), message("op.run.stop", workflow), message("op.run.stop.done", workflow, target.number.toString()), done)
     }
 
-    private fun askRun(project: Project, target: PrTarget, args: List<String>, title: String, success: String, done: (RerunOutcome) -> Unit) {
+    private fun askRun(project: Project, target: PrTarget, args: List<String>, title: String, success: String, done: (WriteOutcome) -> Unit) =
+        writeOnGitHub(project, target, title, args, success, done)
+
+    /**
+     * A write on GitHub that touches nothing here (a comment, a review, a mark, a run…), through the write queue.
+     * [done] gets how it ended, once, with the queue already free: what it starts next is not refused.
+     */
+    fun writeOnGitHub(project: Project, target: PrTarget, title: String, args: List<String>, success: String? = null, done: (WriteOutcome) -> Unit) {
         val service = StackService.getInstance(project)
-        val reported = AtomicBoolean(false)
-        val report = { outcome: RerunOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
-        val job = service.execute(
+        // Another write running, or no gh: nothing ran, and a notification has said why.
+        val outcome = AtomicReference<WriteOutcome>(WriteOutcome.NotRun)
+        service.execute(
             Operation(
                 title = title,
                 calls = listOf(GhCall(args)),
                 repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
                 workDir = workDirFor(service, target),
                 successMessage = success,
-                onSuccess = { report(RerunOutcome.Requested) },
+                onSuccess = { outcome.set(WriteOutcome.Done) },
                 onFailure = { result ->
-                    report(RerunOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
+                    outcome.set(WriteOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
                     !result.needsLogin
                 },
+                local = false,
             )
-        )
-        // Otra escritura en marcha, o sin gh: no se ejecuto nada y el aviso ya dice por que.
-        job.invokeOnCompletion { report(RerunOutcome.NotRun) }
-    }
-
-    /**
-     * Marks the review conversation [threadId] of [target] as resolved on GitHub ([resolved] false:
-     * opens it again), through the write queue. [location] (`path:lines`) names it; [done] gets how
-     * it ended.
-     */
-    fun setThreadResolved(project: Project, target: PrTarget, threadId: String, resolved: Boolean, location: String, done: (ResolveOutcome) -> Unit) {
-        val service = StackService.getInstance(project)
-        val reported = AtomicBoolean(false)
-        val report = { outcome: ResolveOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
-        val job = service.execute(
-            Operation(
-                title = message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", location),
-                calls = listOf(GhCall(GhCommands.setThreadResolved(target.github, threadId, resolved))),
-                repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
-                workDir = workDirFor(service, target),
-                onSuccess = { report(ResolveOutcome.Done) },
-                onFailure = { result ->
-                    report(ResolveOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
-                    !result.needsLogin
-                },
-            )
-        )
-        // Otra escritura en marcha, o sin gh: no se ejecuto nada y el aviso ya dice por que.
-        job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
-    }
-
-    /**
-     * A write asked from the page of [target] (a comment, a review, its reviewers…), through the write queue. As
-     * [setThreadResolved]: [done] gets how it ended, once, and the page says why GitHub refused it.
-     */
-    fun writeFromPage(project: Project, target: PrTarget, title: String, args: List<String>, done: (ResolveOutcome) -> Unit) {
-        val service = StackService.getInstance(project)
-        val reported = AtomicBoolean(false)
-        val report = { outcome: ResolveOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
-        val job = service.execute(
-            Operation(
-                title = title,
-                calls = listOf(GhCall(args)),
-                repository = service.repositoryFor(target.github),
-                workDir = workDirFor(service, target),
-                onSuccess = { report(ResolveOutcome.Done) },
-                onFailure = { result ->
-                    report(ResolveOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
-                    !result.needsLogin
-                },
-            )
-        )
-        job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
+        ).invokeOnCompletion { done(outcome.get()) }
     }
 
     internal fun executeOnPr(
@@ -1257,6 +1212,7 @@ internal object StackFlows {
         calls: List<GhCall>,
         success: String,
         onFailure: ((GhResult) -> Boolean)? = null,
+        onDone: () -> Unit = {},
     ) {
         val service = StackService.getInstance(project)
         val component = target.pullRequestsComponent
@@ -1266,9 +1222,12 @@ internal object StackFlows {
                 calls = calls,
                 repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
                 successMessage = success,
-                onSuccess = if (component != null || target.onListChanged != null) {
-                    { withContext(Dispatchers.EDT) { component?.let(PullRequestsViews::reload); target.onListChanged?.invoke() } }
-                } else null,
+                onSuccess = {
+                    onDone()
+                    if (component != null || target.onListChanged != null) {
+                        withContext(Dispatchers.EDT) { component?.let(PullRequestsViews::reload); target.onListChanged?.invoke() }
+                    }
+                },
                 onFailure = onFailure,
             )
         )

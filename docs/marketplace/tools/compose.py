@@ -459,9 +459,9 @@ def _():
     s = min((H - 2 * 40) / h, 700 / w)
     top = (H - h * s) / 2
     right = M + w * s + 44
-    return header_side("Review the<br>changes here", "Mark files as viewed on GitHub, comment on lines, and open "
-                       "each conversation. Checks and threads are one tab away.", right, W - M - right, 190) + \
-        shot("26-page-changes", x, y, w, h, s=s, left=M, top=top)
+    return header_side("Review the<br>changes here", "Comments wait under their lines until you submit your review. Mark "
+                       "files as viewed, and answer each conversation in its place.", right, W - M - right, 190) + \
+        shot("29-page-waiting", x, y, w, h, s=s, left=M, top=top)
 
 
 if __name__ == "__main__":

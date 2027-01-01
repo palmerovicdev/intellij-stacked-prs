@@ -511,7 +511,7 @@ internal class RenameBranchAction : UpstackAction(AllIcons.Actions.Edit) {
                 val plan = LayerPlans.rename(snapshot, selection.layer, "NEW_NAME", target.remote, Checkouts.of(selection.state))
                 Help(templatePresentation.description.orEmpty(), Help.of(plan.calls))
             }
-            RenameBlock.HAS_PR -> Help(message("help.rename.pr", selection.layer.pr?.number ?: 0))
+            RenameBlock.HAS_PR -> Help(message("help.rename.pr", (selection.layer.pr?.number ?: 0).toString()))
             RenameBlock.MERGED_LAYERS -> Help(message("help.rename.merged"), listOf(Help.gh(GhCommands.modify())))
             RenameBlock.NO_GITHUB -> Help(message("help.rename.no.github"))
         }

@@ -44,7 +44,7 @@ import javax.swing.SwingUtilities
 import javax.swing.plaf.basic.BasicToggleButtonUI
 
 /** Swing's switch that makes a label or a button show `<html>…` as text: what people write on GitHub is never markup. */
-private const val HTML_DISABLE = "html.disable"
+internal const val HTML_DISABLE = "html.disable"
 
 internal fun textLabel(text: String, icon: Icon? = null): JBLabel = JBLabel().apply {
     putClientProperty(HTML_DISABLE, true)
@@ -131,6 +131,9 @@ internal class AgeLabel(private val time: Instant?, now: Instant, private val sa
 internal open class PageTextArea(text: String = "", rows: Int = 0, columns: Int = 0) : JBTextArea(text, rows, columns) {
     init {
         font = JBFont.label()
+        // As in a web page: Tab goes on to the buttons, and the lists of Markdown are made with their own one.
+        setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null)
+        setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null)
     }
 
     override fun scrollRectToVisible(rect: Rectangle) {

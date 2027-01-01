@@ -114,13 +114,13 @@ class FakeGh(private val dir: Path) {
         if (!calls.exists()) emptyList()
         else calls.readText().split(RECORD).filter { it.isNotEmpty() }.map { it.split(UNIT).dropLast(1) }
 
-    /** Las llamadas que no son lecturas: ni `stack view`, ni `stack --version`, ni `gh api` (una consulta GraphQL o un GET; una mutacion si cuenta). */
+    /** Las llamadas que no son lecturas: ni `stack view`, ni `stack --version`, ni el texto y los commits de un PR, ni `gh api` (una consulta GraphQL o un GET; una mutacion si cuenta). */
     fun writes(): List<List<String>> = calls().filter { !isRead(it) }
 
     private fun isRead(args: List<String>) =
         args == listOf("stack", "view", "--json") || args == listOf("stack", "--version") ||
             (args.firstOrNull() == "api" && args.none { it.startsWith("query=mutation") }) ||
-            (args.take(2) == listOf("pr", "view") && args.last() == "body")
+            (args.take(2) == listOf("pr", "view") && args.last() in listOf("body", "baseRefOid,headRefOid,changedFiles"))
 
     private fun key(args: List<String>) = args.joinToString("") { it + UNIT }
 

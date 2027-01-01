@@ -111,7 +111,7 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
             value.stack?.let { add(Chip.stack(it)) }
             add(status)
         }
-        val title = JLabel().apply {
+        val title = textLabel("").apply {
             font = JBFont.label().asBold()
             foreground = primary
             text = fit(value.title, (width - end.preferredSize.width - JBUI.scale(8)).coerceAtLeast(1), this)
@@ -125,7 +125,7 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
             "#${value.number}", value.createdAt?.let(::formatDate)?.let { message("prs.created", it) },
             value.author?.let { message("prs.author", it) },
         ).joinToString(" · ")
-        val subtitle = JLabel().apply { font = JBFont.small(); foreground = secondary; text = fit(metadata, width, this) }
+        val subtitle = textLabel("").apply { font = JBFont.small(); foreground = secondary; text = fit(metadata, width, this) }
         val isCurrent = currentBranch()?.let { it == value.head } == true
         val branch = branchRow(value.head, isCurrent, width, secondary)
         val chips = mutableListOf<JComponent>()
@@ -169,7 +169,7 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
     private fun branchRow(head: String, current: Boolean, width: Int, secondary: Color): JComponent {
         val gap = JBUI.scale(6)
         val badge = if (current) Chip.status(message("pr.branch.current"), StackColors.CURRENT) else null
-        val label = JLabel(AllIcons.Vcs.Branch).apply {
+        val label = textLabel("", AllIcons.Vcs.Branch).apply {
             font = if (current) JBFont.small().asBold() else JBFont.small()
             foreground = if (current) StackColors.CURRENT else secondary
             iconTextGap = JBUI.scale(3)

@@ -181,7 +181,7 @@ internal class MergeStackDialog(
         }
 
         fun component(lineAbove: Boolean): JComponent {
-            val name = JLabel(layer.branch).apply { if (layer.isCurrent) font = JBFont.label().asBold() }
+            val name = textLabel(layer.branch).apply { if (layer.isCurrent) font = JBFont.label().asBold() }
             val left = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
                 isOpaque = false
                 add(name)
@@ -215,7 +215,7 @@ internal class MergeStackDialog(
             }
         }
 
-        private fun secondary(text: String) = JLabel(text).apply { foreground = NamedColorUtil.getInactiveTextColor() }
+        private fun secondary(text: String) = textLabel(text).apply { foreground = NamedColorUtil.getInactiveTextColor() }
     }
 
     private companion object {

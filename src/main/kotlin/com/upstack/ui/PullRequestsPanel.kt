@@ -41,6 +41,7 @@ import com.upstack.gh.GhResult
 import com.upstack.gh.GhNotFoundException
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.OpenPullRequestRead
 import com.upstack.stack.OpenPullRequestReader
 import com.upstack.stack.PullRequestPage
@@ -70,6 +71,7 @@ import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.MouseAdapter
+import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import java.time.Instant
 import java.time.format.DateTimeParseException
@@ -77,10 +79,12 @@ import java.util.concurrent.TimeUnit
 import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JLabel
+import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JViewport
 import javax.swing.ScrollPaneConstants
 import javax.swing.Scrollable
+import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
 
@@ -121,6 +125,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private var nextCursor: String? = null
     private var loadedPages = 0
     private var lastRead = System.nanoTime()
+    /** A pull request changed while the list was not on screen: however recent, it is read again. */
+    private var outOfDate = false
     internal var periodicSecondMs = 1_000L
     internal var periodicVisible: () -> Boolean = { isShowing && ApplicationManager.getApplication().isActive }
     /** How long a list is recent: coming back to it in that time asks nothing. */
@@ -237,16 +243,14 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 event.consume()
             }
         })
+        list.registerKeyboardAction({ list.selectedValue?.let(::open) }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED)
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean {
                 if (list.checksAt(event.point) != null || list.reviewCommentsAt(event.point) != null ||
                     list.stackAt(event.point) != null) return false
                 val index = list.locationToIndex(event.point)
                 if (index < 0 || list.getCellBounds(index, index)?.contains(event.point) != true) return false
-                val pr = list.model.getElementAt(index)
-                val target = PrTarget.fromPullRequest(pr) { if (isShowing) refresh() } ?: return false
-                PullRequestEditors.show(project, pr, target)
-                return true
+                return open(list.model.getElementAt(index))
             }
         }.installOn(list)
         val content = JPanel(BorderLayout()).apply {
@@ -286,8 +290,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         return builder.build()
     }
 
-    private fun currentTarget(): PrTarget? = list.selectedValue?.let { pr ->
-        PrTarget.fromPullRequest(pr) { if (isShowing) refresh() }
+    internal fun currentTarget(): PrTarget? = list.selectedValue?.let { pr ->
+        PrTarget.fromPullRequest(pr) { changed() }
     }
 
     private fun showStack(pr: OpenPullRequest, point: Point) {
@@ -300,6 +304,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 StackFlows.checkoutLayer(project, repository, layer)
             },
             commandOf = { StackFlows.checkoutLayerCommand(repository, it) },
+            PullRequestMemory.getInstance(project),
         ) { args -> withContext(Dispatchers.IO) { GhCli.run(repository.root.toNioPath(), args) } }
         navigator.popup(github).show(RelativePoint(list, point))
     }
@@ -453,7 +458,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         if (refreshOnChange && isShowing && (root != shownRoot || github != shownGithub)) refresh()
     }
 
-    private fun refresh(clear: Boolean = false) {
+    internal fun refresh(clear: Boolean = false) {
         load?.cancel(null)
         val repository = service.repository()
         val root = repository?.root?.path
@@ -487,12 +492,23 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         fetch(repository, github, after = null)
     }
 
+    private fun open(pr: OpenPullRequest): Boolean {
+        PullRequestEditors.show(project, pr, PrTarget.fromPullRequest(pr) { changed() } ?: return false)
+        return true
+    }
+
+    /** One of its pull requests was changed from here. */
+    private fun changed() {
+        if (isShowing) refresh() else outOfDate = true
+    }
+
     /** The tab is shown again: a list that is recent stays as it was, and an old one is read with every page it had. */
     internal fun comeBack() {
         val repository = service.repository()
         val github = repository?.let(service::githubOf)
         if (repository == null || github == null || loadedPages == 0 || repository.root.path != shownRoot || github != shownGithub) return refresh()
-        if (load?.isActive == true || System.nanoTime() - lastRead < TimeUnit.MILLISECONDS.toNanos(recentMs)) return
+        if (!outOfDate && (load?.isActive == true || System.nanoTime() - lastRead < TimeUnit.MILLISECONDS.toNanos(recentMs))) return
+        load?.cancel(null)
         fetch(repository, github, after = null, pages = loadedPages)
     }
 
@@ -520,6 +536,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     private fun fetch(repository: GitRepository, github: GitHubRepo, after: String?, pages: Int = 1) {
+        outOfDate = false
         status.text = message("prs.loading")
         loadMoreButton.isEnabled = false
         lastRead = System.nanoTime()

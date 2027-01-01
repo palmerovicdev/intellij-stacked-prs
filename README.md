@@ -86,15 +86,16 @@ is approved, why did the rebase stop.
   layer, from the top one down to the base branch, and choose one to check out its branch. The
   stack is read from GitHub, so it doesn't have to be on your machine: a branch you don't have
   yet is fetched.
-- Double-click a card to open the pull request in its own editor tab, laid out like its page on GitHub:
+- Double-click a card, or press Enter, to open the pull request in its own editor tab, laid out like its page on GitHub:
   what it still needs to merge, its checks, conversations and approvals, the description, every
   comment and review, and its reviewers, assignees, labels, projects and milestone. Comment,
-  reply, resolve, react, review or close it from there. While you look at it, it asks
+  reply, resolve, react, review or close it from there, and edit its description or your comments in
+  their place. While you look at it, it asks
   GitHub every 30 seconds whether anything changed, without touching what you are writing. **Details** folds its side column.
 
 ![The editor tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with the Merge pull request button, its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
 
-![The Changes tab of pull request #482: its two files with their state and lines, one of them viewed, and the two-column diff of payment-service.ts with the lines that do not change folded](docs/marketplace/15-review-the-changes.png)
+![The Changes tab of pull request #482: its two files with their state and lines, one of them viewed, and the two-column diff of payment-service.ts with a comment under its line that waits for the review, and the banner that says so](docs/marketplace/15-review-the-changes.png)
 
 ![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
 
@@ -178,9 +179,12 @@ is approved, why did the rebase stop.
 - **Review Changes and Comments…** shows the changes: the files on top, with their state, their lines
   and a filter, and the diff of the selected one, in one or two columns, whole or only what changes.
   **Viewed** marks a file on GitHub, with the same marks as the browser, and goes to the next one.
-  Conversations are under their lines; click one to open it in **Threads**. **Comment…** comments on the
-  line of the cursor or on the selected ones. GitHub takes comments only on the lines that change and
-  the three around them.
+  Conversations are under their lines; click one to answer or resolve it there, and **Next
+  conversation** goes through the unresolved ones. **Comment…**, or the **+** in the gutter, comments on a
+  line or on the selected ones, and can suggest a change. GitHub takes comments only on the lines that
+  change and the three around them.
+- **Add to Review** keeps a comment under its line until **Submit Review…** sends them all together. Until
+  then only you see it. If new commits move its lines it follows them, and if they are gone it says so.
 - **Right-click a card** in the Pull Requests tab to open it, review its changes and checks,
   **Merge…**, **Submit Review…**, check out its branch or its whole stack, edit title, labels,
   reviewers and assignees, copy its link or branch, or close it. A pull request in a stack merges
@@ -196,7 +200,7 @@ is approved, why did the rebase stop.
   opens), as Markdown with the pull request, `path:lines`, the code and the comments, ready to
   paste into an assistant. From a layer with a pull request and from the Pull Requests tab
   (right-click, the button in its details, or the comment icon on its card, which shows how
-  many conversations it has, as the IDE's own list does). Resolving is the only thing it changes.
+  many conversations it has, as the IDE's own list does). You can also reply there.
 - **Change Pull Request Base** points a *Wrong base* pull request back to the layer below
   (`gh pr edit <url> --base <branch>`).
 
@@ -314,7 +318,8 @@ It needs:
 | Comment… on lines | `gh api --method POST repos/OWNER/REPO/pulls/<pr>/comments -f commit_id=… -f path=… -F line=… -f side=RIGHT -f body=…` (with `start_line` and `start_side` for several lines) |
 | Open Pull Request (Pull Requests tab) | the reads of the page of a pull request (read only) |
 | Merge… (Pull Requests tab) | `gh pr merge <url> --squash \| --merge \| --rebase [--auto]`; in a stack, `gh stack merge <pr> --yes …`, after checking no stack has that number |
-| Submit Review… | `gh pr review <url> --approve \| --request-changes \| --comment --body …` |
+| Submit Review… | `gh pr review <url> --approve \| --request-changes \| --comment --body …`; with comments that wait, `gh api graphql --hostname <host> -f id=PR_ID -f path0=… -f text0=… -f query=…addPullRequestReview…` |
+| Reply, in a conversation | `gh api graphql --hostname <host> -f id=<thread> -f body=… -f query=…addPullRequestReviewThreadReply…` |
 | Reviewers… / Assignees… | `gh pr edit <url> --add-reviewer … --remove-reviewer …` (or `--add-assignee`, `--remove-assignee`) |
 | Close Pull Request… | `gh pr close <url>` (with `--comment …` if you write one) |
 | Pull Requests tab | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (read only) |

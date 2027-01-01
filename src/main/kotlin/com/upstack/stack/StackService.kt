@@ -102,7 +102,21 @@ class Operation(
      * (ver [Plan]). Corre siempre, tambien al cancelar.
      */
     val cleanup: (completed: Int) -> List<GhCall> = { emptyList() },
+    /** false: it only changes things on GitHub. The files are not saved before, nor the repository read again after. */
+    val local: Boolean = true,
 )
+
+/** How a write on GitHub asked from a view ended. */
+sealed interface WriteOutcome {
+    /** GitHub took it. */
+    data object Done : WriteOutcome
+
+    /** gh refused it (no write access, something that no longer exists…): [error] is what it said. */
+    data class Refused(val error: String) : WriteOutcome
+
+    /** It did not run: another operation was running, or there is no gh. A notification says which. */
+    data object NotRun : WriteOutcome
+}
 
 /**
  * El estado de la pila del proyecto y todas las escrituras.
@@ -562,7 +576,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             var last: GhResult? = null
             var leftBehind = false
             // Lo mismo que hace el IDE antes de un checkout o un rebase: git ve lo que hay en disco.
-            withContext(Dispatchers.EDT) { FileDocumentManager.getInstance().saveAllDocuments() }
+            if (operation.local) withContext(Dispatchers.EDT) { FileDocumentManager.getInstance().saveAllDocuments() }
             val failure = withBackgroundProgress(project, operation.title, cancellable = true) {
                 var completed = 0
                 try {
@@ -608,9 +622,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             Notifier.error(project, operation.title, message(if (e.tool == Tool.GH) "state.gh.missing" else "state.git.missing"))
         } finally {
             // Lo que se conto antes ya no vale: hasta el repaso que pide syncIde, no se sabe.
-            _conflicts.value = null
-            withContext(NonCancellable) {
-                repository?.let(::syncIde)
+            if (operation.local) {
+                _conflicts.value = null
+                withContext(NonCancellable) { repository?.let(::syncIde) }
             }
             _running.value = null
             writeLock.unlock(null)

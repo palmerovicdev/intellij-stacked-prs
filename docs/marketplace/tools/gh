@@ -272,9 +272,9 @@ if args[:2] == ["api", "graphql"]:
         threads = {"nodes": page_threads() if f"number={PAGE['number']}" in args else [], "pageInfo": {"hasNextPage": False}}
         done(json.dumps([{"data": {"repository": {"pullRequest": {"reviewThreads": threads}}}}]) + "\n")
     if "object(expression" in query:
-        name = next(a for a in args if a.startswith("expression="))[11:]
-        text = subprocess.run(["git", "show", name], capture_output=True, text=True).stdout
-        done(json.dumps({"data": {"repository": {"object": {"__typename": "Blob", "isBinary": False, "isTruncated": False, "text": text}}}}) + "\n")
+        names = {k: v for k, v in (a.split("=", 1) for a in args if re.match(r"e\d+=", a))}
+        text = lambda name: subprocess.run(["git", "show", name], capture_output=True, text=True).stdout
+        done(json.dumps({"data": {"repository": {"f" + k[1:]: {"__typename": "Blob", "isBinary": False, "isTruncated": False, "text": text(v)} for k, v in names.items()}}}) + "\n")
     if "viewerViewedState" in query:
         number = int(next(a for a in args if a.startswith("number="))[7:])
         branch, _, base = next(l for l in published() if l[1]["number"] == number)
@@ -306,7 +306,8 @@ if args[:1] == ["api"] and len(args) > 1:
         status = {"A": "added", "M": "modified", "D": "removed"}
         rows = [l.split("\t") for l in git("diff", "--no-renames", "--name-status", f"{base}...{branch}").splitlines()]
         lines = {name: (a, d) for a, d, name in (l.split("\t") for l in git("diff", "--no-renames", "--numstat", f"{base}...{branch}").splitlines())}
-        done(json.dumps([[{"filename": name, "status": status[s], "additions": int(lines[name][0]), "deletions": int(lines[name][1])} for s, name in rows]]) + "\n")
+        done(json.dumps([[{"filename": name, "status": status[s], "additions": int(lines[name][0]), "deletions": int(lines[name][1]),
+            "patch": "@@" + git("diff", "--no-renames", f"{base}...{branch}", "--", name).partition("\n@@")[2]} for s, name in rows]]) + "\n")
     if re.match(r"repos/[^/]+/[^/]+/stacks/\d+$", path):
         done('{"message":"Not Found","status":"404"}\n', 1, "gh: Not Found (HTTP 404)\n")
     done("", 1, "demo: gh api %s needs GitHub\n" % path)

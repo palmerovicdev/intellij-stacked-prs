@@ -41,10 +41,10 @@ class ReviewDiffTest {
             GhCommands.prRevisions("https://ghe.example.com/acme/shop/pull/12"))
         assertTrue(GhCommands.prMergeBase(repo, base, head).contains("repos/acme/shop/compare/$base...$head?per_page=1"))
         assertTrue(GhCommands.prFiles(repo, 12).contains("repos/acme/shop/pulls/12/files?per_page=100"))
-        val fileArgs = GhCommands.prFileContent(repo, "lib/hello world+#.kt", head)
-        assertTrue(fileArgs.contains("expression=$head:lib/hello world+#.kt"))
+        val fileArgs = GhCommands.prFileContents(repo, listOf(ReviewBlob("lib/hello world+#.kt", head), ReviewBlob("a.kt", base)))
+        assertTrue(fileArgs.containsAll(listOf("e0=$head:lib/hello world+#.kt", "e1=$base:a.kt")))
         assertTrue(fileArgs.containsAll(listOf("api", "graphql", "--hostname", "ghe.example.com")))
-        assertThrows(IllegalArgumentException::class.java) { GhCommands.prFileContent(repo, "../secret", head) }
+        assertThrows(IllegalArgumentException::class.java) { GhCommands.prFileContents(repo, listOf(ReviewBlob("../secret", head))) }
     }
 
     @Test
@@ -105,27 +105,35 @@ class ReviewDiffTest {
         assertEquals(0, calls)
     }
 
+    private fun blobs(vararg objects: String) = """{"data":{"repository":{${objects.withIndex().joinToString(",") { (at, it) -> "\"f$at\":$it" }}}}}"""
+    private fun text(text: String, truncated: Boolean = false) = """{"__typename":"Blob","isBinary":false,"isTruncated":$truncated,"text":"$text"}"""
+
     @Test
-    fun `empty side of added or removed file needs no request and binary content is rejected`() = runBlocking {
+    fun `many files are read at once, and each one that is not a whole text says so`() = runBlocking {
+        val asked = (0..5).map { ReviewBlob("f$it", head) }
         var calls = 0
-        val empty = ReviewDiffReader.readContent(repo, null, head) { args -> calls++; GhResult(args, 0, "", "") }
-        assertEquals(ReviewFileRead.Text(""), empty)
-        assertEquals(0, calls)
-        val binary = ReviewDiffReader.readContent(repo, "image.png", head) { args ->
-            GhResult(args, 0, """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":true,"isTruncated":false,"text":null}}}}""", "")
-        }
-        assertTrue(binary is ReviewFileRead.Failure)
+        suspend fun read(blobs: List<ReviewBlob>, response: String) = ReviewDiffReader.readContents(repo, blobs) { args -> calls++; GhResult(args, 0, response, "") }
+        val binary = """{"__typename":"Blob","isBinary":true,"isTruncated":false,"text":null}"""
+        val read = read(asked, blobs(text("target/path"), text("�"), text("partial", truncated = true), """{"__typename":"Commit"}""", binary, "null"))
+        assertEquals(1, calls)
+        assertEquals(listOf(ReviewFileRead.Text("target/path"), ReviewFileRead.Text("�")), asked.take(2).map { read[it] })
+        assertTrue(asked.drop(2).all { read[it] is ReviewFileRead.Failure })
+        assertTrue(read(asked.take(1), """{"errors":[{"message":"no"}],"data":{"repository":{"f0":${text("a")}}}}""").values.single() is ReviewFileRead.Failure)
+        assertEquals(emptyMap<ReviewBlob, ReviewFileRead>(), read(emptyList(), ""))
+        assertEquals("nothing to read asks nothing", 2, calls)
     }
 
     @Test
-    fun `file reader uses exact git blob and rejects truncated and non-blob objects`() = runBlocking {
-        suspend fun read(response: String) = ReviewDiffReader.readContent(repo, "link", head) { args -> GhResult(args, 0, response, "") }
-        val linkBlob = """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":false,"text":"target/path"}}}}"""
-        assertEquals(ReviewFileRead.Text("target/path"), read(linkBlob))
-        val replacementCharacter = """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":false,"text":"�"}}}}"""
-        assertEquals(ReviewFileRead.Text("�"), read(replacementCharacter))
-        assertTrue(read("""{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":true,"text":"partial"}}}}""") is ReviewFileRead.Failure)
-        assertTrue(read("""{"data":{"repository":{"object":{"__typename":"Commit"}}}}""") is ReviewFileRead.Failure)
+    fun `GitHub takes comments on the pieces it shows, and one cannot be on two`() {
+        val patch = "@@ -7,7 +7,7 @@ fun a() {\n 7\n 8\n 9\n-10\n+ten\n@@ -1 @@ not a head\n@@ -27,7 +27,8 @@\n 27\n@@ -40 +41,0 @@\n-40"
+        val files = ReviewDiff.parseFiles("""[[{"filename":"a.kt","status":"modified","patch":${kotlinx.serialization.json.JsonPrimitive(patch)}},{"filename":"b.png","status":"modified"}]]""", 2)!!
+        val (file, unknown) = files
+        for ((new, lines, can) in listOf(
+            Triple(true, 10..10, true), Triple(false, 10..10, true), Triple(true, 7..13, true), Triple(true, 6..6, false),
+            Triple(true, 14..14, false), Triple(true, 13..28, false), Triple(true, 27..34, true), Triple(false, 27..33, true),
+            Triple(false, 34..34, false), Triple(false, 40..40, true), Triple(true, 41..41, false),
+        )) assertEquals("$new $lines", can, file.takes(new, lines.first, lines.last))
+        assertTrue("what GitHub does not say is not refused", unknown.takes(true, 900, 900))
     }
 
     @Test

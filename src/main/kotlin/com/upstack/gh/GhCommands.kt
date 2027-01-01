@@ -2,7 +2,9 @@ package com.upstack.gh
 
 import com.upstack.stack.ActionsRun
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.LineNote
 import com.upstack.stack.PullRequestState
+import com.upstack.stack.ReviewBlob
 import com.upstack.stack.ReviewDiff
 
 /** Como se prepara el commit opcional de `gh stack add`. */
@@ -498,7 +500,7 @@ object GhCommands {
         "query(\$owner: String!, \$name: String!, \$number: Int!) { viewer { login } " +
             "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { " +
             "id number title body url state isDraft locked createdAt lastEditedAt author { __typename login } editor { login } " +
-            "baseRefName headRefName additions deletions changedFiles reviewDecision mergeable mergeStateStatus " +
+            "baseRefName headRefName headRefOid additions deletions changedFiles reviewDecision mergeable mergeStateStatus " +
             "viewerCanUpdate viewerCanClose viewerCanReopen $REACTIONS " +
             "labels(first: 100) { nodes { name color } } assignees(first: 50) { nodes { login } } milestone { title url } " +
             "reviewRequests(first: 50) { nodes { requestedReviewer { __typename ... on User { login } ... on Mannequin { login } } } } " +
@@ -571,6 +573,26 @@ object GhCommands {
     }
 
     /**
+     * A review of [pullRequest], its GraphQL identifier, with comments on lines, which `gh pr review` does not take. All of
+     * them are of the same commit. Each text is a variable of its own: nothing written in one can change what is asked.
+     */
+    fun reviewLines(repo: GitHubRepo, pullRequest: String, verdict: ReviewVerdict, body: String, notes: List<LineNote>): List<String> {
+        val commit = notes.map { it.commit }.distinct().single()
+        require(ReviewDiff.isCommitId(commit) && notes.all { ReviewDiff.isSafePath(it.path) && it.from in 1..it.to })
+        val values = listOf("body" to body.trim()).filter { it.second.isNotEmpty() } +
+            notes.flatMapIndexed { at, note -> listOf("path$at" to note.path, "text$at" to note.body) }
+        val threads = notes.withIndex().joinToString(", ") { (at, note) ->
+            val side = if (note.new) "RIGHT" else "LEFT"
+            val start = if (note.from < note.to) "startLine: ${note.from}, startSide: $side, " else ""
+            "{path: \$path$at, ${start}line: ${note.to}, side: $side, body: \$text$at}"
+        }
+        val said = if (body.isBlank()) "" else ", body: \$body"
+        val query = "mutation(\$id: ID!" + values.joinToString("") { ", \$${it.first}: String!" } + ") { addPullRequestReview(input: " +
+            "{pullRequestId: \$id, event: ${verdict.name}$said, commitOID: \"$commit\", threads: [$threads]}) { clientMutationId } }"
+        return mutation(repo, pullRequest, query, *values.map { "${it.first}=${it.second}" }.toTypedArray())
+    }
+
+    /**
      * Little, but another answer when almost anything of the pull request changed. `updatedAt` alone is not enough: the
      * checks, and what is said or resolved in the conversations of the code, leave it as it was.
      */
@@ -609,18 +631,15 @@ object GhCommands {
     private const val UNVIEWED_MUTATION =
         "mutation(\$id: ID!, \$path: String!) { unmarkFileAsViewed(input: {pullRequestId: \$id, path: \$path}) { clientMutationId } }"
 
-    fun prFileContent(repo: GitHubRepo, path: String, commit: String): List<String> {
-        require(ReviewDiff.isSafePath(path) && ReviewDiff.isCommitId(commit))
-        return listOf(
-            "api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}",
-            "-f", "expression=$commit:$path", "-f", "query=$REVIEW_BLOB_QUERY",
-        )
+    /** The texts of several files, each in its commit, in one question: `f0`, `f1`… in the order of [blobs]. */
+    fun prFileContents(repo: GitHubRepo, blobs: List<ReviewBlob>): List<String> {
+        require(blobs.isNotEmpty() && blobs.all { ReviewDiff.isSafePath(it.path) && ReviewDiff.isCommitId(it.commit) })
+        val names = blobs.indices.joinToString("") { ", \$e$it: String!" }
+        val objects = blobs.indices.joinToString(" ") { "f$it: object(expression: \$e$it) { __typename ... on Blob { isBinary isTruncated text } }" }
+        return listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}") +
+            blobs.flatMapIndexed { at, blob -> listOf("-f", "e$at=${blob.commit}:${blob.path}") } +
+            listOf("-f", "query=query(\$owner: String!, \$name: String!$names) { repository(owner: \$owner, name: \$name) { $objects } }")
     }
-
-    private const val REVIEW_BLOB_QUERY =
-        "query(\$owner: String!, \$name: String!, \$expression: String!) { " +
-            "repository(owner: \$owner, name: \$name) { object(expression: \$expression) { " +
-            "__typename ... on Blob { isBinary isTruncated text } } } }"
 
     /** Una sola llamada GraphQL para todos los PRs de la pila, en vez de un `gh pr view` por capa. */
     fun prDetails(repo: GitHubRepo, numbers: Collection<Int>): List<String> = listOf(

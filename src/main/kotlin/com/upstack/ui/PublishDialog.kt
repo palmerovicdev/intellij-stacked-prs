@@ -190,7 +190,7 @@ internal class PublishDialog(
         }
 
         fun component(lineAbove: Boolean): JComponent {
-            val name = JLabel(layer.branch).apply { if (layer.isCurrent) font = JBFont.label().asBold() }
+            val name = textLabel(layer.branch).apply { if (layer.isCurrent) font = JBFont.label().asBold() }
             val chip = if (isNew) Chip.status(message("publish.new"), StackColors.READY) else Chip.status(status.text, status.color)
             val left = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
                 isOpaque = false
@@ -221,7 +221,7 @@ internal class PublishDialog(
             else -> "publish.unchanged.unknown"
         }
 
-        private fun secondary(text: String) = JLabel(text).apply { foreground = NamedColorUtil.getInactiveTextColor() }
+        private fun secondary(text: String) = textLabel(text).apply { foreground = NamedColorUtil.getInactiveTextColor() }
     }
 
     private companion object {

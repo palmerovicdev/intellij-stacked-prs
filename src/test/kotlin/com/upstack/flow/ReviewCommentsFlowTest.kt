@@ -15,6 +15,7 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
+import com.upstack.stack.ReviewBlob
 import com.upstack.stack.GhCall
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.Operation
@@ -246,16 +247,15 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(GhCommands.prRevisions(Samples.URL_B), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":2}""")
         gh.respond(GhCommands.prMergeBase(github, base, head), stdout = """{"merge_base_commit":{"sha":"$mergeBase"}}""")
         gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"README.md","status":"modified"},{"filename":"src/a.kt","status":"modified"}]]""")
-        gh.respond(GhCommands.prFileContent(github, "src/a.kt", mergeBase), stdout = blob("one\\ntwo\\n"))
-        gh.respond(GhCommands.prFileContent(github, "src/a.kt", head), stdout = blob("one\\ntwo!\\nthree\\nfour\\n"))
+        fun contents(path: String) = GhCommands.prFileContents(github, listOf(ReviewBlob(path, mergeBase), ReviewBlob(path, head)))
+        gh.respond(contents("src/a.kt"), stdout = blobs("one\\ntwo\\n", "one\\ntwo!\\nthree\\nfour\\n"))
         val dialog = open()
         val shown = intercept()
         click(dialog, "Show in diff")
         waitUntil("the changes window opens") { shown.get() != null }
         val changes = shown.get().view as ReviewChangesPanel
         waitUntil({ "src/a.kt is shown, not the first file: ${onEdt { changes.loadedFile }}" }) { onEdt { changes.loadedFile } == "src/a.kt" }
-        gh.respond(GhCommands.prFileContent(github, "README.md", mergeBase), stdout = blob("# Shop\\n"))
-        gh.respond(GhCommands.prFileContent(github, "README.md", head), stdout = blob("# Shop\\nTeh shop\\n"))
+        gh.respond(contents("README.md"), stdout = blobs("# Shop\\n", "# Shop\\nTeh shop\\n"))
         // Its own Refresh stays on the file that is open.
         onEdt { changes.refreshAction.actionPerformed(ActionEvent(changes, ActionEvent.ACTION_PERFORMED, "refresh")) }
         waitUntil("the files are read again") { gh.calls().count { it == GhCommands.prFiles(github, 12) } == 2 }
@@ -263,6 +263,19 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         assertEquals("src/a.kt", onEdt { changes.loadedFile })
         onEdt { changes.showFile("README.md") }
         waitUntil({ "the other file is shown: ${onEdt { changes.loadedFile }}" }) { onEdt { changes.loadedFile } == "README.md" }
+    }
+
+    fun `test resolving one in its tab changes the count of the page`() {
+        with(OverviewSamples) { gh.answerPage(threads = threadsJson) }
+        val changes = java.util.concurrent.atomic.AtomicInteger()
+        val target = com.upstack.actions.PrTarget.fromPullRequest(pr) { changes.incrementAndGet() }!!
+        val panel = onEdt { ReviewCommentsPanel(project, target).also { Disposer.register(testRootDisposable, it) } }
+        waitUntil("they are read") { onEdt { panel.buttonTexts() }.contains(message("comments.resolve")) }
+        val command = GhCommands.setThreadResolved(github, "T1", true)
+        gh.respond(command, stdout = resolvedJson("T1", true))
+        click(panel, message("comments.resolve"))
+        waitUntil("who shows the pull request is told") { changes.get() == 1 }
+        awaitQuiet()
     }
 
     fun `test the pull request detail opens its conversations in its own tab`() {
@@ -611,5 +624,4 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         assertEquals(true, label.getClientProperty("html.disable"))
     }
 
-    private fun blob(text: String): String = """{"data":{"repository":{"object":{"__typename":"Blob","isBinary":false,"isTruncated":false,"text":"$text"}}}}"""
 }

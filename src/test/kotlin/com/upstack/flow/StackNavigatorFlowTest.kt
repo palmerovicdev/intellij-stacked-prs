@@ -8,6 +8,7 @@ import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.StackPosition
 import com.upstack.ui.PullRequestList
 import com.upstack.ui.StackNavigator
@@ -24,8 +25,10 @@ class StackNavigatorFlowTest : FlowTestCase() {
     private fun pr(number: Int, stack: StackPosition? = StackPosition(40, 3, 1)) =
         OpenPullRequest(number, "PR $number", "https://github.com/acme/shop/pull/$number", "feat/$number", "main", false, stack = stack)
 
+    private val memory = PullRequestMemory()
+
     private fun navigator() = onEdt {
-        StackNavigator(pr(12), { chosen += it.number }, { "checkout ${it.head}" }) { GhCli.run(repoDir, it) }.also {
+        StackNavigator(pr(12), { chosen += it.number }, { "checkout ${it.head}" }, memory) { GhCli.run(repoDir, it) }.also {
             Disposer.register(testRootDisposable, it)
             it.setSize(440, 300)
             it.load(github)
@@ -50,6 +53,28 @@ class StackNavigatorFlowTest : FlowTestCase() {
         }
         assertEquals(listOf(13, 14), chosen)
         assertEquals(emptyList<Any>(), gh.writes())
+    }
+
+    fun `test opened again it shows the layers at once, reads them behind and keeps the one chosen`() {
+        val args = GhCommands.pullRequestStack(github, 12)
+        gh.respond(args, stdout = Samples.stack(12, 13, 14), times = 1)
+        val held = gh.respond(args, stdout = Samples.stack(12, 13, 14, 15), hold = true, times = 1)
+        gh.respond(args, exit = 1, stderr = "offline", times = 1)
+        gh.respond(args, stdout = """{"data":{"repository":{"pullRequest":{"stack":null}}}}""")
+        fun numbers(of: StackNavigator) = onEdt { (0 until of.list.model.size).map { of.list.model.getElementAt(it).number } }
+        val first = navigator()
+        waitUntil("layers listed") { numbers(first) == listOf(14, 13, 12) }
+        val again = navigator()
+        assertEquals("without waiting for GitHub", listOf(14, 13, 12), numbers(again))
+        onEdt { again.list.selectedIndex = 1 }
+        held.release()
+        waitUntil("the new layer arrives") { numbers(again) == listOf(15, 14, 13, 12) }
+        assertEquals(13, onEdt { again.list.selectedValue.number })
+        val offline = navigator()
+        waitUntil("it says it is from before") { onEdt { offline.baseText } == "main · could not be read again" }
+        assertEquals(listOf(15, 14, 13, 12), numbers(offline))
+        val gone = navigator()
+        waitUntil("it is in no stack any more") { onEdt { gone.list.emptyText.text == message("prs.stack.none") && gone.list.model.size == 0 } }
     }
 
     private fun currentBranch() = git("rev-parse", "--abbrev-ref", "HEAD").trim()

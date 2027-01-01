@@ -103,6 +103,23 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.20.0 &mdash; Review without leaving the code</h3>
+            <ul>
+              <li>Click a conversation in <b>Changes</b> to answer and resolve it right there. <b>Threads</b> takes replies too.</li>
+              <li><b>Add to Review</b> keeps a comment under its line, seen only by you, until <b>Submit Review&hellip;</b> sends
+                them all together. New commits move it with its lines, or it says they are gone.</li>
+              <li>A <b>+</b> in the gutter comments on a line, or on the selected ones, wherever GitHub takes comments.
+                <b>Suggest a change</b> starts from those lines.</li>
+              <li><b>Next conversation</b> goes through the unresolved ones, file after file.</li>
+              <li>Descriptions and comments are edited in their card, without a dialog.</li>
+              <li>The files of the changes are read together, not one by one. The stack of a pull request shows at once when it
+                was read before.</li>
+              <li>Enter opens the selected pull request. In text boxes Tab moves on and Escape leaves, asking first if you wrote
+                something.</li>
+              <li>Fixed: a second file marked as viewed right after another could go back; resolving in <b>Threads</b> was slow to
+                show in the other tabs; a push with the same number of lines left <b>Changes</b> in the old commit; selected
+                rows spilled over what was beside them.</li>
+            </ul>
             <h3>0.19.1 &mdash; The pull request list as soon as the project opens</h3>
             <ul>
               <li><b>Pull Requests</b> shows the last list while it reads GitHub, and says so until the new one arrives. It is

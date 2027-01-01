@@ -3,6 +3,32 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.20.0 — Revisar sin salir del código
+
+- **Responder y resolver bajo la línea.** Un clic en una conversación de *Changes* la abre ahí mismo, entera. En
+  *Threads* también se responde, en la misma tarjeta que en *Overview*.
+- **Comentarios que esperan a tu revisión.** *Comment…* ofrece *Add to Review*: se queda bajo su línea, solo lo ves tú, y
+  *Submit Review…* los manda todos juntos. Si hay commits nuevos busca sus líneas; si ya no están, lo dice y no
+  envía la revisión hasta que lo descartes.
+- **Comentar desde el margen.** Al pasar el ratón sale un **+** en las líneas en las que GitHub admite comentarios. Con
+  varias seleccionadas, comenta en todas. *Suggest a change* pone esas líneas en el comentario, para cambiarlas.
+- **Next conversation** va a la siguiente sin resolver, también en los demás archivos.
+- **La descripción y los comentarios se editan en su tarjeta**, sin diálogo. Si GitHub tiene otro texto, lo dice.
+- **Los archivos de los cambios se leen juntos**, hasta diez por petición, y no de uno en uno. El que abres va primero.
+- **La pila de un PR (1/4) se ve al momento** si ya se había leído, y se pone al día por debajo.
+- **Intro abre el PR** elegido en la lista. En las cajas de texto, Tab pasa al botón siguiente y Escape sale; si habías
+  escrito algo, pregunta antes.
+- Corregido:
+  - Marcar dos archivos seguidos como vistos podía deshacer el segundo.
+  - Resolver en *Threads* tardaba en verse en las otras pestañas.
+  - Un push con las mismas líneas y archivos dejaba *Changes* en el commit anterior.
+  - Un PR cambiado con la lista oculta seguía igual al volver a ella.
+  - La fila elegida se salía de su lista y tapaba lo de al lado.
+  - Los filtros de *Threads* no marcaban cuál estaba puesto.
+  - El número de un PR salía con coma de miles en algunos avisos.
+  - Un título o una rama que empiezan por `<html>` salen tal cual.
+- Comentar, resolver o marcar ya no guarda los archivos abiertos ni vuelve a leer el repositorio entero.
+
 ## 0.19.1 — La lista de PRs, al abrir el proyecto
 
 - **Pull Requests enseña la última lista en cuanto se abre el proyecto**, mientras lee GitHub. Lo dice

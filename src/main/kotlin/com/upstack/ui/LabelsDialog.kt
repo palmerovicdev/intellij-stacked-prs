@@ -155,9 +155,9 @@ internal class LabelsDialog(
             // cortarse contra el borde.
             val content = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                 isOpaque = false
-                add(if (value.label.color.isEmpty()) JLabel(value.label.name) else Chip.label(value.label.name, value.label.color), BorderLayout.WEST)
+                add(if (value.label.color.isEmpty()) textLabel(value.label.name) else Chip.label(value.label.name, value.label.color), BorderLayout.WEST)
                 if (value.label.description.isNotEmpty()) {
-                    add(JLabel(value.label.description).apply {
+                    add(textLabel(value.label.description).apply {
                         font = JBFont.small()
                         foreground = if (isSelected) RenderingUtil.getForeground(list, true) else NamedColorUtil.getInactiveTextColor()
                     }, BorderLayout.CENTER)

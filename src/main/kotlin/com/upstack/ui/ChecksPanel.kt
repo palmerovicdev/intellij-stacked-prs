@@ -40,11 +40,11 @@ import com.upstack.stack.JobLogs
 import com.upstack.stack.JobStep
 import com.upstack.stack.LogKind
 import com.upstack.stack.PrCheck
-import com.upstack.stack.RerunOutcome
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackService
 import com.upstack.stack.StepLog
 import com.upstack.stack.StepStatus
+import com.upstack.stack.WriteOutcome
 import kotlinx.coroutines.Job
 import java.awt.BorderLayout
 import java.awt.Component
@@ -216,6 +216,7 @@ internal class ChecksPanel(
             add(status)
         }
         list.apply {
+            setExpandableItemsEnabled(false)
             cellRenderer = CheckRenderer()
             selectionMode = ListSelectionModel.SINGLE_SELECTION
             emptyText.clear()
@@ -466,15 +467,15 @@ internal class ChecksPanel(
         if (confirmed) ask(run, Ask.Stop, GhCommands.cancelRun(run)) { StackFlows.stopRun(project, target, check, it) }
     }
 
-    private fun ask(run: ActionsRun, what: Ask, command: List<String>, start: ((RerunOutcome) -> Unit) -> Unit) {
+    private fun ask(run: ActionsRun, what: Ask, command: List<String>, start: ((WriteOutcome) -> Unit) -> Unit) {
         if (isAsking(run)) return
         asked[run.id] = Asked(what, null)
         preview.show(listOf(command))
         rebuild()
         start { outcome ->
             onEdt {
-                if (outcome == RerunOutcome.NotRun) asked.remove(run.id) else asked[run.id] = Asked(what, outcome)
-                if (outcome == RerunOutcome.Requested) reload()
+                if (outcome == WriteOutcome.NotRun) asked.remove(run.id) else asked[run.id] = Asked(what, outcome)
+                if (outcome == WriteOutcome.Done) reload()
                 rebuild()
             }
         }
@@ -555,7 +556,7 @@ internal class ChecksPanel(
 
     /** The state as an icon, the name, and what it is: workflow, state, app and how long it took. */
     private fun headerOf(check: PrCheck): JComponent {
-        val name = JBLabel(check.name).apply { font = JBFont.h4() }
+        val name = textLabel(check.name).apply { font = JBFont.h4() }
         val about = listOfNotNull(
             check.workflow.takeIf { it.isNotEmpty() },
             message("checks.status.${key(check.status)}"),
@@ -778,8 +779,8 @@ internal class ChecksPanel(
     private fun section(title: String, about: String, color: JBColor): JComponent = JPanel(HorizontalLayout(JBUI.scale(8))).apply {
         isOpaque = false
         border = JBUI.Borders.emptyTop(6)
-        add(JBLabel(title).apply { font = JBFont.label().asBold() })
-        add(JBLabel(about).apply { font = JBFont.small(); foreground = if (color == StackColors.CLOSED) color else NamedColorUtil.getInactiveTextColor() })
+        add(textLabel(title).apply { font = JBFont.label().asBold() })
+        add(textLabel(about).apply { font = JBFont.small(); foreground = if (color == StackColors.CLOSED) color else NamedColorUtil.getInactiveTextColor() })
     }
 
     private fun linkRow(links: List<ActionLink>): JComponent = JPanel(HorizontalLayout(JBUI.scale(LINK_GAP))).apply {
@@ -788,9 +789,9 @@ internal class ChecksPanel(
     }
 
     private fun askedNote(asked: Asked): JComponent = when (val outcome = asked.outcome) {
-        is RerunOutcome.Refused ->
+        is WriteOutcome.Refused ->
             WrappingText(message(if (asked.what == Ask.Stop) "checks.stop.failed" else "checks.rerun.failed", outcome.error), AllIcons.General.Error, JBFont.small())
-        RerunOutcome.Requested -> WrappingText(
+        WriteOutcome.Done -> WrappingText(
             when (val what = asked.what) {
                 Ask.RerunFailed -> message("checks.rerun.requested")
                 is Ask.RerunJob -> message("checks.rerun.job.requested", what.name)
@@ -798,7 +799,7 @@ internal class ChecksPanel(
             },
             AllIcons.General.Information, JBFont.small(),
         )
-        RerunOutcome.NotRun, null -> loading(
+        WriteOutcome.NotRun, null -> loading(
             when (val what = asked.what) {
                 Ask.RerunFailed -> message("checks.rerun.asking")
                 is Ask.RerunJob -> message("checks.rerun.job.asking", what.name)
@@ -901,7 +902,7 @@ internal class ChecksPanel(
                 add(JBLabel(if (isOpen) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight))
                 add(JBLabel(iconOf(step.status)))
             }
-            val name = JBLabel(step.name).apply { if (step.status == StepStatus.FAILURE) font = font.deriveFont(Font.BOLD) }
+            val name = textLabel(step.name).apply { if (step.status == StepStatus.FAILURE) font = font.deriveFont(Font.BOLD) }
             val end = JPanel(HorizontalLayout(JBUI.scale(8))).apply {
                 isOpaque = false
                 step.duration?.let { add(JBLabel(it).apply { font = JBFont.small(); foreground = NamedColorUtil.getInactiveTextColor() }) }
@@ -931,9 +932,9 @@ internal class ChecksPanel(
             val secondary = if (selected) foreground else NamedColorUtil.getInactiveTextColor()
             val lines = JPanel(VerticalLayout(JBUI.scale(1))).apply {
                 isOpaque = false
-                add(JBLabel(value.name).apply { this.foreground = foreground })
+                add(textLabel(value.name).apply { this.foreground = foreground })
                 val about = if (value.run != null) value.workflow else appOf(value)
-                if (about.isNotEmpty()) add(JBLabel(about).apply { font = JBFont.small(); this.foreground = secondary })
+                if (about.isNotEmpty()) add(textLabel(about).apply { font = JBFont.small(); this.foreground = secondary })
             }
             val row = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                 isOpaque = true
@@ -986,21 +987,7 @@ internal class ChecksPanel(
     }
 
     /** [outcome]: null until GitHub answers. */
-    private data class Asked(val what: Ask, val outcome: RerunOutcome?)
-
-    /** The right side, as wide as it is: names and notes wrap instead of widening the window. */
-    private class Column : JPanel(VerticalLayout(JBUI.scale(8))), Scrollable {
-        init {
-            border = JBUI.Borders.empty(8, 12)
-        }
-
-        override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
-        override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int = JBUI.scale(16)
-        override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int =
-            if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width
-        override fun getScrollableTracksViewportWidth(): Boolean = true
-        override fun getScrollableTracksViewportHeight(): Boolean = false
-    }
+    private data class Asked(val what: Ask, val outcome: WriteOutcome?)
 
     companion object {
         /** The window of [target]'s pull request: the one already open, brought to the front, or a new one. On the EDT. */

@@ -9,6 +9,8 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.flow.OverviewSamples.answerPage
 import com.upstack.flow.OverviewSamples.github
+import com.upstack.gh.CommentKind
+import com.upstack.stack.PullRequestOverview
 import com.upstack.gh.GhCommands
 import com.upstack.gh.MergeMethod
 import com.upstack.gh.ReviewVerdict
@@ -442,7 +444,56 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         waitUntil("the list reads again") { listReads.get() == 1 }
         onDialog(SubmitReviewDialog::class.java) { again += it.text; it.close(DialogWrapper.CANCEL_EXIT_CODE) }
         click(panel, "Submit Review…")
+        waitUntil("it opens again") { onEdt { again.size } == 3 }
         assertEquals("once sent, it starts empty", "", again.last())
+        awaitQuiet()
+    }
+
+    fun `test the title and the description are written over in their card, and stay until GitHub has them`() {
+        val rules = gh.answerPage()
+        val read = requireNotNull(PullRequestOverview.parse(OverviewSamples.overview()))
+        val command = GhCommands.editPr(Samples.URL_B, null, read.title, "New text")
+        gh.respond(command, exit = 1, stderr = "error connecting", times = 1)
+        gh.respond(command)
+        val panel = loaded()
+        onEdt { panel.editDescription() }
+        val editor = onEdt { panel.descriptionEditor!! }
+        assertEquals(read.title to read.body.trim(), onEdt { editor.newTitle to editor.newBody })
+        assertFalse("nothing to save yet", onEdt { button(panel, "Save").isEnabled })
+        onEdt { editor.composer.text = "New text" }
+        click(panel, "Save")
+        waitUntil("it says why") { onEdt { panel.problem }?.contains("error connecting") == true }
+        assertEquals("what was written is still there", "New text", onEdt { panel.descriptionEditor!!.newBody })
+        awaitIdle()
+        rules[0].remove()
+        gh.respond(GhCommands.pullRequestOverview(github, 12), stdout = OverviewSamples.overview().replace(kotlinx.serialization.json.JsonPrimitive(read.body).toString(), "\"New text\""))
+        click(panel, "Save")
+        waitUntil("the card shows it") { onEdt { panel.descriptionEditor } == null && "New text" in texts(panel) }
+        assertEquals(listOf(command, command), gh.writes())
+        waitUntil("the list reads again") { listReads.get() == 1 }
+        awaitQuiet()
+    }
+
+    fun `test a comment is written over in its place, and cancelling leaves it as it was`() {
+        gh.answerPage()
+        val panel = loaded()
+        onEdt { panel.edits.start(CommentKind.CODE, "C1", "Please rename this") }
+        onEdt { panel.edits["C1"]!!.composer.text = "Please rename it" }
+        assertTrue("its conversation has the editor", onEdt { componentsOf(panel).any { it === panel.edits["C1"] } })
+        answerMessages(com.intellij.openapi.ui.Messages.NO)
+        click(panel, "Cancel")
+        assertEquals("it asks before losing it", "Please rename it", onEdt { panel.edits["C1"]?.newBody })
+        answerMessages(com.intellij.openapi.ui.Messages.YES)
+        click(panel, "Cancel")
+        assertNull(onEdt { panel.edits["C1"] })
+        assertEquals(emptyList<List<String>>(), gh.writes())
+        val command = GhCommands.editComment(github, CommentKind.CODE, "C1", "Please rename it")
+        gh.respond(command)
+        onEdt { panel.edits.start(CommentKind.CODE, "C1", "Please rename this"); panel.edits["C1"]!!.composer.text = "Please rename it" }
+        click(panel, "Save")
+        waitUntil("it is saved and read again") { onEdt { panel.edits["C1"] } == null }
+        assertEquals(listOf(command), gh.writes())
+        waitUntil("the list reads again") { listReads.get() == 1 }
         awaitQuiet()
     }
 

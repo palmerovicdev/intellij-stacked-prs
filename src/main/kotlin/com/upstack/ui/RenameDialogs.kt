@@ -117,7 +117,7 @@ internal class EditPrDialog(
     fun openFile() = editor.openInEditor()
 
     init {
-        this.title = message("title.title", number)
+        this.title = message("title.title", number.toString())
         setOKButtonText(message("title.ok"))
         init()
     }

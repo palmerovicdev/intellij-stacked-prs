@@ -4,9 +4,11 @@ import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.ui.JBColor
+import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.PrTarget
 import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
 import com.upstack.stack.HunkKind
@@ -24,14 +26,30 @@ import java.awt.event.KeyEvent
 import java.awt.Toolkit
 import java.time.Instant
 import javax.swing.BorderFactory
+import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
 
+/** What a conversation asks of where it is: the page of the pull request, or its changes ([ConversationWrites]). */
+internal interface ConversationHost {
+    val target: PrTarget
+    /** The address of the repository on GitHub. */
+    val web: String
+
+    fun now(): Instant
+    fun avatar(login: String): Icon
+    fun reply(threadId: String, area: JBTextArea)
+    fun resolve(thread: ReviewThread, resolved: Boolean)
+    /** The comments being written over, in their place. */
+    val edits: CommentEdits
+    fun react(id: String, content: String, add: Boolean)
+}
+
 /** The comments, reviews and code conversations of a pull request, as its page on GitHub shows them. */
-internal class PageConversation(private val page: PrPage) {
+internal class PageConversation(private val page: ConversationHost) {
 
     /** *Write a reply*: kept while the page is open, so a refresh does not lose what is in it. */
     inner class Reply(threadId: String) : JPanel(BorderLayout(JBUI.scale(8), 0)) {
@@ -62,7 +80,8 @@ internal class PageConversation(private val page: PrPage) {
         }
     }
 
-    fun comment(comment: PrComment, author: String?): JComponent {
+    /** [quote]: answers it with what it says. */
+    fun comment(comment: PrComment, author: String?, quote: () -> Unit): JComponent {
         val badges = listOfNotNull(
             comment.review?.takeIf { it != ReviewState.COMMENTED }?.let { state ->
                 Chip.status(message("page.review.state.${state.name.lowercase()}"), when (state) {
@@ -76,11 +95,14 @@ internal class PageConversation(private val page: PrPage) {
         return box(entry(
             Entry(comment.id, comment.kind, comment.body, comment.url, comment.author, comment.bot, comment.association, comment.createdAt,
                 comment.editedAt, comment.canEdit, comment.reactions),
-            author, badges, emptyList(),
-        ) { page.quote(comment.body) })
+            author, badges, emptyList(), quote,
+        ))
     }
 
-    fun thread(thread: ReviewThread, author: String?, expanded: Boolean, busy: Boolean, reply: Reply, toggle: () -> Unit): JComponent {
+    /** [showDiff]: goes to its lines in the changes; null when it is there. */
+    fun thread(
+        thread: ReviewThread, author: String?, expanded: Boolean, busy: Boolean, reply: Reply, showDiff: (() -> Unit)?, toggle: () -> Unit,
+    ): JComponent {
         val lines = ReviewReport.lines(thread)
         val head = ends(
             WrapRow(*listOfNotNull(
@@ -90,19 +112,39 @@ internal class PageConversation(private val page: PrPage) {
                 if (thread.resolved) Chip.status(message("comments.state.resolved"), StackColors.READY) else null,
                 if (thread.outdated) Chip.status(message("comments.state.outdated"), StackColors.DRAFT) else null,
             ).toTypedArray<JComponent>()),
-            iconLink(AllIcons.Actions.Diff, message("comments.show.diff"), Help(message("help.page.thread.diff", thread.path),
-                listOf(Help.gh(GhCommands.prFiles(page.target.github, page.target.number))))) { page.showDiff(thread.path) },
+            showDiff?.let { show ->
+                iconLink(AllIcons.Actions.Diff, message("comments.show.diff"), Help(message("help.page.thread.diff", thread.path),
+                    listOf(Help.gh(GhCommands.prFiles(page.target.github, page.target.number))))) { show() }
+            },
         )
         if (!expanded) return box(head)
         val content = column(head, gap = 10)
         val code = ReviewReport.excerpt(thread)
         if (code.isNotEmpty()) content.add(codeBlock(code))
+        val resolve = JButton(message(if (thread.resolved) "page.unresolve" else "page.resolve")).apply {
+            isEnabled = !busy
+            showHelp(Help(message(if (thread.resolved) "help.comments.unresolve" else "help.comments.resolve"),
+                listOf(Help.gh(GhCommands.setThreadResolved(page.target.github, thread.id, !thread.resolved)))))
+            addActionListener { page.resolve(thread, !thread.resolved) }
+        }
+        content.add(comments(thread, author, code, reply, resolve))
+        return box(content)
+    }
+
+    /**
+     * What is said in a conversation, the box to answer it and, at its right, [resolve]: the same wherever it is shown.
+     * [copy]: the link that copies one of its comments, where there is one.
+     */
+    fun comments(
+        thread: ReviewThread, author: String?, code: List<HunkLine>, reply: Reply, resolve: JComponent, copy: (ReviewComment) -> JComponent? = { null },
+    ): JComponent {
+        val content = column(gap = 10)
         thread.comments.forEachIndexed { index, comment ->
             val view = entry(
                 Entry(comment.id, CommentKind.CODE, comment.body, comment.url, comment.author, comment.author?.endsWith("[bot]") == true, comment.association,
                     comment.createdAt, comment.editedAt, comment.canEdit, comment.reactions),
-                author, emptyList(), code,
-            ) { appendQuote(reply.area, comment.body) }
+                author, emptyList(), code, { appendQuote(reply.area, comment.body) }, copy(comment),
+            )
             content.add(if (index == 0) view else JPanel(BorderLayout()).apply {
                 isOpaque = false
                 border = BorderFactory.createCompoundBorder(JBUI.Borders.emptyLeft(AVATAR / 2),
@@ -110,14 +152,8 @@ internal class PageConversation(private val page: PrPage) {
                 add(view, BorderLayout.CENTER)
             })
         }
-        val resolve = JButton(message(if (thread.resolved) "page.unresolve" else "page.resolve")).apply {
-            isEnabled = !busy
-            showHelp(Help(message(if (thread.resolved) "help.comments.unresolve" else "help.comments.resolve"),
-                listOf(Help.gh(GhCommands.setThreadResolved(page.target.github, thread.id, !thread.resolved)))))
-            addActionListener { page.resolve(thread, !thread.resolved) }
-        }
         content.add(ends(reply, JPanel(BorderLayout()).apply { isOpaque = false; add(resolve, BorderLayout.NORTH) }))
-        return box(content)
+        return content
     }
 
     /** What a comment on the pull request, a review and a comment on the code have in common. */
@@ -126,7 +162,7 @@ internal class PageConversation(private val page: PrPage) {
         val association: String?, val at: Instant?, val editedAt: Instant?, val canEdit: Boolean, val reactions: List<Reaction>,
     )
 
-    private fun entry(entry: Entry, prAuthor: String?, badges: List<JComponent>, code: List<HunkLine>, quote: () -> Unit): JComponent {
+    private fun entry(entry: Entry, prAuthor: String?, badges: List<JComponent>, code: List<HunkLine>, quote: () -> Unit, copy: JComponent? = null): JComponent {
         val name = entry.author ?: message("review.thread.deleted.author")
         val who = WrapRow(textLabel(name, page.avatar(name)).apply { font = JBFont.label().asBold() }, AgeLabel(entry.at, page.now()))
         if (entry.editedAt != null) who.add(AgeLabel(entry.editedAt, page.now()) { message("page.comment.edited", it) })
@@ -139,9 +175,15 @@ internal class PageConversation(private val page: PrPage) {
         }
         val end = row(*listOfNotNull(
             role?.let { Chip.status(it, StackColors.DRAFT) },
+            copy,
             iconLink(AllIcons.Actions.More, message("page.more"), Help(message("help.page.more", name))) { showMenu(it, menu(entry, quote)) },
         ).toTypedArray<JComponent>())
         val content = column(ends(who, end))
+        page.edits[entry.id]?.let { editor ->
+            editor.onGitHub(null, entry.body)
+            content.add(editor)
+            return content
+        }
         body(entry.body, code).forEach(content::add)
         content.add(reactions(entry.id, entry.reactions))
         return content
@@ -181,7 +223,7 @@ internal class PageConversation(private val page: PrPage) {
         MenuItem(message("page.menu.markdown"), Help(message("help.page.menu.markdown")), AllIcons.Actions.Copy) { copy(entry.body) },
         MenuItem(message("page.menu.quote"), Help(message("help.page.menu.quote")), AllIcons.General.Balloon, quote),
         if (entry.canEdit) MenuItem(message("page.menu.edit"), Help(message("help.page.menu.edit"),
-            listOf(Help.gh(GhCommands.editComment(page.target.github, entry.kind, entry.id, "BODY")))), AllIcons.Actions.Edit) { page.edit(entry.kind, entry.id, entry.body) } else null,
+            listOf(Help.gh(GhCommands.editComment(page.target.github, entry.kind, entry.id, "BODY")))), AllIcons.Actions.Edit) { page.edits.start(entry.kind, entry.id, entry.body) } else null,
         MenuItem(message("page.open.github"), Help(message("help.page.open", entry.url)), AllIcons.Ide.External_link_arrow) { BrowserUtil.browse(entry.url) },
     )
 

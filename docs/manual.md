@@ -78,13 +78,19 @@ cualquier momento.
     punto es que cambió después de verlo: GitHub quita la marca.
   - La barra del diff cambia entre una y dos columnas, y entre el archivo entero y solo lo que
     cambia; el IDE lo recuerda. F7 y Mayús+F7 van al cambio siguiente y al anterior.
-  - Cada conversación sale bajo su línea, con dos columnas; un clic la abre en *Threads*. Las que no
-    tienen línea aquí están en el enlace de abajo.
-  - *Comment…* comenta en la línea del cursor, o en las seleccionadas, del lado en el que estés. Se
-    envía en el momento. GitHub solo lo admite en las líneas que cambian y en las tres de alrededor.
+  - Cada conversación sale bajo su línea, con dos columnas; un clic la abre ahí mismo, para
+    responderla o resolverla. *Next conversation* va a la siguiente sin resolver, también en otros
+    archivos. Las que no tienen línea aquí están en el enlace de abajo.
+  - *Comment…* comenta en la línea del cursor, o en las seleccionadas, del lado en el que estés. El **+**
+    del margen hace lo mismo en la línea del ratón, y solo sale donde GitHub lo admite: las líneas que
+    cambian y las tres de alrededor. *Suggest a change* escribe esas líneas en el comentario.
+  - *Add to Review* lo deja esperando bajo su línea: se guarda en este proyecto y nadie más lo ve.
+    *Submit Review…* los envía todos juntos, con tu veredicto; *Send Now* envía solo ese. Tras commits
+    nuevos sigue a sus líneas; si ya no están, hay que descartarlo para enviar la revisión.
+  - Los archivos se leen en segundo plano, hasta diez por petición; el que abres va primero.
   - *Open in editor* sale si la rama del PR está puesta en este repositorio.
 - **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
-  autor, label, asignado y review), orden por fecha y *Load more*. Doble clic abre el PR en su
+  autor, label, asignado y review), orden por fecha y *Load more*. Doble clic o Intro abre el PR en su
   propia pestaña del editor.
 - **Clic derecho sobre una tarjeta**: abrir la página, revisar cambios y checks, *Merge…*,
   *Submit Review…*, checkout de la rama o de la pila, submenús *Edit* (título, labels, reviewers,
@@ -99,7 +105,8 @@ cualquier momento.
   y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
   Ese lateral se pliega entero con *Details*, y *Activity* también por separado; se recuerda para los demás PRs.
-  Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea.
+  Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea. El lápiz
+  convierte la descripción, o un comentario tuyo, en su editor: ⌘↩ guarda y Escape sale.
   Sus pestañas *Changes*, *Checks* y *Threads* tienen los cambios, los checks y las conversaciones
   de revisión; no leen nada hasta que se abren.
   Al cerrarla y volver a abrirla se ve al momento lo que tenía, mientras se lee de nuevo.
@@ -111,7 +118,7 @@ cualquier momento.
 - **La pila de un PR, como en GitHub**: un PR apilado enseña su posición (**1/4**, contando desde
   la base) en su tarjeta. Al pulsarla salen todas las capas, la de arriba primero
   y la rama base al final; con las flechas e Intro, o con un clic, se hace checkout de la rama
-  de la elegida. Se lee de GitHub en ese momento: vale para pilas que no están en local y para
+  de la elegida. Se lee de GitHub (si ya se había leído, se ve al momento mientras tanto): vale para pilas que no están en local y para
   capas que la lista no ha cargado u oculta un filtro. Una rama local cambia con el checkout del
   IDE; una que aún no está la trae `gh pr checkout`. Si el servidor no tiene pilas (un GitHub Enterprise anterior), la lista se vuelve a
   pedir sin esos campos y las tarjetas salen sin posición.
@@ -122,7 +129,7 @@ cualquier momento.
   `código`, listas, citas, enlaces; una imagen es un chip con su nombre y no se descarga nada),
   con las respuestas debajo del primero; una sugerencia se ve como diff. **Resolve conversation**
   / **Unresolve conversation** la marca en GitHub como su propio botón; sigue en la lista hasta
-  que cambian los filtros. **Copy**
+  que cambian los filtros. También se responde ahí. **Copy**
   copia un comentario, la conversación, todas las de su archivo o las marcadas (al abrir, las sin
   resolver), en Markdown con el PR, `ruta:líneas`, el código y los comentarios, listo para pegar
   en un asistente. Se abre desde una capa con PR y desde *Pull Requests*: clic derecho, el botón
@@ -246,6 +253,9 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Checkout de una de esas capas | `git checkout <rama>`, o `gh pr checkout <url>` si la rama no está en local |
 | Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
 | Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |
+| Responder a una conversación | `gh api graphql --hostname <host> -f id=<hilo> -f body=… -f query=…addPullRequestReviewThreadReply…` |
+| Enviar una revisión con sus comentarios | `gh api graphql --hostname <host> -f id=PR_ID -f path0=… -f text0=… -f query=…addPullRequestReview…` |
+| Archivos de los cambios de un PR | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -f e0=<commit>:<ruta> … -f query=…object(expression:)…` (solo lee) |
 | Checks de un PR | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (solo lee) |
 | Pasos de un check | `gh run view <run> --repo OWNER/REPO --json jobs` (solo lee; GitHub Actions) |
 | Log de un paso, copiar un fallo o un paso | `gh run view --job <job> --repo OWNER/REPO --log` (solo lee; GitHub Actions) |

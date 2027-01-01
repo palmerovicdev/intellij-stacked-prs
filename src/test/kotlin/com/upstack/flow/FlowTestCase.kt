@@ -277,6 +277,10 @@ abstract class FlowTestCase : HeavyPlatformTestCase() {
         pr.url, pr.number, requireNotNull(GitHubRepo.fromPullRequestUrl(pr.url)), null, null, pr.details, pr.head, {}, pr.title, pr.base,
     )
 
+    /** The answer with the texts of several files, asked at once. */
+    protected fun blobs(vararg texts: String): String = """{"data":{"repository":{${texts.withIndex().joinToString(",") { (at, text) ->
+        "\"f$at\":{\"__typename\":\"Blob\",\"isBinary\":false,\"isTruncated\":false,\"text\":\"$text\"}" }}}}}"""
+
     protected fun editorManager(): FileEditorManager =
         FileEditorManager::class.java.getMethod("getInstance", Project::class.java).invoke(null, project) as FileEditorManager
 

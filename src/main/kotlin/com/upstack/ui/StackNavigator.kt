@@ -19,6 +19,8 @@ import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PullRequestMemory
+import com.upstack.stack.PullRequestStack
 import com.upstack.stack.PullRequestStackRead
 import com.upstack.stack.PullRequestStackReader
 import com.upstack.stack.PullRequestState
@@ -44,13 +46,15 @@ import javax.swing.SwingUtilities
 
 /**
  * The layers of the stack of [current], as GitHub lists them from the stack pill of a pull request: the top one first
- * and the base branch at the end. Read from GitHub when it opens, so the stack need not be local. Choosing one checks out its branch.
+ * and the base branch at the end. Read from GitHub when it opens, so the stack need not be local; meanwhile it shows what
+ * was read the last time. Choosing one checks out its branch.
  */
 internal class StackNavigator(
     private val current: OpenPullRequest,
     private val onChosen: (OpenPullRequest) -> Unit,
     /** The command choosing a layer runs, for its help. */
     private val commandOf: (OpenPullRequest) -> String,
+    private val memory: PullRequestMemory,
     private val runGh: suspend (List<String>) -> GhResult,
 ) : JPanel(BorderLayout()), Disposable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
@@ -108,24 +112,42 @@ internal class StackNavigator(
     }
 
     internal fun load(github: GitHubRepo) {
+        memory.stack(github, current)?.let(::showLayers)
         scope.launch {
             val read = try { PullRequestStackReader.read(github, current.number, runGh) }
             catch (_: GhNotFoundException) { PullRequestStackRead.Failure(message("prs.no.gh")) }
+            if (read is PullRequestStackRead.Success) memory.keep(github, current, read.stack)
             show(read)
         }
     }
 
     private fun show(read: PullRequestStackRead) {
         val stack = (read as? PullRequestStackRead.Success)?.stack
-        if (stack == null) {
-            list.emptyText.text = stackProblem(read)
-            return
+        when {
+            stack != null -> showLayers(stack)
+            // What was read the last time stays, and says that it is from then.
+            read is PullRequestStackRead.Failure && !rows.isEmpty -> {
+                base.text = message("prs.stack.old", base.text)
+                base.toolTipText = Help(stackProblem(read)).html
+            }
+            else -> {
+                rows.removeAll()
+                base.isVisible = false
+                list.emptyText.text = stackProblem(read)
+            }
         }
-        rows.replaceAll(stack.layers.asReversed())
-        list.selectedIndex = rows.items.indexOfFirst { it.number == current.number }
+    }
+
+    private fun showLayers(stack: PullRequestStack) {
+        val layers = stack.layers.asReversed()
+        if (rows.items == layers && base.text == stack.base) return
+        // Whoever is choosing keeps the one they are on.
+        val chosen = list.selectedValue?.number ?: current.number
+        rows.replaceAll(layers)
+        list.selectedIndex = rows.items.indexOfFirst { it.number == chosen }.takeIf { it >= 0 } ?: rows.items.indexOfFirst { it.number == current.number }
         base.text = stack.base
         base.isVisible = true
-        popup?.pack(false, true)
+        popup?.takeIf { it.isVisible }?.pack(false, true)
         list.ensureIndexIsVisible(list.selectedIndex.coerceAtLeast(0))
     }
 

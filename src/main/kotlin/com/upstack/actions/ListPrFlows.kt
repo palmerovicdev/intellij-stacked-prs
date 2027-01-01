@@ -17,10 +17,12 @@ import com.upstack.stack.GhCall
 import com.upstack.stack.MergeOutcome
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeSettings
+import com.upstack.stack.NotesRead
 import com.upstack.stack.NumberCheck
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.Operation
 import com.upstack.stack.OverviewRead
+import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.PullRequestOverviewReader
 import com.upstack.stack.PullRequestStack
@@ -28,11 +30,17 @@ import com.upstack.stack.PullRequestStackRead
 import com.upstack.stack.PullRequestStackReader
 import com.upstack.stack.PullRequestState
 import com.upstack.stack.RepositoryNames
+import com.upstack.stack.ReviewDiff
+import com.upstack.stack.ReviewDiffRead
+import com.upstack.stack.ReviewDiffReader
+import com.upstack.stack.ReviewNotes
+import com.upstack.stack.ReviewNotesReader
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackService
 import com.upstack.ui.ClosePrDialog
 import com.upstack.ui.MergePrDialog
 import com.upstack.ui.PickDialog
+import com.upstack.ui.ReviewDraft
 import com.upstack.ui.SubmitReviewDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -114,15 +122,15 @@ internal object ListPrFlows {
             }
 
             val check = try {
-                withBackgroundProgress(project, message("merge.checking", pr.number)) { run(GhCommands.remoteStack(target.github, pr.number)) }
+                withBackgroundProgress(project, message("merge.checking", pr.number.toString())) { run(GhCommands.remoteStack(target.github, pr.number)) }
             } catch (_: GhNotFoundException) {
                 return@launch Notifier.error(project, title, message("state.gh.missing"))
             }
             when (MergePlans.numberCheck(pr.number, check)) {
                 null -> return@launch Notifier.error(
-                    project, message("merge.check.failed.title"), message("merge.check.failed", pr.number) + "<br>" + Notifier.html(check.errorText),
+                    project, message("merge.check.failed.title"), message("merge.check.failed", pr.number.toString()) + "<br>" + Notifier.html(check.errorText),
                 )
-                NumberCheck.OTHER_STACK -> return@launch Notifier.warning(project, message("merge.number.taken.title"), message("merge.number.taken", pr.number))
+                NumberCheck.OTHER_STACK -> return@launch Notifier.warning(project, message("merge.number.taken.title"), message("merge.number.taken", pr.number.toString()))
                 NumberCheck.PULL_REQUEST, NumberCheck.SAME_MERGE -> Unit
             }
             service.execute(
@@ -209,14 +217,53 @@ internal object ListPrFlows {
     }
 
     fun submitReview(project: Project, target: PrTarget) = withOverview(project, target) { overview ->
-        val github = target.github
-        val dialog = SubmitReviewDialog(
-            project, target.url, target.number, "https://${github.host}/${github.owner}/${github.name}",
-            own = overview.author != null && overview.author == overview.viewer,
-        )
-        dialog.show()
-        if (!dialog.isOK) return@withOverview
-        write(project, target, "review", GhCommands.reviewPr(target.url, dialog.verdict, dialog.text))
+        StackService.getInstance(project).launch {
+            val review = askReview(project, target, overview) ?: return@launch
+            withContext(Dispatchers.EDT) { write(project, target, "review", review.args) { review.sent(project, target) } }
+        }
+    }
+
+    /** What is said in a review, with the comments that waited for it. */
+    internal class Review(val draft: ReviewDraft, val args: List<String>, private val notes: List<Long>) {
+        /** GitHub has them. */
+        fun sent(project: Project, target: PrTarget) = ReviewNotes.getInstance(project).forget(target.url, notes)
+    }
+
+    /** Asks what to say of [target]. The comments on lines that wait go with it: their lines are looked for first. */
+    internal suspend fun askReview(project: Project, target: PrTarget, overview: PullRequestOverview, draft: ReviewDraft? = null): Review? {
+        val notes = ReviewNotes.getInstance(project)
+        if (notes.of(target.url).isNotEmpty()) {
+            val title = message("review.notes.reading", target.number.toString())
+            val read = try { withBackgroundProgress(project, title) { followNotes(project, target) } }
+            catch (_: GhNotFoundException) { NotesRead.Failure(message("state.gh.missing")) }
+            if (read is NotesRead.Failure) {
+                Notifier.error(project, title, Notifier.html(read.message))
+                return null
+            }
+        }
+        return withContext(Dispatchers.EDT) {
+            val waiting = notes.of(target.url)
+            val dialog = SubmitReviewDialog(project, target, overview.id, own = overview.author != null && overview.author == overview.viewer, waiting, draft)
+            dialog.show()
+            if (dialog.isOK) Review(ReviewDraft(dialog.verdict, dialog.text), dialog.args, waiting.map { it.id }) else null
+        }
+    }
+
+    /** Looks for the lines of the comments that wait in the last commit of [target]. */
+    private suspend fun followNotes(project: Project, target: PrTarget): NotesRead {
+        val run = runner(StackService.getInstance(project), target)
+        val notes = ReviewNotes.getInstance(project)
+        val waiting = notes.of(target.url)
+        val first = run(GhCommands.prRevisions(target.url))
+        val head = ReviewDiff.parseRevisions(first.stdout)?.head ?: return NotesRead.Failure(first.errorText.ifBlank { message("review.changes.error.unknown") })
+        if (waiting.all { it.commit == head && !it.lost }) return NotesRead.Success(head, waiting)
+        val memory = PullRequestMemory.getInstance(project)
+        val snapshot = when (val read = ReviewDiffReader.read(target.github, target.number, target.url, run)) {
+            is ReviewDiffRead.Failure -> return NotesRead.Failure(read.message)
+            is ReviewDiffRead.Success -> read.snapshot.also { memory.keep(target.url, it) }
+        }
+        return ReviewNotesReader.follow(snapshot, waiting) { memory.contents(target.github, it, run) }
+            .also { if (it is NotesRead.Success) notes.move(target.url, it.notes) }
     }
 
     fun close(project: Project, target: PrTarget) {
@@ -290,7 +337,7 @@ internal object ListPrFlows {
 
     private fun operation(key: String, target: PrTarget): String = message("op.page.$key", target.number.toString())
 
-    private fun write(project: Project, target: PrTarget, key: String, args: List<String>) = StackFlows.executeOnPr(
-        project, target, operation(key, target), listOf(GhCall(args)), message("op.list.$key.done", target.number.toString()),
+    private fun write(project: Project, target: PrTarget, key: String, args: List<String>, done: () -> Unit = {}) = StackFlows.executeOnPr(
+        project, target, operation(key, target), listOf(GhCall(args)), message("op.list.$key.done", target.number.toString()), onDone = done,
     )
 }

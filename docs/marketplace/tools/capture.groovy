@@ -522,6 +522,47 @@ Thread.start("upstack-shots") {
             say("changes: ${edt { field(view(1), 'status').text }}")
             geom("page-changes", edt { rectIn(shownPage, frame.rootPane) })
             shot("26-page-changes", frame)
+            // A comment that waits for the review, under its line, and the conversation opened to answer it.
+            def changes = view(1)
+            // What is internal has the name of the module after its own.
+            def ask = { Object of, String name, Object... with ->
+                def m = of.getClass().declaredMethods.find { (it.name == name || it.name.startsWith(name + '$') && !it.name.contains('lambda')) && it.parameterCount == with.length }
+                m.accessible = true
+                m.invoke(of, with)
+            }
+            def side = edt { ask(changes, "getSides")?.second }
+            if (side != null) {
+                def threads = edt { ask(changes, "getThreadsHere") }
+                def file = edt { field(changes, "shown") }
+                def line = edt { (threads ? threads[0].line : 1) + 1 }
+                def text = edt { side.document.text.readLines()[line - 1] }
+                edt { field(changes, "notes").add(pr.url, field(file, "file").path, true, line, line, [text], "Should the total also take the discount into account?", field(file, "head")) }
+                pause(1500)
+                shot("29-page-waiting", frame)
+                // The conversation is in the other file: the link goes to it.
+                edt { ask(changes, "nextConversation") }
+                for (int i = 0; i < 40 && !(edt { ask(changes, "getThreadsHere") && ask(changes, "getSides") }); i++) pause(500)
+                pause(1500)
+                threads = edt { ask(changes, "getThreadsHere") }
+                side = edt { ask(changes, "getSides")?.second }
+                if (threads && side != null) {
+                    edt {
+                        def area = side.scrollingModel.visibleArea
+                        def e = new java.awt.event.MouseEvent(side.contentComponent, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, (int) area.x + 20, (int) area.y + 20, 1, false, java.awt.event.MouseEvent.BUTTON1)
+                        ask(changes, "openConversation", threads[0], e)
+                    }
+                    pause(1500)
+                    edt { ask(changes, "replyArea", threads[0].id).text = "Good catch, I will rename it." }
+                    pause(800)
+                    shot("30-page-conversation", frame)
+                    edt { field(field(changes, "conversation"), "popup").cancel() }
+                } else say("the conversation is not in the changes")
+                edt { def notes = field(changes, "notes"); notes.forget(pr.url, notes.of(pr.url).collect { it.id }) }
+            } else say("no two columns in the changes")
+            edt { ask(shownPage, "editDescription") }
+            pause(1500)
+            shot("31-page-edit", frame)
+            edt { def e = field(shownPage, "descriptionEditor"); all(e).find { it instanceof javax.swing.JButton && it.text == "Cancel" }.doClick() }
             edt { tabs.selectedIndex = 3 }
             pause(1500)
             shot("27-page-threads", frame)

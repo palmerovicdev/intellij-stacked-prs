@@ -69,12 +69,12 @@ class ReviewInlaysTest : BasePlatformTestCase() {
             val thread = ReviewThread("T1", "f.kt", ReviewSide.RIGHT, 2, null, 2, null, null, true, false,
                 listOf(ReviewComment("C1", "Please fix\nthis part", "https://example.com", "alice"),
                     ReviewComment("C2", "Fixed", "https://example.com", "bob")), 2)
-            ReviewInlays.install(editor, listOf(PositionedReviewThread(thread, 1)), owner)
+            ReviewInlays.install(editor, listOf(ReviewInlay(1, ReviewInlays.textOf(thread), StackColors.QUEUED)), owner)
             val inlays = editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength)
             assertEquals(1, inlays.size)
             assertEquals(editor.document.getLineEndOffset(1), inlays.single().offset)
             val renderer = inlays.single().renderer as ReviewInlayRenderer
-            val lines = renderer.plainText()
+            val lines = renderer.annotation.text
             assertTrue(lines.contains("alice"))
             assertTrue(lines.contains("Please fix\nthis part"))
             assertTrue(lines.contains("bob"))

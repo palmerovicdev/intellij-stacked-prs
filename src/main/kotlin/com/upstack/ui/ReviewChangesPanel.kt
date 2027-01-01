@@ -6,52 +6,67 @@ import com.intellij.diff.requests.MessageDiffRequest
 import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.diff.tools.util.base.TextDiffSettingsHolder.TextDiffSettings
 import com.intellij.diff.util.DiffUserDataKeys
+import com.intellij.codeInsight.hint.HintManager
 import com.intellij.icons.AllIcons
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.LogicalPosition
+import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.DocumentAdapter
+import com.intellij.ui.EditorNotificationPanel
+import com.intellij.ui.InlineBanner
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBList
+import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.ListPrFlows
 import com.upstack.actions.PrTarget
 import com.upstack.actions.StackFlows
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
+import com.upstack.stack.LineNote
+import com.upstack.stack.NotesRead
 import com.upstack.stack.PrSize
 import com.upstack.stack.PullRequestMemory
-import com.upstack.stack.ResolveOutcome
+import com.upstack.stack.ReviewBlob
 import com.upstack.stack.ReviewDiffRead
 import com.upstack.stack.ReviewDiffReader
 import com.upstack.stack.ReviewFile
 import com.upstack.stack.ReviewFileRead
+import com.upstack.stack.ReviewNotes
+import com.upstack.stack.ReviewNotesReader
+import com.upstack.stack.ReviewSide
 import com.upstack.stack.ReviewSnapshot
 import com.upstack.stack.ReviewThread
+import com.upstack.stack.ReviewThreadRead
+import com.upstack.stack.ReviewThreadReader
 import com.upstack.stack.StackService
 import com.upstack.stack.ViewedFiles
+import com.upstack.stack.WriteOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
@@ -60,6 +75,7 @@ import java.awt.Component
 import java.awt.Dimension
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
+import java.awt.event.MouseEvent
 import javax.swing.Action
 import javax.swing.JComponent
 import javax.swing.JList
@@ -81,6 +97,8 @@ internal class ReviewChangesPanel(
     private var focusFile: String? = null,
     /** In the page of the pull request: as tall as it is given. */
     private val inPage: Boolean = false,
+    /** *Submit Review*, which takes the comments that wait with it. */
+    private val submitReview: () -> Unit = { ListPrFlows.submitReview(project, target) },
     /** Shows the conversations of the pull request, also the ones that have no line here, on the given one if any. */
     private val showThreads: (ReviewThread?) -> Unit = { ReviewCommentsPanel.show(project, target, it?.id) },
 ) : PageView() {
@@ -105,6 +123,17 @@ internal class ReviewChangesPanel(
     private val status = textLabel("").apply { font = JBFont.small() }
     private val nextFile = textLink("", Help(message("help.changes.next"))) { step(1) }
     private val elsewhere = textLink("", Help(message("help.changes.elsewhere")), AllIcons.General.Balloon) { showThreads(null) }
+    private val notes = ReviewNotes.getInstance(project)
+    private val banner = JPanel(BorderLayout()).apply { isOpaque = false }
+    /** What [banner] says now. */
+    private var bannerText = ""
+    private val writes = ConversationWrites(project, target, ::showConversation, ::readThreads)
+    /** The conversation that is open over its line. */
+    private var conversation: ConversationPopup? = null
+    private val nextThread = textLink("", Help(message("help.changes.conversation.next")), AllIcons.General.Balloon) { nextConversation() }
+    /** The conversation *Next conversation* went to last, and the one it goes to once its file is on screen. */
+    private var visited: String? = null
+    private var goingTo: ReviewThread? = null
     private val diff = DiffManager.getInstance().createRequestPanel(project, this, null)
 
     private var snapshot: ReviewSnapshot? = null
@@ -118,17 +147,24 @@ internal class ReviewChangesPanel(
     private var shown: Shown? = null
     private var loadJob: Job? = null
     private var fileJob: Job? = null
+    private var aheadJob: Job? = null
+    /** What [readAhead] is asking for now: opening one of these files waits for them instead of asking again. */
+    private var arriving: Pair<List<ReviewBlob>, Job>? = null
     private var generation = 0
     private var resetting = false
-    /** The two sides on screen. */
-    private var editors: Pair<Editor, Editor>? = null
+    /** What is between the lines of the file on screen, and its two editors when there are two. */
+    private var decoration: ReviewDecoration? = null
+    private var marks: ReviewMarks? = null
+    /** What shows a *+* beside the lines one can comment on, of each side. */
+    internal var gutters: List<CommentGutter> = emptyList()
+        private set
     /** The side the cursor was last in: a click on *Comment…* takes the focus away from it. */
     private var inOld = false
     /** What was written for some lines and did not reach GitHub, by file, side and lines. */
     private val commentDrafts = HashMap<LineRange, String>()
-    private var pageSize: PrSize? = null
+    private var pageRead: Pair<PrSize, String?>? = null
 
-    private data class Shown(val file: ReviewFile, val mergeBase: String, val head: String, val threads: List<ReviewThread>, val left: String, val right: String)
+    private data class Shown(val file: ReviewFile, val mergeBase: String, val head: String, val left: String, val right: String)
 
     internal data class LineRange(val path: String, val new: Boolean, val from: Int, val to: Int) {
         override fun toString(): String = path.substringAfterLast('/') + ":" + if (from == to) "$to" else "$from-$to"
@@ -154,7 +190,15 @@ internal class ReviewChangesPanel(
     internal val headText: String get() = fold.text
     internal val nextText: String get() = nextFile.text.takeIf { nextFile.isVisible }.orEmpty()
     /** The conversations of the file on screen. */
-    internal val threadsHere: List<ReviewThread> get() = shown?.threads.orEmpty()
+    internal val threadsHere: List<ReviewThread> get() = decoration?.threads.orEmpty()
+    /** The comments that wait under the lines of the file on screen. */
+    internal val notesHere: List<LineNote> get() = decoration?.notes.orEmpty()
+    internal val waitingText: String get() = bannerText
+    internal val sides: Pair<Editor, Editor>? get() = marks?.let { it.left to it.right }
+    internal val filesInMemory: Boolean get() = aheadJob?.isCompleted ?: false
+    internal fun replyArea(threadId: String): JBTextArea = writes.replyOf(threadId).area
+    internal fun sendReply(threadId: String) = writes.reply(threadId, replyArea(threadId))
+    internal fun resolve(thread: ReviewThread) = writes.resolve(thread, !thread.resolved)
     internal fun filterBy(text: String) { filter.text = text }
     internal fun toggleViewed() = viewedBox.doClick()
 
@@ -165,6 +209,7 @@ internal class ReviewChangesPanel(
 
     init {
         build()
+        ReviewNotes.listen(project, target.url, this) { SwingUtilities.invokeLater { if (!isDisposed) notesChanged() } }
         memory.changes(target.url)?.let(::loaded)
         reload()
     }
@@ -175,6 +220,7 @@ internal class ReviewChangesPanel(
 
     private fun build() {
         files.apply {
+            setExpandableItemsEnabled(false)
             selectionMode = ListSelectionModel.SINGLE_SELECTION
             cellRenderer = FileRenderer()
             visibleRowCount = ROWS
@@ -213,7 +259,7 @@ internal class ReviewChangesPanel(
             add(filter, BorderLayout.CENTER)
             preferredSize = Dimension(JBUI.scale(FILTER_WIDTH), filter.preferredSize.height)
         })
-        val options = row(previous, next, viewedBox, comment, editor, gap = 12)
+        val options = row(previous, next, viewedBox, comment, nextThread, editor, gap = 12)
         val top = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             isOpaque = false
             add(head, BorderLayout.NORTH)
@@ -221,7 +267,11 @@ internal class ReviewChangesPanel(
             add(ends(place, options).apply { border = JBUI.Borders.empty(6, 0) }, BorderLayout.SOUTH)
         }
         layout = BorderLayout(0, JBUI.scale(4))
-        add(top, BorderLayout.NORTH)
+        add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(top, BorderLayout.CENTER)
+            add(banner, BorderLayout.SOUTH)
+        }, BorderLayout.NORTH)
         add(diff.component, BorderLayout.CENTER)
         add(ends(row(status, elsewhere), nextFile), BorderLayout.SOUTH)
         if (!inPage) preferredSize = JBUI.size(WIDTH, HEIGHT)
@@ -229,6 +279,7 @@ internal class ReviewChangesPanel(
         updateHead()
         updateFile()
         updateComment()
+        showWaiting()
     }
 
     override fun dispose() {
@@ -253,6 +304,7 @@ internal class ReviewChangesPanel(
                 is ReviewDiffRead.Success -> {
                     memory.keep(target.url, result.snapshot)
                     loaded(result.snapshot)
+                    readAhead(result.snapshot)
                 }
             }
             val read = marks.await()
@@ -265,16 +317,55 @@ internal class ReviewChangesPanel(
         }
     }
 
-    /** What the page of the pull request read. [size]: if it is another one, so are the files, which are read again. */
-    internal fun feed(threads: List<ReviewThread>, size: PrSize?) {
-        val before = pageSize
-        pageSize = size ?: before
-        if (before != null && size != null && before != size) { reload(); return }
+    /**
+     * What the page of the pull request read. [changes]: its size and its
+     * last commit; if they are others, so are the files, which are read again.
+     */
+    internal fun feed(threads: List<ReviewThread>, changes: Pair<PrSize, String?>?) {
+        val before = pageRead
+        pageRead = changes ?: before
+        if (before != null && changes != null && before != changes) { reload(); return }
         val current = snapshot ?: return
         if (loadJob?.isActive == true || current.threads == threads) return
         snapshot = current.copy(threads = threads).also { memory.keep(target.url, it) }
         files.selectedValue?.let(::openFile)
+        updateFile()
+        showConversation()
     }
+
+    /** Only the conversations again, after one changed from here. */
+    private fun readThreads(after: () -> Unit) {
+        // What is being read may be from before the change.
+        if (snapshot == null || loadJob?.isActive == true) { reload(); after(); return }
+        scope.launch {
+            val read = try { ReviewThreadReader.read(target.github, target.number, runGh) } catch (_: GhNotFoundException) { null }
+            if (read is ReviewThreadRead.Success) feed(read.threads, null)
+            after()
+        }
+    }
+
+    /**
+     * The files that are not open yet, in the background and many in each question: going to one of them waits for
+     * nothing. The ones that do not come, or are too big for GitHub to show, are read when they are opened.
+     */
+    private fun readAhead(read: ReviewSnapshot) {
+        aheadJob?.cancel(null)
+        aheadJob = scope.launch {
+            fileJob?.join()
+            val blobs = read.files.filter { it.pieces != null }.take(MOST_AHEAD).flatMap { blobsOf(it, read) }
+            blobs.filter { memory.file(target.github, it.commit, it.path) == null }.chunked(AT_ONCE).forEach { some ->
+                val read = launch {
+                    // Opening one of them says that there is no gh.
+                    try { memory.contents(target.github, some, runGh) } catch (_: GhNotFoundException) { }
+                }
+                arriving = some to read
+                read.join()
+            }
+        }
+    }
+
+    private fun blobsOf(file: ReviewFile, read: ReviewSnapshot): List<ReviewBlob> =
+        listOfNotNull(file.oldPath?.let { ReviewBlob(it, read.mergeBase) }, file.newPath?.let { ReviewBlob(it, read.revisions.head) })
 
     private fun loaded(read: ReviewSnapshot) {
         val before = files.selectedValue?.path
@@ -286,6 +377,21 @@ internal class ReviewChangesPanel(
         if (read.files.isEmpty()) {
             status.text = message("review.changes.no.files")
             diff.setRequest(MessageDiffRequest(message("review.changes.no.files")))
+        }
+        showConversation()
+        followNotes(read)
+    }
+
+    /** The comments that wait go to where their lines are in these commits. */
+    private fun followNotes(read: ReviewSnapshot) {
+        val waiting = notes.of(target.url)
+        if (waiting.all { it.commit == read.revisions.head && !it.lost }) return
+        scope.launch {
+            // The file that is being opened is likely one of theirs.
+            fileJob?.join()
+            val found = try { ReviewNotesReader.follow(read, waiting) { memory.contents(target.github, it, runGh) } } catch (_: GhNotFoundException) { return@launch }
+            // Not read: they stay as they were, and sending them looks for their lines again and says why it cannot.
+            if (found is NotesRead.Success) notes.move(target.url, found.notes)
         }
     }
 
@@ -313,8 +419,9 @@ internal class ReviewChangesPanel(
         updateFile()
         val here = current.threads.filter { it.path == file.oldPath || it.path == file.newPath }
         shown?.let { now ->
-            if (now.file == file && now.mergeBase == current.mergeBase && now.head == current.revisions.head) {
-                if (now.threads != here || loadedFile != file.path) put(now.copy(threads = here)) else status.text = message("review.changes.loaded", file.path)
+            if (now.file == file && now.mergeBase == current.mergeBase && now.head == current.revisions.head && loadedFile == file.path) {
+                status.text = message("review.changes.loaded", file.path)
+                decorate(here)
                 return
             }
         }
@@ -325,61 +432,71 @@ internal class ReviewChangesPanel(
         elsewhere.isVisible = false
         status.text = message("review.changes.loading.file", file.path)
         fileJob = scope.launch {
+            arriving?.let { (some, read) -> if (blobsOf(file, current).any(some::contains)) read.join() }
             val contents = try {
-                coroutineScope {
-                    val left = async { content(file.oldPath, current.mergeBase) }
-                    val right = async { content(file.newPath, current.revisions.head) }
-                    left.await() to right.await()
-                }
+                memory.contents(target.github, blobsOf(file, current), runGh)
             } catch (_: GhNotFoundException) { showError(message("prs.no.gh")); return@launch }
             if (version != generation) return@launch
-            val failure = listOf(contents.first, contents.second).filterIsInstance<ReviewFileRead.Failure>().firstOrNull()
+            val failure = contents.values.filterIsInstance<ReviewFileRead.Failure>().firstOrNull()
             if (failure != null) { showError(failure.message); return@launch }
-            put(Shown(file, current.mergeBase, current.revisions.head, here, (contents.first as ReviewFileRead.Text).content, (contents.second as ReviewFileRead.Text).content))
+            fun text(path: String?, commit: String) = path?.let { (contents[ReviewBlob(it, commit)] as? ReviewFileRead.Text)?.content }.orEmpty()
+            put(Shown(file, current.mergeBase, current.revisions.head, text(file.oldPath, current.mergeBase), text(file.newPath, current.revisions.head)), here)
         }
     }
 
-    private suspend fun content(path: String?, commit: String): ReviewFileRead {
-        if (path != null) memory.file(target.github, commit, path)?.let { return ReviewFileRead.Text(it) }
-        return ReviewDiffReader.readContent(target.github, path, commit, runGh).also {
-            if (path != null && it is ReviewFileRead.Text) memory.keepFile(target.github, commit, path, it.content)
-        }
-    }
-
-    private fun put(what: Shown) {
+    private fun put(what: Shown, threads: List<ReviewThread>) {
         val path = what.file.path
         val type = FileTypeManager.getInstance().getFileTypeByFileName(path)
         val content = DiffContentFactory.getInstance()
         val request = SimpleDiffRequest(null, content.create(project, what.left, type), content.create(project, what.right, type),
             what.file.oldPath?.takeIf { it != path } ?: message("review.changes.base"), message("review.changes.head"))
-        editors = null
+        marks = null
         updateComment()
-        request.putUserData(ReviewDiffExtension.REVIEW, ReviewDecoration(what.file, what.threads, { left, right ->
+        val mine = ReviewDecoration(what.file, threads, notesOf(path), { now ->
             if (shown === what && !isDisposed) {
-                editors = left to right
+                marks = now
                 inOld = false
-                listOf(left to true, right to false).forEach { (side, old) ->
+                listOf(now.left to true, now.right to false).forEach { (side, old) ->
                     side.contentComponent.addFocusListener(object : FocusAdapter() {
                         override fun focusGained(event: FocusEvent) { inOld = old }
                     })
                 }
+                gutters = listOf(now.left to false, now.right to true).map { (side, new) ->
+                    CommentGutter(side, now.viewer, { linesAt(side, new, it) }) { lines -> commentOn(LineRange(path, new, lines.first, lines.last)) }
+                }
                 updateComment()
+                SwingUtilities.invokeLater(::goToConversation)
             }
-        }, showThreads) { unplaced ->
+        }, ::openConversation, ::editNote) { unplaced ->
             if (shown === what && !isDisposed) {
-                status.text = message("review.changes.loaded", path)
-                if (unplaced == null) { editors = null; updateComment() }
-                // One column has no place for them, and neither has a line that is gone.
-                val count = unplaced ?: what.threads.size
-                elsewhere.isVisible = count > 0
-                elsewhere.text = message(if (unplaced == null) "changes.elsewhere.column" else "changes.elsewhere", count)
+                if (unplaced == null) { marks = null; updateComment() }
+                showElsewhere(unplaced)
             }
-        })
+        }
+        decoration = mine
+        request.putUserData(ReviewDiffExtension.REVIEW, mine)
         shown = what
         loadedFile = path
         elsewhere.isVisible = false
         status.text = message("review.changes.loaded", path)
         diff.setRequest(request)
+    }
+
+    /** One column has no place for the conversations, and neither has a line that is gone. */
+    private fun showElsewhere(unplaced: Int?) {
+        val count = unplaced ?: decoration?.threads.orEmpty().size
+        elsewhere.isVisible = count > 0
+        elsewhere.text = message(if (unplaced == null) "changes.elsewhere.column" else "changes.elsewhere", count)
+    }
+
+    /** What is between the lines of the file on screen, if it is other: the file and its scroll stay as they are. */
+    private fun decorate(threads: List<ReviewThread>) {
+        val here = decoration ?: return
+        val waiting = notesOf(here.file.path)
+        if (here.threads == threads && here.notes == waiting) return
+        here.threads = threads
+        here.notes = waiting
+        marks?.show() ?: showElsewhere(null)
     }
 
     private fun showError(error: String) {
@@ -393,45 +510,146 @@ internal class ReviewChangesPanel(
 
     /** The lines selected, or the one of the cursor, in the side it is in: in the file as it is unless one went to the other. */
     internal fun chosenLines(): LineRange? {
-        val (left, right) = editors ?: return null
+        val (left, right) = sides ?: return null
         val file = shown?.file ?: return null
         val new = if (file.oldPath != null && file.newPath != null) !inOld else file.newPath != null
         val at = if (new) right else left
-        val document = at.document
-        val selection = at.selectionModel
-        if (!selection.hasSelection()) return at.caretModel.logicalPosition.line.let { LineRange(file.path, new, it + 1, it + 1) }
+        return selectedLines(at)?.let { LineRange(file.path, new, it.first, it.last) }
+            ?: at.caretModel.logicalPosition.line.let { LineRange(file.path, new, it + 1, it + 1) }
+    }
+
+    /** From 1. */
+    private fun selectedLines(editor: Editor): IntRange? {
+        val (document, selection) = editor.document to editor.selectionModel
+        if (!selection.hasSelection()) return null
         val from = document.getLineNumber(selection.selectionStart)
         val end = document.getLineNumber(selection.selectionEnd)
         // A selection that ends where a line starts has nothing of it.
         val to = if (end > from && document.getLineStartOffset(end) == selection.selectionEnd) end - 1 else end
-        return LineRange(file.path, new, from + 1, to + 1)
+        return from + 1..to + 1
+    }
+
+    /** What a comment at [line] would be on: the selection, when it is in it; null where GitHub takes none. */
+    private fun linesAt(editor: Editor, new: Boolean, line: Int): IntRange? {
+        val file = shown?.file ?: return null
+        if ((if (new) file.newPath else file.oldPath) == null) return null
+        return listOfNotNull(selectedLines(editor)?.takeIf { line in it }, line..line).firstOrNull { file.takes(new, it.first, it.last) }
     }
 
     private fun commentOnLines() {
-        val lines = chosenLines() ?: return
-        val head = shown?.head ?: return
-        val dialog = LineCommentDialog(project, with(target.github) { "https://$host/$owner/$name" }, "$lines", commentDrafts[lines].orEmpty()) { commandFor(lines, head, it) }
-        dialog.show()
-        if (dialog.isOK) send(lines, head, dialog.text)
+        chosenLines()?.let(::commentOn)
+    }
+
+    private fun commentOn(lines: LineRange) {
+        val now = shown ?: return
+        val place = (if (lines.new) marks?.right else marks?.left) ?: return
+        if (!now.file.takes(lines.new, lines.from, lines.to)) {
+            HintManager.getInstance().showErrorHint(place, message("changes.comment.far"))
+            return
+        }
+        val says = LineNote.lines(if (lines.new) now.right else now.left).let { it.subList(minOf(lines.from - 1, it.size), minOf(lines.to, it.size)) }
+        val dialog = commentDialog(lines, now.head, says, commentDrafts[lines].orEmpty(), waiting = false)
+        when (dialog.choice) {
+            LineCommentDialog.Choice.KEEP -> {
+                commentDrafts -= lines
+                notes.add(target.url, lines.path, lines.new, lines.from, lines.to, says, dialog.text, now.head)
+            }
+            LineCommentDialog.Choice.SEND -> send(lines, now.head, dialog.text)
+            else -> Unit
+        }
+    }
+
+    private fun commentDialog(lines: LineRange, head: String, says: List<String>, draft: String, waiting: Boolean): LineCommentDialog =
+        // GitHub puts a suggestion in the file as it is: there is nowhere to put one for lines that are gone.
+        LineCommentDialog(project, writes.web, "$lines", draft, says.takeIf { lines.new && it.isNotEmpty() }, waiting) { commandFor(lines, head, it) }.also { it.show() }
+
+    // ---------------------------------------------------------------- what waits for the review
+
+    private fun notesOf(path: String): List<LineNote> = notes.of(target.url).filter { it.path == path && it.commit == shown?.head && !it.lost }
+
+    private fun notesChanged() {
+        showWaiting()
+        decoration?.let { decorate(it.threads) }
+        // Under review there is no other place where one sees how many there are.
+        revalidate()
+    }
+
+    /** How many comments wait, and what to do with them. */
+    private fun showWaiting() {
+        val waiting = notes.of(target.url)
+        val lost = waiting.filter { it.lost }
+        val text = listOfNotNull(
+            if (waiting.isEmpty()) null else message("changes.notes.waiting", waiting.size),
+            if (lost.isEmpty()) null else message("changes.notes.lost", lost.size),
+        ).joinToString(" ")
+        if (text == bannerText) return
+        bannerText = text
+        banner.removeAll()
+        if (waiting.isNotEmpty()) {
+            val status = if (lost.isEmpty()) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning
+            banner.add(InlineBanner(text, status).showCloseButton(false).apply {
+                addAction(message("changes.notes.submit"), null) { submitReview() }
+                addAction(message("changes.notes.see"), null) { showMenu(banner, notes.of(target.url).map(::menuItem)) }
+            })
+        }
+        banner.revalidate()
+        banner.repaint()
+    }
+
+    private fun menuItem(note: LineNote): MenuItem {
+        val says = note.body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+        return MenuItem("${note.place}  ${if (says.length > MENU_TEXT) says.take(MENU_TEXT) + "…" else says}",
+            Help(message(if (note.lost) "help.changes.notes.see.lost" else "help.changes.notes.see", note.path)),
+            if (note.lost) AllIcons.General.Warning else AllIcons.General.Balloon) { if (!note.lost) showFile(note.path); editNote(note) }
+    }
+
+    private fun editNote(asked: LineNote) {
+        // The one there is now: its lines or its text may be others since it was drawn.
+        val note = notes.of(target.url).firstOrNull { it.id == asked.id } ?: return
+        val lines = LineRange(note.path, note.new, note.from, note.to)
+        val dialog = commentDialog(lines, note.commit, note.lines, note.body, waiting = true)
+        when (dialog.choice) {
+            LineCommentDialog.Choice.KEEP -> notes.rewrite(target.url, note.id, dialog.text)
+            LineCommentDialog.Choice.SEND -> send(lines, note.commit, dialog.text) { notes.forget(target.url, listOf(note.id)) }
+            LineCommentDialog.Choice.DISCARD -> notes.forget(target.url, listOf(note.id))
+            null -> Unit
+        }
+    }
+
+    // ---------------------------------------------------------------- conversations
+
+    private fun openConversation(thread: ReviewThread, event: MouseEvent) {
+        val open = ConversationPopup(writes, thread.id, showThreads)
+        conversation = open
+        open.show(thread)
+        open.popup { if (conversation === open) conversation = null }.show(RelativePoint(event))
+    }
+
+    /** The one that is open, as it is now. */
+    private fun showConversation() {
+        val open = conversation ?: return
+        open.show(snapshot?.threads?.firstOrNull { it.id == open.id })
     }
 
     private fun commandFor(lines: LineRange, head: String, body: String): List<String> =
         GhCommands.commentOnLines(target.github, target.number, head, lines.path, lines.new, lines.from, lines.to, body)
 
-    internal fun send(lines: LineRange, head: String, body: String) {
+    /** [sent]: once GitHub has it. */
+    internal fun send(lines: LineRange, head: String, body: String, sent: () -> Unit = {}) {
         // Until GitHub has it: opening the same lines again brings it back.
         commentDrafts[lines] = body
         val title = message("op.changes.comment", "$lines")
-        StackFlows.writeFromPage(project, target, title, commandFor(lines, head, body)) { outcome ->
+        StackFlows.writeOnGitHub(project, target, title, commandFor(lines, head, body)) { outcome ->
             SwingUtilities.invokeLater {
                 when (outcome) {
-                    ResolveOutcome.Done -> {
+                    WriteOutcome.Done -> {
                         commentDrafts -= lines
+                        sent()
                         target.onListChanged?.invoke()
-                        if (!isDisposed) reload()
+                        if (!isDisposed) readThreads {}
                     }
-                    is ResolveOutcome.Refused -> Notifier.error(project, title, outcome.error)
-                    ResolveOutcome.NotRun -> Unit
+                    is WriteOutcome.Refused -> Notifier.error(project, title, Notifier.html(outcome.error))
+                    WriteOutcome.NotRun -> Unit
                 }
             }
         }
@@ -439,7 +657,7 @@ internal class ReviewChangesPanel(
 
     private fun updateComment() {
         val file = shown?.file
-        comment.isEnabled = editors != null && file != null
+        comment.isEnabled = marks != null && file != null
         comment.showHelp(if (!comment.isEnabled) Help(message("help.changes.comment.column"))
         else Help(message("help.changes.comment"), listOf(Help.gh(commandFor(LineRange(file!!.path, true, 1, 1), shown!!.head, "BODY").map { if (it == "line=1") "line=LINE" else it }))))
     }
@@ -452,7 +670,7 @@ internal class ReviewChangesPanel(
     }
 
     private fun openInEditor() {
-        val line = editors?.second?.caretModel?.logicalPosition?.line ?: 0
+        val line = marks?.right?.caretModel?.logicalPosition?.line ?: 0
         localFile()?.let { OpenFileDescriptor(project, it, line, 0).navigate(true) }
     }
 
@@ -479,16 +697,16 @@ internal class ReviewChangesPanel(
         marked = path to value
         val id = viewed?.id ?: return
         val title = message(if (value) "op.changes.viewed" else "op.changes.unviewed", path)
-        StackFlows.writeFromPage(project, target, title,
+        StackFlows.writeOnGitHub(project, target, title,
             GhCommands.markViewed(target.github, id, path, value)) { outcome ->
             SwingUtilities.invokeLater {
                 marked = null
                 if (isDisposed) return@invokeLater
-                if (outcome != ResolveOutcome.Done) {
+                if (outcome != WriteOutcome.Done) {
                     marking.removeAll { it.first == path }
                     viewed = viewed?.with(path, !value)
                     // Not in the status: the next file is being shown there. One that did not run has already said why.
-                    if (outcome is ResolveOutcome.Refused) Notifier.error(project, title, outcome.error)
+                    if (outcome is WriteOutcome.Refused) Notifier.error(project, title, Notifier.html(outcome.error))
                     updateHead()
                     updateFile()
                     files.repaint()
@@ -516,7 +734,42 @@ internal class ReviewChangesPanel(
         }
     }
 
+    /** The unresolved conversations that have a line, as one finds them going down the files. */
+    private fun openConversations(): List<Pair<ReviewFile, ReviewThread>> {
+        val read = snapshot ?: return emptyList()
+        return read.files.flatMap { file ->
+            read.threads.filter { !it.resolved && !it.outdated && it.line != null && (it.path == file.newPath || it.path == file.oldPath) }.sortedBy { it.line }.map { file to it }
+        }
+    }
+
+    /** Goes to the one after the last it went to or, if there is none, to the first one from this file on. */
+    internal fun nextConversation() {
+        val all = openConversations()
+        val order = snapshot?.files.orEmpty().map { it.path }
+        val here = order.indexOf(files.selectedValue?.path)
+        val last = all.indexOfFirst { it.second.id == visited && it.first.path == files.selectedValue?.path }
+        val (file, thread) = (if (last >= 0) all.getOrNull(last + 1) else all.firstOrNull { order.indexOf(it.first.path) >= here }) ?: all.firstOrNull() ?: return
+        visited = thread.id
+        goingTo = thread
+        showFile(file.path)
+        goToConversation()
+    }
+
+    /** Puts it in the middle, if its file is on screen. */
+    private fun goToConversation() {
+        val thread = goingTo ?: return
+        val now = marks ?: return
+        if (isDisposed || decoration?.threads?.any { it.id == thread.id } != true) return
+        goingTo = null
+        val editor = if (thread.side == ReviewSide.LEFT) now.left else now.right
+        editor.caretModel.moveToLogicalPosition(LogicalPosition(((thread.line ?: 1) - 1).coerceIn(0, maxOf(0, editor.document.lineCount - 1)), 0))
+        editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+    }
+
     private fun updateFile() {
+        val open = openConversations().size
+        nextThread.isVisible = open > 0
+        nextThread.text = message("changes.conversation.next", open.toString())
         val file = files.selectedValue
         place.text = file?.let { if (it.oldPath != null && it.newPath != null && it.oldPath != it.newPath) "${it.oldPath} → ${it.newPath}" else it.path }.orEmpty()
         place.toolTipText = null
@@ -584,6 +837,7 @@ internal class ReviewChangesPanel(
             if (file.deletions > 0) right.append(" −${file.deletions}", of(StackColors.CLOSED))
             // The getter makes it: inside a component the name alone is its field, still null.
             getAccessibleContext().accessibleName = "$letter ${file.path}"
+            toolTipText = Help(file.path).html
             return this
         }
     }
@@ -601,6 +855,11 @@ internal class ReviewChangesPanel(
         private const val HEIGHT = 650
         private const val ROWS = 8
         private const val FILTER_WIDTH = 200
+        private const val MENU_TEXT = 60
+        /** Texts in one question: GitHub takes about as long for these as for one. */
+        private const val AT_ONCE = 20
+        /** Files that are read before they are opened. */
+        private const val MOST_AHEAD = 100
         private const val DIFF_PLACE = "Upstack.Review"
         private const val FOLDED_ONCE = "upstack.review.folded.once"
     }
