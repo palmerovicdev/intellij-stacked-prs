@@ -47,9 +47,12 @@ data class PrComment(
 
 /**
  * A person or a team asked for a review: how they answered, or null while they have not.
- * [handle]: how gh names them, `organization/team` for a team.
+ * [handle]: how gh names them, `organization/team` for a team. [required]: merging waits for them, as code owners.
  */
-data class PrReviewer(val name: String, val state: ReviewState?, val handle: String = name)
+data class PrReviewer(val name: String, val state: ReviewState?, val handle: String = name, val required: Boolean = false) {
+    /** Who only commented, or whose review no longer counts: GitHub lists them apart. */
+    val additional: Boolean get() = !required && (state == ReviewState.COMMENTED || state == ReviewState.DISMISSED)
+}
 
 data class PrLink(val title: String, val url: String)
 
@@ -102,17 +105,18 @@ data class PullRequestOverview(
             val answered = (pr.nodes("latestReviews") + pr.nodes("opinions")).mapNotNull { node ->
                 node.obj("author")?.string("login")?.let { PrReviewer(it, reviewState(node.string("state"))) }
             }.associateBy { it.name }.values
-            val asked = pr.nodes("reviewRequests").mapNotNull { node ->
-                node.obj("requestedReviewer")?.let { asked ->
-                    val name = asked.string("login") ?: asked.string("name") ?: return@let null
-                    PrReviewer(name, null, asked.string("combinedSlug") ?: name)
-                }
-            }
-            val author = pr.obj("author")?.string("login")
             val rules = pr.obj("baseRef")?.let { base ->
                 base.nodes("rules").mapNotNull { it.obj("parameters") }.filter { it.string("__typename") == "PullRequestParameters" }
             }.orEmpty()
             val protection = pr.obj("baseRef")?.obj("branchProtectionRule")
+            val ownerRequired = protection?.bool("requiresCodeOwnerReviews") == true || rules.any { it.bool("requireCodeOwnerReview") == true }
+            val asked = pr.nodes("reviewRequests").mapNotNull { node ->
+                node.obj("requestedReviewer")?.let { asked ->
+                    val name = asked.string("login") ?: asked.string("name") ?: return@let null
+                    PrReviewer(name, null, asked.string("combinedSlug") ?: name, ownerRequired && node.bool("asCodeOwner") == true)
+                }
+            }
+            val author = pr.obj("author")?.string("login")
             val stack = pr.obj("stack")
             return PullRequestOverview(
                 id = pr.string("id") ?: return null,
@@ -127,7 +131,8 @@ data class PullRequestOverview(
                 editor = pr.obj("editor")?.string("login"), editedAt = pr.instant("lastEditedAt"),
                 base = pr.string("baseRefName") ?: return null, head = pr.string("headRefName") ?: return null,
                 size = PrSize(pr.int("additions") ?: 0, pr.int("deletions") ?: 0, pr.int("changedFiles") ?: 0),
-                decision = ReviewDecision.parse(pr.string("reviewDecision")),
+                // A rule can ask for a code owner and for no number of approvals: GitHub blocks the merge but leaves this empty.
+                decision = ReviewDecision.parse(pr.string("reviewDecision")) ?: ReviewDecision.REVIEW_REQUIRED.takeIf { asked.any { it.required } },
                 mergeable = pr.string("mergeable"), mergeState = pr.string("mergeStateStatus"),
                 canEdit = pr.bool("viewerCanUpdate") == true, canClose = pr.bool("viewerCanClose") == true,
                 canReopen = pr.bool("viewerCanReopen") == true,

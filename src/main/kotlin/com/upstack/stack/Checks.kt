@@ -114,9 +114,9 @@ sealed interface ChecksRead {
     data class Failed(val error: String) : ChecksRead
 }
 
-/** How a *Re-run* asked from the checks window ended. */
+/** How a *Re-run*, or stopping a run, asked from the checks window ended. */
 sealed interface RerunOutcome {
-    /** GitHub accepted it: the failed jobs are queued again. */
+    /** GitHub accepted it: it queues the jobs again, or cancels them. */
     data object Requested : RerunOutcome
 
     /** gh refused it (no write access, a run too old…): [error] is what gh said. */

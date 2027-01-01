@@ -7,14 +7,11 @@ import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.content.ContentFactory
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.PrTarget
-import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.StackService
 
 /** La ventana Stacks: la pila (pestana Stack) y los comandos ejecutados (pestana Log). */
@@ -64,22 +61,6 @@ class StackToolWindowFactory : ToolWindowFactory, DumbAware {
 object StackToolWindow {
 
     const val ID = "Upstack"
-    private val PR_URL = Key.create<String>("upstack.detail.pr.url")
-
-    internal fun showPullRequest(project: Project, pr: OpenPullRequest, target: PrTarget) {
-        val window = ToolWindowManager.getInstance(project).getToolWindow(ID) ?: return
-        val contents = window.contentManager
-        contents.contents.firstOrNull { it.getUserData(PR_URL) == pr.url }?.let {
-            contents.setSelectedContent(it)
-            return
-        }
-        val panel = PullRequestDetailPanel(project, pr, target)
-        val content = ContentFactory.getInstance().createContent(panel, "#${pr.number}", true)
-        content.putUserData(PR_URL, pr.url)
-        content.setDisposer(panel)
-        contents.addContent(content)
-        contents.setSelectedContent(content)
-    }
 
     fun show(project: Project) {
         ToolWindowManager.getInstance(project).getToolWindow(ID)?.activate(null)

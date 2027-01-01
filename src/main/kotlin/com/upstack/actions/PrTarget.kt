@@ -54,6 +54,8 @@ internal class PrTarget(
     /** Solo desde Pull Requests: su titulo y la rama a la que apunta, que no siempre vienen en [details]. */
     val listTitle: String? = null,
     val listBase: String? = null,
+    /** Only from the Pull Requests list: the card the menu was opened on. */
+    val listPr: OpenPullRequest? = null,
 ) {
     constructor(url: String, number: Int, github: GitHubRepo, selection: LayerSelection?, pullRequestsComponent: Component?) :
         this(url, number, github, selection, pullRequestsComponent, null, null, null)
@@ -64,7 +66,7 @@ internal class PrTarget(
         fun fromPullRequest(pr: OpenPullRequest, onChanged: () -> Unit): PrTarget? {
             val github = GitHubRepo.fromPullRequestUrl(pr.url) ?: return null
             if (GitHubRepo.pullRequestNumber(pr.url) != pr.number) return null
-            return PrTarget(pr.url, pr.number, github, null, null, pr.details, pr.head, onChanged, pr.title, pr.base)
+            return PrTarget(pr.url, pr.number, github, null, null, pr.details, pr.head, onChanged, pr.title, pr.base, pr)
         }
 
         /**

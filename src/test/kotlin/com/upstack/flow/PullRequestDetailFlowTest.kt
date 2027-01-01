@@ -10,13 +10,16 @@ import com.upstack.actions.PrTarget
 import com.upstack.flow.OverviewSamples.answerPage
 import com.upstack.flow.OverviewSamples.github
 import com.upstack.gh.GhCommands
+import com.upstack.gh.MergeMethod
 import com.upstack.gh.ReviewVerdict
 import com.upstack.stack.OpenPullRequest
 import com.upstack.ui.CodeView
 import com.upstack.ui.MarkdownView
+import com.upstack.ui.MergePrDialog
 import com.upstack.ui.PageStatusBox
 import com.upstack.ui.PickDialog
 import com.upstack.ui.PullRequestDetailPanel
+import com.upstack.ui.PullRequestEditors
 import com.upstack.ui.SubmitReviewDialog
 import com.upstack.ui.StatusPart
 import com.upstack.ui.WrappingText
@@ -72,6 +75,43 @@ class PullRequestDetailFlowTest : FlowTestCase() {
 
     private fun reads(): Int = gh.calls().count { it == GhCommands.pullRequestOverview(github, 12) }
 
+    fun `test opening a pull request opens it in an editor tab`() {
+        gh.answerPage()
+        val target = requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() })
+        val editors = editorManager()
+        onEdt { PullRequestEditors.show(project, pr, target) }
+        waitUntil("the editor tab opens") { onEdt { editors.openFiles.any { it.name == "#12" } } }
+        val file = onEdt { editors.openFiles.single { it.name == "#12" } }
+        val opened = onEdt { editors.getEditors(file) }
+        assertEquals(1, opened.size)
+        assertEquals("#12", opened.single().name)
+        val panel = onEdt { opened.single().component as PullRequestDetailPanel }
+        waitUntil("the page is read") { onEdt { panel.isLoaded } }
+        assertEquals("the editor tab is selected", file, onEdt { editors.selectedFiles.single() })
+        onEdt { editors.closeFile(file) }
+        waitUntil("the page is disposed with its tab") { onEdt { Disposer.isDisposed(panel) } }
+        awaitQuiet()
+    }
+
+    fun `test opening the same pull request again focuses its editor tab`() {
+        gh.answerPage()
+        val target = requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() })
+        val editors = editorManager()
+        onEdt { PullRequestEditors.show(project, pr, target) }
+        waitUntil("the editor tab opens") { onEdt { editors.openFiles.any { it.name == "#12" } } }
+        val file = onEdt { editors.openFiles.single { it.name == "#12" } }
+        val editor = onEdt { editors.getEditors(file).single() }
+        val panel = onEdt { editor.component as PullRequestDetailPanel }
+        waitUntil("the page is read") { onEdt { panel.isLoaded } }
+        onEdt { PullRequestEditors.show(project, pr, target) }
+        assertEquals(1, onEdt { editors.openFiles.count { it.name == "#12" } })
+        assertEquals("the same editor stays", editor, onEdt { editors.getEditors(file).single() })
+        assertEquals(file, onEdt { editors.selectedFiles.single() })
+        onEdt { editors.closeFile(file) }
+        waitUntil("the page is disposed with its tab") { onEdt { Disposer.isDisposed(panel) } }
+        awaitQuiet()
+    }
+
     fun `test the page shows what the one of GitHub does`() {
         gh.answerPage()
         val panel = loaded()
@@ -98,9 +138,46 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         assertFalse("CI / test (pull_request)" in texts(panel))
         onEdt { tile(panel, StatusPart.CHECKS).toggle() }
         assertFalse("1 skipped checks" in texts(panel))
-        click(panel, "View Merge Status")
+        onEdt { tile(panel, StatusPart.APPROVALS).toggle() }
         shown = texts(panel)
-        assertTrue("$shown", "1 more approval needed." in shown && "No conflicts with main." in shown)
+        for (text in listOf("has been requested to review", "approved these changes")) assertTrue("“$text” in $shown", text in shown)
+    }
+
+    fun `test who only commented is behind a link`() {
+        gh.answerPage(overview = OverviewSamples.overview().replace(""""opinions":{"nodes":[{"state":"APPROVED","author":{"login":"bob"}}]}""", """"opinions":{"nodes":[]}"""))
+        val panel = loaded()
+        assertFalse("left a comment" in onEdt { tile(panel, StatusPart.APPROVALS).toggle(); texts(panel) })
+        click(panel, "1 additional reviewer")
+        assertTrue("left a comment" in texts(panel))
+    }
+
+    fun `test the merge button merges after its window and reads the page again`() {
+        val merge = listOf("pr", "merge", Samples.URL_B, "--rebase")
+        gh.answerPage(overview = OverviewSamples.overview(decision = "APPROVED", mergeState = "CLEAN"))
+        gh.respond(GhCommands.pullRequestStack(github, 12), stdout = """{"data":{"repository":{"pullRequest":{"stack":null}}}}""")
+        gh.respond(merge)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<MergePrDialog>(MergePrDialog::class.java) {
+            override fun doIntercept(component: MergePrDialog) {
+                component.methods.getValue(MergeMethod.REBASE).doClick()
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+        val panel = loaded()
+        click(panel, "Merge pull request")
+        waitUntil("the page and the list are told") { listReads.get() == 1 }
+        assertEquals(1, gh.calls().count { it == merge })
+        awaitQuiet()
+    }
+
+    fun `test the merge button is off while something stops it`() {
+        gh.answerPage()
+        val panel = loaded()
+        assertFalse(onEdt { button(panel, "Merge pull request").isEnabled })
+    }
+
+    fun `test a merged pull request has no merge button`() {
+        gh.answerPage(overview = OverviewSamples.overview(state = "MERGED"))
+        assertFalse("Merge pull request" in texts(loaded()))
     }
 
     fun `test the filters and the order`() {

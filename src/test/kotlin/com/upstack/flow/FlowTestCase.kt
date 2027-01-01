@@ -2,6 +2,8 @@ package com.upstack.flow
 
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.TestDialog
 import com.intellij.openapi.ui.TestDialogManager
@@ -262,6 +264,13 @@ abstract class FlowTestCase : HeavyPlatformTestCase() {
         @Suppress("UNCHECKED_CAST")
         return result as T
     }
+
+    /**
+     * FileEditorManager.getInstance as a static call: Kotlin compiled against 2026.3 resolves the Companion,
+     * which 2026.2 does not have. The static method exists in both.
+     */
+    protected fun editorManager(): FileEditorManager =
+        FileEditorManager::class.java.getMethod("getInstance", Project::class.java).invoke(null, project) as FileEditorManager
 
     /** Pulsa el boton [text] de [notification]. */
     protected fun press(notification: Notification, text: String) {

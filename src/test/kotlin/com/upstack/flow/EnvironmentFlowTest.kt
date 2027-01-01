@@ -3,14 +3,18 @@ package com.upstack.flow
 import com.intellij.openapi.ui.DialogWrapper
 import com.upstack.actions.StackFlows
 import com.upstack.gh.EnvironmentReport
+import com.upstack.gh.GhCli
 import com.upstack.gh.GhResult
 import com.upstack.gh.LoginPrompt
+import com.upstack.gh.StackExtension
 import com.upstack.gh.StacksSupport
+import com.upstack.gh.Tool
 import com.upstack.gh.VersionStatus
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.StackState
 import com.upstack.ui.EnvironmentPanel
 import com.upstack.ui.LoginDialog
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -50,7 +54,7 @@ class EnvironmentFlowTest : FlowTestCase() {
         assertEquals("2.102.0", report.ghVersion)
         assertEquals(listOf("octo"), report.session?.accounts?.map { it.login })
         assertTrue(report.session?.signedInTo("github.com") == true)
-        assertEquals("0.2.1", report.extension?.version)
+        assertEquals(StackExtension.REFERENCE, report.extension?.version)
         assertEquals(VersionStatus.KNOWN, report.extension?.status)
         val repository = requireNotNull(report.repository)
         assertEquals(listOf("origin" to "acme/shop", "upstream" to "acme-upstream/shop"), repository.remotes.map { it.name to it.github?.cliName })
@@ -88,6 +92,12 @@ class EnvironmentFlowTest : FlowTestCase() {
         assertTrue(report.session?.signedIn == true)
         assertEquals("github.com", report.session?.text?.lineSequence()?.first())
         assertEquals(StacksSupport.AVAILABLE, report.repository?.stacks)
+    }
+
+    fun `test git reads without taking the lock of the index`() {
+        val asked = listOf("-c", "alias.locks=!printenv GIT_OPTIONAL_LOCKS", "locks")
+        val result = runBlocking { GhCli.run(repoDir, asked, tool = Tool.GIT) }
+        assertEquals(result.errorText, "0", result.stdout.trim())
     }
 
     fun `test gh without the extension is reported as not installed`() {
@@ -153,7 +163,7 @@ class EnvironmentFlowTest : FlowTestCase() {
 /** El aviso de una version de gh-stack que no es la de referencia: una vez, y sin bloquear nada. */
 class StackVersionFlowTest : FlowTestCase() {
 
-    override fun stackVersion(): String = if ("newer" in name) "0.3.0" else "0.1.0"
+    override fun stackVersion(): String = if ("newer" in name) "0.4.0" else "0.1.0"
 
     override fun beforeFirstRefresh() {
         if ("already" in name) UpstackSettings.getInstance().warnedStackVersion = "0.1.0"
@@ -161,7 +171,7 @@ class StackVersionFlowTest : FlowTestCase() {
 
     fun `test an older gh-stack warns once and offers to upgrade`() {
         val notification = awaitNotificationWith(msg("version.title"))
-        assertEquals(msg("version.older", "0.1.0", "0.2.1"), notification.content)
+        assertEquals(msg("version.older", "0.1.0", StackExtension.REFERENCE), notification.content)
         assertEquals(listOf(msg("action.upgrade.extension"), msg("action.open.settings")), notification.actions.map { it.templateText })
         // Es un aviso: la pila se lee igual.
         awaitState<StackState.NotInStack>()
@@ -177,7 +187,7 @@ class StackVersionFlowTest : FlowTestCase() {
 
     fun `test a newer gh-stack warns without offering an upgrade`() {
         val notification = awaitNotificationWith(msg("version.title"))
-        assertEquals(msg("version.newer", "0.3.0", "0.2.1"), notification.content)
+        assertEquals(msg("version.newer", "0.4.0", StackExtension.REFERENCE), notification.content)
         assertEquals(listOf(msg("action.open.settings")), notification.actions.map { it.templateText })
     }
 
@@ -215,7 +225,7 @@ class EnvironmentUiFlowTest : FlowTestCase() {
             listOf(
                 msg("environment.gh", "2.102.0", gh.executable.toString()),
                 msg("environment.signed.out", "github.com") + " | " + msg("action.log.in"),
-                msg("version.older", "0.1.0", "0.2.1") + " | " + msg("action.upgrade.extension"),
+                msg("version.older", "0.1.0", StackExtension.REFERENCE) + " | " + msg("action.upgrade.extension"),
                 msg("environment.remote", "origin", "acme/shop", "git@github.com:acme/shop.git"),
                 msg("environment.remote", "upstream", "acme-upstream/shop", "git@github.com:acme-upstream/shop.git"),
             ),

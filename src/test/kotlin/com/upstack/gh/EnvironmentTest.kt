@@ -42,15 +42,34 @@ class EnvironmentTest {
     }
 
     @Test
+    fun `a missing extension in the words of gh before and after it offers it by name`() {
+        fun failed(stderr: String) = GhResult(listOf("stack", "view", "--json"), 1, "", stderr)
+        assertTrue(failed("unknown command \"stack\" for \"gh\"\n").isMissingExtension)
+        assertTrue(failed("gh stack is available as an official extension.\n").isMissingExtension)
+        assertFalse(failed("current branch is not part of a stack\n").isMissingExtension)
+    }
+
+    @Test
+    fun `a submit that ends well can say that the stack on GitHub stayed as it was`() {
+        fun said(text: String, command: String = "submit") = GhResult(listOf("stack", command, "--auto"), 0, "", text)
+        assertTrue(said("! The stack couldn't be updated automatically\n").leftStackBehind)
+        assertTrue(said("failed to update base branch of #12\n").leftStackBehind)
+        assertFalse(said("Stack submitted\n").leftStackBehind)
+        assertFalse(said("failed to update base branch of #12\n", "sync").leftStackBehind)
+    }
+
+    @Test
     fun `checked versions of gh-stack are known`() {
         assertEquals(VersionStatus.KNOWN, StackExtension(true, "0.1.1").status)
         assertEquals(VersionStatus.KNOWN, StackExtension(true, "0.2.1").status)
+        assertEquals(VersionStatus.KNOWN, StackExtension(true, "0.3.0").status)
         assertEquals(VersionStatus.OLDER, StackExtension(true, "0.1.0").status)
         assertEquals(VersionStatus.OLDER, StackExtension(true, "0.0.9").status)
         assertEquals(VersionStatus.OLDER, StackExtension(true, "0.2.0").status)
         // Por numeros, no por texto: 10 va despues de 1.
         assertEquals(VersionStatus.OLDER, StackExtension(true, "0.1.10").status)
-        assertEquals(VersionStatus.NEWER, StackExtension(true, "0.2.10").status)
+        assertEquals(VersionStatus.OLDER, StackExtension(true, "0.2.10").status)
+        assertEquals(VersionStatus.NEWER, StackExtension(true, "0.3.10").status)
         assertEquals(VersionStatus.NEWER, StackExtension(true, "1.0").status)
         assertEquals(VersionStatus.UNREADABLE, StackExtension(true, "dev").status)
         assertEquals(VersionStatus.UNREADABLE, StackExtension(true, null).status)

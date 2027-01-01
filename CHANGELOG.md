@@ -3,6 +3,40 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.17.0 — Repetir un job, parar una ejecución, y pilas que no se sueltan
+
+- **Checks: repetir un solo job y parar la ejecución.** *Re-run this job* (`gh run rerun --job`) en
+  cualquiera que haya terminado, y *Stop the run* (`gh run cancel`), que antes pregunta. Mientras
+  quede algo en marcha, las opciones de repetir salen apagadas y dicen por qué: GitHub no lo admite.
+- **Renombrar o borrar una capa, y publicar solo una, ya no pueden dejar la pila sin seguir.** Con
+  cambios sin commit que git no puede llevarse, se paraba a medias. Ahora se comprueba antes de
+  tocar nada.
+- **Publicar avisa si GitHub dejó la pila como estaba.** `gh stack submit` puede decirlo y terminar
+  bien; antes salía *Stack published*.
+- **gh-stack 0.3.0** es una versión conocida, y con un `gh` reciente se vuelve a ofrecer instalar la
+  extensión cuando falta.
+- Leer el estado de git ya no bloquea el índice mientras haces otra cosa en la terminal.
+
+## 0.16.3 — Merge desde la página de un PR, y aprobaciones de code owners
+
+- **Merge desde la página de un PR.** Botón *Merge pull request*, con la misma ventana de
+  confirmación que el menú de la lista; apagado mientras algo lo bloquee, y dice qué. Sustituye a
+  *View Merge Status*. El resumen se ve como en GitHub: recuadros unidos, un escudo en quien tiene
+  que aprobar y, aparte, los revisores que solo comentaron.
+- **Aprobación de un *code owner*.** Si la regla de la rama la exige sin pedir un número de
+  aprobaciones, *Approvals* decía *None required*; ahora dice que falta una.
+
+## 0.16.2 — La página de un PR en su pestaña, y merge desde la lista
+
+- **Menú de una tarjeta, reorganizado.** Clic derecho en *Pull Requests* suma *Open Pull Request*,
+  *Merge…* (con auto-merge; en una pila, `gh stack merge` con los de debajo), *Submit Review…*,
+  *Check Out Stack*, *Reviewers…*, *Assignees…* y *Close Pull Request…*. Editar y copiar pasan a
+  submenús, y *Checks…* enseña el estado en su icono.
+- **Una pestaña del editor por PR.** Doble clic en una tarjeta abre la página del pull request en
+  una pestaña del editor, con su número (`#12`) como título, en vez de dentro de la ventana
+  Stacks. Abrir otra vez el mismo PR enfoca su pestaña en lugar de duplicarla, y al cerrarla se
+  detiene su refresco cada 30 segundos.
+
 ## 0.16.1 — Compatible otra vez con la 2026.2
 
 - **IntelliJ IDEA 2026.2.** La 0.16.0 fallaba ahí con `NoSuchMethodError` al ejecutar cualquier

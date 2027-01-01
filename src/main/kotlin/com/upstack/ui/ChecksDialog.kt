@@ -1,5 +1,6 @@
 package com.upstack.ui
 
+import com.intellij.CommonBundle
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.application.ApplicationManager
@@ -7,6 +8,8 @@ import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.MessageDialogBuilder
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.ui.AnimatedIcon
@@ -86,7 +89,8 @@ import javax.swing.text.StyleConstants
  * opening to its own lines of the job's log (`gh run view --job --log`, split by JobLogs), the
  * errors of the job at the top and *Copy* with its context (CheckReport): the failure, or any one
  * step. The failed steps open by themselves. A check of another app shows what it published. On
- * the failed ones, *Re-run* (GitHub Actions only, `gh run rerun --failed`) and *Open on GitHub*.
+ * the failed ones, *Re-run* (GitHub Actions only, `gh run rerun --failed`) and *Open on GitHub*; on
+ * any job that ended, *Re-run this job*, and while something of its run goes on, *Stop the run*.
  * Every option says on hover what it does and the command it runs, and the line at the bottom
  * shows the last command, to repeat it in the terminal.
  */
@@ -140,8 +144,8 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
     /** What to copy once the log of its job is read, by job. */
     private val pendingCopies = HashMap<Long, () -> Unit>()
 
-    /** The re-runs asked from this window, by run: every failed job of a run goes again at once. */
-    private val reruns = HashMap<Long, Rerun>()
+    /** What was last asked of each run from this window. */
+    private val asked = HashMap<Long, Asked>()
     private val jobs = mutableListOf<Job>()
 
     /** The steps of the selected job as last built, by [stepKey], in order; and the log of each open one. */
@@ -446,24 +450,59 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
 
     private fun rerun(check: PrCheck) {
         val run = check.run ?: return
-        if (reruns[run.id] == Rerun.Asking) return
-        reruns[run.id] = Rerun.Asking
-        preview.show(listOf(GhCommands.rerunFailed(run)))
+        ask(run, Ask.RerunFailed, GhCommands.rerunFailed(run)) { StackFlows.rerunFailed(project, target, check, it) }
+    }
+
+    private fun rerunJob(check: PrCheck, job: ActionsJob) {
+        val run = check.run ?: return
+        ask(run, Ask.RerunJob(check.name), GhCommands.rerunJob(run, job.id)) { StackFlows.rerunJob(project, target, check, job.id, it) }
+    }
+
+    /** Asks first: what the jobs had done is lost. */
+    private fun stop(check: PrCheck) {
+        val run = check.run ?: return
+        val running = runningIn(run)
+        val confirmed = MessageDialogBuilder.okCancel(
+            message("checks.stop.title", workflowOf(check)),
+            message("checks.stop.text", running.size, running.joinToString(", ") { it.name }),
+        )
+            .yesText(message("checks.stop"))
+            .noText(CommonBundle.getCancelButtonText())
+            .icon(Messages.getWarningIcon())
+            .ask(project)
+        if (confirmed) ask(run, Ask.Stop, GhCommands.cancelRun(run)) { StackFlows.stopRun(project, target, check, it) }
+    }
+
+    private fun ask(run: ActionsRun, what: Ask, command: List<String>, start: ((RerunOutcome) -> Unit) -> Unit) {
+        if (isAsking(run)) return
+        asked[run.id] = Asked(what, null)
+        preview.show(listOf(command))
         rebuild()
-        StackFlows.rerunFailed(project, target, check) { outcome ->
+        start { outcome ->
             onEdt {
-                when (outcome) {
-                    RerunOutcome.Requested -> {
-                        reruns[run.id] = Rerun.Requested
-                        reload()
-                    }
-                    is RerunOutcome.Refused -> reruns[run.id] = Rerun.Refused(outcome.error)
-                    RerunOutcome.NotRun -> reruns.remove(run.id)
-                }
+                if (outcome == RerunOutcome.NotRun) asked.remove(run.id) else asked[run.id] = Asked(what, outcome)
+                if (outcome == RerunOutcome.Requested) reload()
                 rebuild()
             }
         }
     }
+
+    private fun isAsking(run: ActionsRun): Boolean = asked[run.id]?.let { it.outcome == null } == true
+
+    /** The checks of [run] that have not ended, as they were last read. */
+    private fun runningIn(run: ActionsRun): List<PrCheck> = checks.orEmpty().filter { it.run?.id == run.id && it.status == CheckStatus.PENDING }
+
+    /** Why nothing of [run] can be run again now: GitHub waits for all of it to end. */
+    private fun rerunBlock(run: ActionsRun): String? {
+        val running = runningIn(run).size
+        return when {
+            isAsking(run) -> message("checks.asking")
+            running > 0 -> message("checks.rerun.running", running)
+            else -> null
+        }
+    }
+
+    private fun workflowOf(check: PrCheck): String = check.workflow.ifEmpty { check.name }
 
     // ---------------------------------------------------------------- the right side
 
@@ -503,7 +542,7 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
     private fun detailOf(check: PrCheck): List<JComponent> = buildList {
         add(headerOf(check))
         add(linkRow(optionsOf(check)))
-        check.run?.let { reruns[it.id] }?.let { add(rerunNote(it)) }
+        check.run?.let { asked[it.id] }?.let { add(askedNote(it)) }
         val run = check.run
         if (run == null) {
             add(appView(check))
@@ -558,9 +597,10 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
                 add(
                     ActionLink(message("checks.rerun")) { rerun(check) }.apply {
                         icon = AllIcons.Actions.Restart
-                        isEnabled = reruns[run.id] != Rerun.Asking
+                        val block = rerunBlock(run)
+                        isEnabled = block == null
                         // The run id as text: MessageFormat would group its digits (7,001).
-                        showHelp(Help(message("help.checks.rerun", check.workflow.ifEmpty { check.name }, run.id.toString()), listOf(Help.gh(GhCommands.rerunFailed(run)))))
+                        showHelp(Help(block ?: message("help.checks.rerun", workflowOf(check), run.id.toString()), listOf(Help.gh(GhCommands.rerunFailed(run)))))
                     }
                 )
             } else {
@@ -568,6 +608,29 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
                     ActionLink(message("checks.copy")) { event -> copyFailure(check, event.source as ActionLink) }.apply {
                         icon = AllIcons.Actions.Copy
                         showHelp(Help(message("help.checks.copy.app", appOf(check))))
+                    }
+                )
+            }
+        }
+        if (run != null) {
+            val job = jobOf(check)
+            if (job != null && check.status != CheckStatus.PENDING && check.status != CheckStatus.SKIPPED) {
+                add(
+                    ActionLink(message("checks.rerun.job")) { rerunJob(check, job) }.apply {
+                        icon = AllIcons.Actions.Restart
+                        val block = rerunBlock(run)
+                        isEnabled = block == null
+                        showHelp(Help(block ?: message("help.checks.rerun.job", check.name), listOf(Help.gh(GhCommands.rerunJob(run, job.id)))))
+                    }
+                )
+            }
+            if (runningIn(run).isNotEmpty()) {
+                add(
+                    ActionLink(message("checks.stop")) { stop(check) }.apply {
+                        icon = AllIcons.Actions.Suspend
+                        isEnabled = !isAsking(run)
+                        val text = if (isEnabled) message("help.checks.stop", workflowOf(check), run.id.toString()) else message("checks.asking")
+                        showHelp(Help(text, listOf(Help.gh(GhCommands.cancelRun(run)))))
                     }
                 )
             }
@@ -731,10 +794,24 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
         links.forEach(::add)
     }
 
-    private fun rerunNote(rerun: Rerun): JComponent = when (rerun) {
-        Rerun.Asking -> loading(message("checks.rerun.asking"))
-        Rerun.Requested -> WrappingText(message("checks.rerun.requested"), AllIcons.General.Information, JBFont.small())
-        is Rerun.Refused -> WrappingText(message("checks.rerun.failed", rerun.error), AllIcons.General.Error, JBFont.small())
+    private fun askedNote(asked: Asked): JComponent = when (val outcome = asked.outcome) {
+        is RerunOutcome.Refused ->
+            WrappingText(message(if (asked.what == Ask.Stop) "checks.stop.failed" else "checks.rerun.failed", outcome.error), AllIcons.General.Error, JBFont.small())
+        RerunOutcome.Requested -> WrappingText(
+            when (val what = asked.what) {
+                Ask.RerunFailed -> message("checks.rerun.requested")
+                is Ask.RerunJob -> message("checks.rerun.job.requested", what.name)
+                Ask.Stop -> message("checks.stop.requested")
+            },
+            AllIcons.General.Information, JBFont.small(),
+        )
+        RerunOutcome.NotRun, null -> loading(
+            when (val what = asked.what) {
+                Ask.RerunFailed -> message("checks.rerun.asking")
+                is Ask.RerunJob -> message("checks.rerun.job.asking", what.name)
+                Ask.Stop -> message("checks.stop.asking")
+            },
+        )
     }
 
     private fun loading(text: String): JComponent = JBLabel(text, AnimatedIcon.Default(), SwingConstants.LEADING).apply { font = JBFont.small() }
@@ -908,11 +985,15 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
         data class Failed(val error: String) : Read<Nothing>
     }
 
-    private sealed interface Rerun {
-        data object Asking : Rerun
-        data object Requested : Rerun
-        data class Refused(val error: String) : Rerun
+    /** What can be asked of a run. */
+    private sealed interface Ask {
+        data object RerunFailed : Ask
+        data class RerunJob(val name: String) : Ask
+        data object Stop : Ask
     }
+
+    /** [outcome]: null until GitHub answers. */
+    private data class Asked(val what: Ask, val outcome: RerunOutcome?)
 
     /** The right side, as wide as it is: names and notes wrap instead of widening the window. */
     private class Column : JPanel(VerticalLayout(JBUI.scale(8))), Scrollable {

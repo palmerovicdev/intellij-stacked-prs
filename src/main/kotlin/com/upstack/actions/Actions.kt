@@ -17,7 +17,10 @@ import com.upstack.gh.RebaseScope
 import com.upstack.settings.UpstackConfigurable
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.settings.UpstackSettings
+import com.upstack.stack.Checkouts
+import com.upstack.stack.ChecksState
 import com.upstack.stack.CloseChoice
+import com.upstack.stack.PullRequestState
 import com.upstack.stack.DropBlock
 import com.upstack.stack.LayerPlans
 import com.upstack.stack.RenameBlock
@@ -39,6 +42,7 @@ import com.upstack.stack.repo
 import com.upstack.ui.DeleteLayerDialog
 import com.upstack.ui.Help
 import com.upstack.ui.Helps
+import com.upstack.ui.PullRequestEditors
 import com.upstack.ui.mergeBlockText
 import com.upstack.ui.showHelp
 import java.awt.datatransfer.StringSelection
@@ -432,7 +436,7 @@ internal class DeleteLayerAction : UpstackAction(AllIcons.General.Delete) {
         return when (LayerPlans.dropBlock(snapshot, selection.layer)) {
             null -> Help(
                 templatePresentation.description.orEmpty(),
-                DeleteLayerDialog.defaultCommands(snapshot, selection.layer, snapshot.currentBranch, layerExists = true),
+                DeleteLayerDialog.defaultCommands(snapshot, selection.layer, Checkouts.of(selection.state), layerExists = true),
             )
             DropBlock.MERGED_LAYERS -> Help(message("help.delete.layer.merged"), listOf(Help.gh(GhCommands.modify())))
             DropBlock.ONLY_LAYER -> Help(message("help.delete.layer.only"))
@@ -467,7 +471,7 @@ internal abstract class PublishLayerAction(icon: Icon, private val ready: Boolea
             return Help(message("help.publish.layer.merged", above.size, above.joinToString(", ") { it.branch }))
         }
         val plan = PublishPlans.layerPlan(
-            snapshot, selection.layer, PrText("TITLE", "BODY"), ready, StackFlows.githubOf(selection.state), snapshot.currentBranch,
+            snapshot, selection.layer, PrText("TITLE", "BODY"), ready, StackFlows.githubOf(selection.state), Checkouts.of(selection.state),
         )
         return Help(templatePresentation.description.orEmpty(), Help.of(plan.calls))
     }
@@ -504,7 +508,7 @@ internal class RenameBranchAction : UpstackAction(AllIcons.Actions.Edit) {
                 val repository = service.repositoryFor(selection.state.repo) ?: return super.help(e)
                 val snapshot = selection.state.snapshot
                 val target = StackFlows.renameTarget(service, repository, snapshot, selection.layer)
-                val plan = LayerPlans.rename(snapshot, selection.layer, "NEW_NAME", target.remote, snapshot.currentBranch)
+                val plan = LayerPlans.rename(snapshot, selection.layer, "NEW_NAME", target.remote, Checkouts.of(selection.state))
                 Help(templatePresentation.description.orEmpty(), Help.of(plan.calls))
             }
             RenameBlock.HAS_PR -> Help(message("help.rename.pr", selection.layer.pr?.number ?: 0))
@@ -551,7 +555,7 @@ internal class RemoveFromStackAction : MissingBranchAction(AllIcons.General.Remo
     override fun help(e: AnActionEvent): Help {
         val selection = e.getData(StackDataKeys.LAYER)
         val missing = selection?.missing ?: return super.help(e)
-        return Helps.removeFromStack(selection.state.snapshot, missing)
+        return Helps.removeFromStack(selection.state.snapshot, missing, Checkouts.of(selection.state))
     }
     override fun help(missing: MissingBranch): Help = Help(templatePresentation.description.orEmpty())
     override fun perform(project: Project, missing: MissingBranch) = StackFlows.removeFromStack(project, missing)
@@ -723,7 +727,8 @@ internal abstract class PrAction(icon: Icon? = null) : UpstackAction(icon) {
 
     /** El PR sigue abierto. Sin datos de GitHub (menu de Pull Requests) se supone que si. */
     protected fun isOpen(target: PrTarget): Boolean =
-        target.details?.let { it.state == PrState.OPEN } ?: (target.selection?.layer?.isMerged != true)
+        target.listPr?.state.let { it == null || it == PullRequestState.OPEN } &&
+            (target.details?.let { it.state == PrState.OPEN } ?: (target.selection?.layer?.isMerged != true))
 }
 
 internal class OpenPrAction : PrAction(AllIcons.General.Web) {
@@ -760,6 +765,16 @@ internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
 
     /** Sin ningun check en el ultimo commit no hay nada que ensenar; sin datos de GitHub aun, se ofrece. */
     override fun isVisible(target: PrTarget): Boolean = target.details?.let { it.checks != null } ?: true
+
+    /** The same mark as the Checks badge of the card. */
+    override fun updateText(e: AnActionEvent, target: PrTarget) {
+        e.presentation.icon = when (target.details?.checks) {
+            ChecksState.SUCCESS -> AllIcons.General.InspectionsOK
+            ChecksState.FAILURE -> AllIcons.General.Error
+            ChecksState.PENDING -> AllIcons.General.Warning
+            else -> templatePresentation.icon
+        }
+    }
 
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(StackFlows.checksCommand(target)))
 
@@ -887,7 +902,80 @@ internal class ToggleFinalAction : PrAction(AllIcons.Nodes.Target) {
 
 /** Solo en Pull Requests: traer la pila de ese PR al checkout local (`gh stack checkout <url>`). */
 internal class CheckoutStackFromPrAction : PrAction(AllIcons.Actions.CheckOut) {
-    override fun isVisible(target: PrTarget): Boolean = target.pullRequestsComponent != null
+    /** JetBrains' menus do not say whether it is in a stack; the card of our list does. */
+    override fun isVisible(target: PrTarget): Boolean =
+        target.listPr?.let { it.stack != null && isOpen(target) } ?: (target.pullRequestsComponent != null)
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.checkout(target.url)))
     override fun perform(project: Project, target: PrTarget) = StackFlows.checkoutFromPullRequest(project, target)
+}
+
+// ---------------------------------------------------------------------- only in the Pull Requests list
+
+/** An action on a card of the Pull Requests list: it needs what the list knows about the pull request. */
+internal abstract class ListPrAction(icon: Icon) : PrAction(icon) {
+    override fun isVisible(target: PrTarget): Boolean = target.listPr != null
+}
+
+/** An action that only makes sense while the pull request is open. */
+internal abstract class OpenListPrAction(icon: Icon) : ListPrAction(icon) {
+    override fun isVisible(target: PrTarget): Boolean = super.isVisible(target) && isOpen(target)
+}
+
+/** The page of the pull request in an editor tab, as a double click does. */
+internal class ShowPrAction : ListPrAction(AllIcons.Actions.Preview) {
+    override val needsIdle: Boolean get() = false
+    override fun perform(project: Project, target: PrTarget) {
+        PullRequestEditors.show(project, target.listPr ?: return, target)
+    }
+}
+
+/** What *Merge…* does to [target], from the menu of the list and from its page. */
+internal fun mergePrHelp(target: PrTarget): Help =
+    if (target.listPr?.stack != null) {
+        Help(message("help.merge.pr.stack"), listOf(mergeCommand(null, target.number)))
+    } else {
+        Help(message("action.Upstack.MergePr.description"), listOf(Help.gh(GhCommands.mergePr(target.url, null, auto = false)) + " --squash | --merge | --rebase"))
+    }
+
+internal class MergePrAction : OpenListPrAction(AllIcons.Vcs.Merge) {
+
+    /** What GitHub would refuse for sure; checks and reviews may not be required, so the dialog only warns. */
+    override fun updateText(e: AnActionEvent, target: PrTarget) {
+        if (blocked(target) != null) e.presentation.isEnabled = false
+    }
+
+    override fun help(target: PrTarget): Help = blocked(target)?.let { Help(message(it)) } ?: mergePrHelp(target)
+
+    private fun blocked(target: PrTarget): String? = when {
+        target.listPr?.draft == true -> "help.merge.pr.draft"
+        target.details?.hasConflicts == true -> "help.merge.pr.conflicts"
+        else -> null
+    }
+
+    override fun perform(project: Project, target: PrTarget) {
+        ListPrFlows.merge(project, target)
+    }
+}
+
+internal class SubmitReviewAction : OpenListPrAction(AllIcons.Actions.Checked_selected) {
+    override fun commands(target: PrTarget): List<String> =
+        listOf(Help.gh(listOf("pr", "review", target.url)) + " --approve | --request-changes | --comment --body BODY")
+    override fun perform(project: Project, target: PrTarget) = ListPrFlows.submitReview(project, target)
+}
+
+internal class ClosePrAction : OpenListPrAction(AllIcons.Actions.Cancel) {
+    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.closePr(target.url, null)))
+    override fun perform(project: Project, target: PrTarget) = ListPrFlows.close(project, target)
+}
+
+internal class EditReviewersAction : OpenListPrAction(AllIcons.General.User) {
+    override fun commands(target: PrTarget): List<String> =
+        listOf(Help.gh(listOf("pr", "edit", target.url)) + " --add-reviewer LOGIN --remove-reviewer LOGIN")
+    override fun perform(project: Project, target: PrTarget) = ListPrFlows.editReviewers(project, target)
+}
+
+internal class EditAssigneesAction : ListPrAction(AllIcons.General.User) {
+    override fun commands(target: PrTarget): List<String> =
+        listOf(Help.gh(listOf("pr", "edit", target.url)) + " --add-assignee LOGIN --remove-assignee LOGIN")
+    override fun perform(project: Project, target: PrTarget) = ListPrFlows.editAssignees(project, target)
 }

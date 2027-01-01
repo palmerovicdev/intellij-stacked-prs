@@ -36,7 +36,13 @@ data class GhResult(val args: List<String>, val exitCode: Int, val stdout: Strin
     val errorText: String get() = stderr.trim().ifEmpty { stdout.trim() }
 
     /** `gh` no conoce el subcomando `stack`: la extension no esta instalada. */
-    val isMissingExtension: Boolean get() = !ok && stderr.contains("unknown command \"stack\"")
+    val isMissingExtension: Boolean
+        get() = !ok && MISSING_EXTENSION.any { it in stderr }
+
+    /** `gh stack submit` left the stack on GitHub as it was, or a pull request with another base, and ended well. */
+    val leftStackBehind: Boolean
+        get() = args.take(2) == listOf("stack", "submit") &&
+            listOf("couldn't be updated automatically", "failed to update base branch").any { it in stdout || it in stderr }
 
     /**
      * Falta la sesion o el token ya no vale: `gh` (y gh-stack, que usa su cliente) lo dice
@@ -46,6 +52,11 @@ data class GhResult(val args: List<String>, val exitCode: Int, val stdout: Strin
 
     /** Varios remotos sin `remote.pushDefault`: gh-stack solo pregunta en una terminal interactiva. */
     val isRemoteAmbiguous: Boolean get() = !ok && errorText.contains("multiple remotes", ignoreCase = true)
+
+    private companion object {
+        // The second one is what gh says since it offers the extension by its name.
+        val MISSING_EXTENSION = listOf("unknown command \"stack\"", "gh stack is available as an official extension")
+    }
 }
 
 /**
@@ -84,6 +95,8 @@ object GhCli {
         "CLICOLOR" to "0",
         "GIT_EDITOR" to "true",
         "GIT_TERMINAL_PROMPT" to "0",
+        // Reading does not take the lock of the index: a `git add` at that moment would fail.
+        "GIT_OPTIONAL_LOCKS" to "0",
     )
 
     /** [configured]: la ruta a `gh` de los ajustes, o la que se esta escribiendo en ellos sin aplicar. */

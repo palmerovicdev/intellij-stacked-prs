@@ -238,7 +238,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 if (index < 0 || list.getCellBounds(index, index)?.contains(event.point) != true) return false
                 val pr = list.model.getElementAt(index)
                 val target = PrTarget.fromPullRequest(pr) { if (isShowing) refresh() } ?: return false
-                StackToolWindow.showPullRequest(project, pr, target)
+                PullRequestEditors.show(project, pr, target)
                 return true
             }
         }.installOn(list)

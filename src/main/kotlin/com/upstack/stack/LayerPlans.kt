@@ -4,6 +4,7 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.GitCommands
 import com.upstack.gh.LayerCommit
 import com.upstack.gh.Tool
+import java.nio.file.Path
 
 /** Por que una capa no se puede borrar sin `gh stack modify`. Ver [LayerPlans.dropBlock]. */
 enum class DropBlock {
@@ -59,6 +60,18 @@ data class AddBranch(val name: String, val kind: AddBranchKind, val remote: Stri
     val remoteBranch: String? get() = remote?.let { "$it/$name" }
 }
 
+/**
+ * The branches that are checked out, for a plan that starts the stack again. [here]: the one HEAD is on, to go back to
+ * it. [elsewhere]: the ones of other worktrees, which gh-stack does not check out and git refuses to.
+ */
+data class Checkouts(val here: String?, val elsewhere: Set<String> = emptySet()) {
+    companion object {
+        fun of(root: Path, here: String?) = Checkouts(here, StackFiles.checkedOutElsewhere(root))
+
+        fun of(state: StackState.Loaded) = of(state.repo.root.toNioPath(), state.snapshot.currentBranch)
+    }
+}
+
 /** La rama de la capa esta en [remote], que es [github]: tambien se renombra alli. */
 data class RemoteRename(val remote: String, val github: GitHubRepo)
 
@@ -93,11 +106,12 @@ object LayerPlans {
     fun drop(
         snapshot: StackSnapshot,
         layer: StackLayer,
-        current: String?,
+        checkouts: Checkouts,
         deleteLocal: Boolean,
         deleteOn: String?,
         layerExists: Boolean = true,
     ): Plan {
+        val current = checkouts.here
         val branches = snapshot.layers.map { it.branch }
         val remaining = branches - layer.branch
         val leave = current == layer.branch
@@ -110,7 +124,7 @@ object LayerPlans {
             if (deleteOn != null) add(git(GitCommands.deleteRemoteBranches(deleteOn, listOf(layer.branch))))
         }
         val unstacked = if (leave) 2 else 1
-        return Plan(calls) { completed ->
+        val plan = Plan(calls) { completed ->
             buildList {
                 if (completed == unstacked) {
                     val restored = if (layerExists) branches else remaining
@@ -120,6 +134,7 @@ object LayerPlans {
                 if (leave && completed in 1..unstacked) add(git(GitCommands.switch(layer.branch)))
             }
         }
+        return goingOver(checkouts, if (leave) emptyList() else remaining.takeLast(1), plan)
     }
 
     /**
@@ -147,7 +162,8 @@ object LayerPlans {
      * Si se corta a medias, se deshace lo hecho (los dos renombres) y la pila se vuelve a crear
      * como estaba.
      */
-    fun rename(snapshot: StackSnapshot, layer: StackLayer, new: String, remote: RemoteRename?, current: String?): Plan {
+    fun rename(snapshot: StackSnapshot, layer: StackLayer, new: String, remote: RemoteRename?, checkouts: Checkouts): Plan {
+        val current = checkouts.here
         val old = layer.branch
         val branches = snapshot.layers.map { it.branch }
         val renamed = branches.map { if (it == old) new else it }
@@ -167,7 +183,7 @@ object LayerPlans {
         // Cuantas llamadas tienen que haber terminado para que cada renombre este hecho.
         val remoteRenamed = 2
         val localRenamed = if (remote != null) 3 else 2
-        return Plan(calls) { completed ->
+        val plan = Plan(calls) { completed ->
             // Antes de `unstack` no cambio nada; tras `init`, la pila ya esta bien.
             if (completed == 0 || completed >= initialized) return@Plan emptyList()
             buildList {
@@ -180,6 +196,7 @@ object LayerPlans {
                 addAll(backTo(current, branches))
             }
         }
+        return goingOver(checkouts, branches.takeLast(1), plan)
     }
 
     /**
@@ -189,11 +206,12 @@ object LayerPlans {
      * capas fusionadas o en cola no vale (como [DropBlock.MERGED_LAYERS]).
      *
      * `init` deja HEAD en la ultima capa que adopta: [calls] corren en [layer], y al final se
-     * vuelve a [current].
+     * vuelve adonde se estaba.
      *
-     * Si se corta a medias, la pila se vuelve a crear entera y HEAD vuelve a [current].
+     * Si se corta a medias, la pila se vuelve a crear entera y HEAD vuelve adonde estaba.
      */
-    fun upTo(snapshot: StackSnapshot, layer: StackLayer, current: String?, calls: List<GhCall>): Plan {
+    fun upTo(snapshot: StackSnapshot, layer: StackLayer, checkouts: Checkouts, calls: List<GhCall>): Plan {
+        val current = checkouts.here
         val branches = snapshot.layers.map { it.branch }
         val partial = branches.take(branches.indexOf(layer.branch) + 1)
         val all = buildList {
@@ -207,7 +225,7 @@ object LayerPlans {
         // Cuantas llamadas tienen que haber terminado para que cada `init` este hecho.
         val partialInitialized = 2
         val initialized = calls.size + 4
-        return Plan(all) { completed ->
+        val plan = Plan(all) { completed ->
             // Antes del primer `unstack` no cambio nada; tras el ultimo `init`, la pila ya esta bien.
             if (completed == 0 || completed >= initialized) return@Plan emptyList()
             buildList {
@@ -217,6 +235,7 @@ object LayerPlans {
                 addAll(backTo(current, branches))
             }
         }
+        return goingOver(checkouts, listOf(layer.branch, branches.last()), plan)
     }
 
     /**
@@ -261,6 +280,25 @@ object LayerPlans {
         }
         return Plan(calls) { completed ->
             if (remoteBranch != null && completed in 1 until calls.size) listOf(git(GitCommands.deleteBranch(branch))) else emptyList()
+        }
+    }
+
+    /**
+     * [plan], which starts the stack again, after going over the branches that its `init` will check out, [stops]. With a
+     * change that is not committed, git may refuse one of them. Halfway through [plan] the stack would be left untracked,
+     * without a way back either; here nothing was touched yet.
+     */
+    private fun goingOver(checkouts: Checkouts, stops: List<String>, plan: Plan): Plan {
+        var at = checkouts.here
+        val over = stops.filter { it !in checkouts.elsewhere }.filter { stop -> (stop != at).also { at = stop } }
+        val calls = over.map { git(GitCommands.switch(it)) }
+        return Plan(calls + plan.calls) { completed ->
+            when {
+                completed == 0 -> emptyList()
+                // Nothing of [plan] was done.
+                completed <= calls.size -> listOfNotNull(checkouts.here?.let { git(GitCommands.switch(it)) })
+                else -> plan.cleanup(completed - calls.size)
+            }
         }
     }
 

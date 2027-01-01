@@ -24,7 +24,7 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
     /** [projects] null: they could not be read. */
     data class Data(
         val pr: PullRequestOverview, val threads: List<ReviewThread>?, val projects: List<PrLink>?, val projectsRead: Boolean, val busy: Set<String>,
-        val folded: Set<SidePart>,
+        val folded: Set<SidePart>, val othersOpen: Boolean,
     )
 
     fun build(data: Data): JComponent {
@@ -36,7 +36,7 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
         if (folded) return content
         content.add(activity(data))
         content.add(section(message("page.side.reviewers"), if (pr.canEdit) edit("reviewers", GhCommands.editReviewers(pr.url, listOf("USER"), emptyList())) { page.editReviewers() } else null,
-            pr.reviewers.map { ends(textLabel(it.name, page.avatar(it.name)), textLabel("", PageStatusBox.reviewIcon(it.state)).apply { toolTipText = PageStatusBox.reviewText(it.state) }) },
+            PageStatusBox.reviewerRows(page, pr.reviewers, data.othersOpen) { textLabel(it.name, page.avatar(it.name)) },
             message("page.reviewers.none")))
         content.add(section(message("page.side.assignees"), if (pr.canEdit) edit("assignees", GhCommands.editAssignees(pr.url, listOf("USER"), emptyList())) { page.editAssignees() } else null,
             pr.assignees.map { textLabel(it, page.avatar(it)) } + listOfNotNull(

@@ -71,6 +71,9 @@ hecha y el plugin salga al Marketplace (P40).
 | *Publish as Draft / Ready…* en cualquier capa sin PR, aunque haya capas sin PR encima                                                                  | `0.14.0`                |
 | *Add Layer…* sugiere todas las ramas, locales y remotas, sin pedirlas; una solo remota se sigue en local antes de adoptarla                            | `0.14.0`                |
 | Pestaña Pull Requests, con la pila de cada PR (*1/4*) para el checkout de una capa, y una pestaña por PR                                                  | `0.16.0`                |
+| La página de un PR se abre en una pestaña del editor (una por PR), no en la ventana Stacks                                                              | `0.16.2`                |
+| Merge desde la página de un PR, y aprobaciones de *code owners* en su resumen                                                                           | `0.16.3`                |
+| Repetir un solo job y parar una ejecución; pilas que no se quedan sin seguir; gh-stack 0.3.0                                                              | `0.17.0`                |
 
 ---
 
@@ -94,6 +97,7 @@ cuesta poco y lo que hace falta antes de escribir en GitHub cosas que no se desh
 
 8. ~~**P4** — comprobar el entorno e iniciar sesión~~ — hecha en la `0.12.0` (elegida el
    2026-10-01), con el inicio de sesión sin terminal (ver P4).
+
 
 Fuera del orden, pero no descartadas: **P10 + P29** (el doble clic ya cubre lo básico), **P40, P41 y P42** (van con
 la `1.0.0` y el Marketplace) y **P1**, que sigue siendo

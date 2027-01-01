@@ -21,6 +21,7 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.ListPrFlows
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.actions.StackFlows
@@ -95,6 +96,9 @@ internal interface PrPage {
     fun editLabels()
     fun editMilestone()
     fun setDraft(draft: Boolean)
+    fun merge()
+    /** Shows or hides who only commented, here and at the side. */
+    fun toggleOtherReviewers()
     fun close(comment: String)
     fun reopen()
     fun archive(archived: Boolean)
@@ -107,7 +111,7 @@ internal interface PrPage {
 }
 
 /**
- * The tab of a pull request, as its page on GitHub: its state, a summary of what merging it needs, the description,
+ * The page of a pull request, in its editor tab, as on GitHub: its state, a summary of what merging it needs, the description,
  * every comment and conversation, and who and what it is linked to. While it is open it reads GitHub again every
  * [refreshMillis], and changes only what is different: what is being written, what is open and the scroll stay.
  * The commits, the files and the checks of GitHub's tabs have their own windows.
@@ -144,6 +148,7 @@ internal class PullRequestDetailPanel(
     private var projectsRead = false
 
     private var loadJob: Job? = null
+    private var mergeJob: Job? = null
     private var generation = 0
     private val busy = HashSet<String>()
     private var disposed = false
@@ -151,6 +156,7 @@ internal class PullRequestDetailPanel(
     // What the user opened or chose: it survives every refresh.
     private var openPart: StatusPart? = null
     private val closedGroups = HashSet<CheckStatus>()
+    private var othersOpen = false
     private val expanded = HashMap<String, Boolean>()
     private var filter = Filter.ALL
     private var newestFirst = false
@@ -310,14 +316,14 @@ internal class PullRequestDetailPanel(
         if (disposed) return
         val read = overview ?: return
         headerSlot.show(listOf(read.title, read.number, read.state, read.draft, read.author, read.createdAt, read.base, read.head, read.size, read.stack, read.canEdit)) { header(read) }
-        statusSlot.show(PageStatusBox.Data(read, checks, threads, openPart, closedGroups.toSet())) {
-            statusBuilder.build(PageStatusBox.Data(read, checks, threads, openPart, closedGroups.toSet())) { group ->
+        statusSlot.show(PageStatusBox.Data(read, checks, threads, openPart, closedGroups.toSet(), othersOpen)) {
+            statusBuilder.build(PageStatusBox.Data(read, checks, threads, openPart, closedGroups.toSet(), othersOpen)) { group ->
                 if (!closedGroups.add(group)) closedGroups -= group
                 render()
             }
         }
         descriptionSlot.show(listOf(read.body, read.editor, read.editedAt, read.reactions, read.canEdit)) { description(read) }
-        val side = PageSide.Data(read, threads, projects, projectsRead, busy.toSet(), folded.toSet())
+        val side = PageSide.Data(read, threads, projects, projectsRead, busy.toSet(), folded.toSet(), othersOpen)
         page.sideFolded = SidePart.ALL in folded
         sideSlot.show(side) { sideBuilder.build(side) }
         val unresolved = threads.orEmpty().count { !it.resolved }
@@ -630,6 +636,16 @@ internal class PullRequestDetailPanel(
     override fun editLabels() = StackFlows.editLabels(project, target)
 
     override fun setDraft(draft: Boolean) = StackFlows.setDraft(project, target, draft)
+
+    override fun merge() {
+        // Not two windows for a double click: the first one takes a moment to open.
+        if (mergeJob?.isActive != true) mergeJob = ListPrFlows.merge(project, target)
+    }
+
+    override fun toggleOtherReviewers() {
+        othersOpen = !othersOpen
+        render()
+    }
 
     override fun close(comment: String) =
         write(PrPage.STATE, operation("close"), GhCommands.closePr(openedWith.url, comment.ifEmpty { null })) { composer.text = afterSending(composer.text, comment) }

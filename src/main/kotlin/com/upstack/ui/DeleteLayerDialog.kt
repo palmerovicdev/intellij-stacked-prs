@@ -8,6 +8,7 @@ import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.TopGap
 import com.intellij.ui.dsl.builder.panel
 import com.upstack.UpstackBundle.message
+import com.upstack.stack.Checkouts
 import com.upstack.stack.LayerPlans
 import com.upstack.stack.Plan
 import com.upstack.stack.StackLayer
@@ -22,7 +23,7 @@ internal class DeleteLayerDialog(
     project: Project,
     private val snapshot: StackSnapshot,
     private val layer: StackLayer,
-    private val current: String?,
+    private val checkouts: Checkouts,
     /** La rama esta en local. Sin ella (P44) solo queda sacarla de la pila. */
     private val layerExists: Boolean,
     /** El remoto donde git sabe que esta la rama, o null. */
@@ -35,7 +36,7 @@ internal class DeleteLayerDialog(
 
     val plan: Plan
         get() = LayerPlans.drop(
-            snapshot, layer, current,
+            snapshot, layer, checkouts,
             deleteLocal = layerExists && localBox.isSelected,
             deleteOn = remote?.takeIf { remoteBox.isSelected },
             layerExists = layerExists,
@@ -55,7 +56,7 @@ internal class DeleteLayerDialog(
         row {
             cell(WrappingText(message("delete.layer.text", layer.branch, snapshot.parentOf(layer)))).align(AlignX.FILL).resizableColumn()
         }
-        if (current == layer.branch) {
+        if (checkouts.here == layer.branch) {
             row { cell(WrappingText(message("delete.layer.leave", snapshot.parentOf(layer)), AllIcons.General.Information)).align(AlignX.FILL).resizableColumn() }
         }
         if (layerExists) row { cell(localBox) }.topGap(TopGap.SMALL)
@@ -69,7 +70,7 @@ internal class DeleteLayerDialog(
 
     companion object {
         /** Lo que se ejecutaria con las opciones por defecto: para la ayuda de la accion. */
-        fun defaultCommands(snapshot: StackSnapshot, layer: StackLayer, current: String?, layerExists: Boolean): List<String> =
-            Help.of(LayerPlans.drop(snapshot, layer, current, deleteLocal = layerExists, deleteOn = null, layerExists = layerExists).calls)
+        fun defaultCommands(snapshot: StackSnapshot, layer: StackLayer, checkouts: Checkouts, layerExists: Boolean): List<String> =
+            Help.of(LayerPlans.drop(snapshot, layer, checkouts, deleteLocal = layerExists, deleteOn = null, layerExists = layerExists).calls)
     }
 }

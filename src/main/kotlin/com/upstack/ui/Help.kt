@@ -11,6 +11,7 @@ import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
 import com.upstack.gh.RebaseScope
 import com.upstack.gh.Tool
+import com.upstack.stack.Checkouts
 import com.upstack.stack.GhCall
 import com.upstack.stack.LayerPlans
 import com.upstack.stack.MissingBranch
@@ -227,12 +228,12 @@ internal object Helps {
      * La de arriba sin PR sale sin modify (ver LayerPlans.drop); cualquier otra, recuperando la rama
      * y con `gh stack modify` en la terminal.
      */
-    fun removeFromStack(snapshot: StackSnapshot, missing: MissingBranch): Help {
+    fun removeFromStack(snapshot: StackSnapshot, missing: MissingBranch, checkouts: Checkouts): Help {
         val layer = snapshot.layers.firstOrNull { it.branch == missing.branch }
         if (layer != null && LayerPlans.dropBlock(snapshot, layer) == null) {
             return Help(
                 message("help.remove.top", missing.branch),
-                Help.of(LayerPlans.drop(snapshot, layer, snapshot.currentBranch, deleteLocal = false, deleteOn = null, layerExists = false).calls),
+                Help.of(LayerPlans.drop(snapshot, layer, checkouts, deleteLocal = false, deleteOn = null, layerExists = false).calls),
             )
         }
         return Help(

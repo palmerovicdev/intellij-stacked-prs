@@ -11,7 +11,7 @@ every button runs the same `gh stack` or `gh pr` command you would type. No acco
 server: it uses your own `gh` and its login.
 
 [![IntelliJ IDEA 2026.2+](https://img.shields.io/badge/IntelliJ%20IDEA-2026.2%2B-000?logo=intellijidea)](#install)
-[![gh-stack v0.2.1](https://img.shields.io/badge/gh--stack-v0.2.1-8250DF?logo=github)](https://github.com/github/gh-stack)
+[![gh-stack v0.3.0](https://img.shields.io/badge/gh--stack-v0.3.0-8250DF?logo=github)](https://github.com/github/gh-stack)
 [![License: MIT](https://img.shields.io/github/license/palmerovicdev/intellij-stacked-prs)](LICENSE)
 
 [Install](#install) · [Feature tour](#feature-tour) · [Commands](#every-button-is-a-command) · [Full manual](docs/manual.md) · [Changelog](CHANGELOG.md)
@@ -61,7 +61,8 @@ is approved, why did the rebase stop.
   step opens by itself and its errors are listed at the top, each linked to its step.
   **Copy failure** (or the copy button of any step) puts on the clipboard the pull request, the
   check, the step, its errors and its log, ready to paste. **Re-run** runs the failed jobs again
-  (`gh run rerun <run> --failed`) and **Open on GitHub** opens its page. Only GitHub Actions
+  (`gh run rerun <run> --failed`), **Re-run this job** only one, **Stop the run** cancels the
+  ones that have not ended, and **Open on GitHub** opens its page. Only GitHub Actions
   checks can be re-run from here: other apps (Vercel, CircleCI…) re-run their own checks, and
   the window says so instead of offering the button; for them it shows what the app published.
 - The data of every pull request in the stack comes in one GraphQL call, and it refreshes
@@ -70,6 +71,8 @@ is approved, why did the rebase stop.
   reviews, finished checks and changes made outside the IDE show up without pressing
   **Refresh**; never while a command runs. Set the interval in *Settings → Version Control →
   Upstack → Refresh the stack every*: 0 turns it off, otherwise at least 10 seconds.
+
+![The Checks window of pull request #483: one check failing, two running and two passing; the failed job with Copy failure, Re-run, Re-run this job and Open on GitHub, its error and the log of the step that failed; next to it, a job that is still running with Stop the run](docs/marketplace/13-fix-a-failed-check.png)
 
 ### Every pull request, and its stack
 
@@ -83,13 +86,15 @@ is approved, why did the rebase stop.
   layer, from the top one down to the base branch, and choose one to check out its branch. The
   stack is read from GitHub, so it doesn't have to be on your machine: a branch you don't have
   yet is fetched.
-- Double-click a card to open the pull request in its own tab, laid out like its page on GitHub:
+- Double-click a card to open the pull request in its own editor tab, laid out like its page on GitHub:
   what it still needs to merge, its checks, conversations and approvals, the description, every
   comment and review, and its reviewers, assignees, labels, projects and milestone. Comment,
   reply, resolve, react, review or close it from there. While the tab is open it refreshes every
   30 seconds, without touching what you are writing. **Details** folds its side column.
 
-![The tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
+![The editor tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with the Merge pull request button, its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
+
+![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
 
 ### Start a stack, add layers
 
@@ -171,6 +176,10 @@ is approved, why did the rebase stop.
   outdated or file-level threads that cannot be placed on a current line. If the selected diff
   layout cannot display inline comments, the conversation list remains available. The viewer
   reads GitHub data through `gh` and does not change the repository or publish a review.
+- **Right-click a card** in the Pull Requests tab to open it, review its changes and checks,
+  **Merge…**, **Submit Review…**, check out its branch or its whole stack, edit title, labels,
+  reviewers and assignees, copy its link or branch, or close it. A pull request in a stack merges
+  with every one below it (`gh stack merge`). Merging and closing always confirm first.
 - **Copy Review Comments…** lists the review conversations of a pull request one by one,
   grouped by file, the unresolved ones first (filters for resolved, all, outdated and any text).
   The selected one shows its file and lines, the code it is on with the commented lines marked,
@@ -222,7 +231,7 @@ is approved, why did the rebase stop.
 
 ### Set up in a minute
 
-![Upstack's settings with the Check results: GitHub CLI 2.102.0 at /opt/homebrew/bin/gh, signed in to github.com, gh-stack 0.1.1, the origin remote and stacked pull requests available in acme/storefront; next to it, the Log In to github.com dialog with the one-time code 7D4E-91AC and Copy Code and Open GitHub](docs/marketplace/10-set-up-in-a-minute.png)
+![Upstack's settings with the Check results: GitHub CLI 2.108.0 at /opt/homebrew/bin/gh, signed in to github.com, gh-stack 0.3.0, the origin remote and stacked pull requests available in acme/storefront; next to it, the Log In to github.com dialog with the one-time code 7D4E-91AC and Copy Code and Open GitHub](docs/marketplace/10-set-up-in-a-minute.png)
 
 - **Check** (*Settings → Version Control → Upstack*) shows which `gh` is used and where, the
   account on each host, the `gh-stack` version, the repository's remotes and whether GitHub
@@ -230,7 +239,7 @@ is approved, why did the rebase stop.
   **Install**, **Upgrade gh-stack** or **Log In…**.
 - **Log In without a terminal**: `gh auth login --web` gets a one-time code, and a dialog
   shows it, copies it and opens GitHub. The token stays with `gh`; Upstack never sees it.
-- If `gh-stack` isn't v0.2.1 or v0.1.1, the versions the plugin recognizes, it
+- If `gh-stack` isn't v0.3.0, v0.2.1 or v0.1.1, the versions the plugin recognizes, it
   says so once. It blocks nothing.
 
 ### And also
@@ -269,7 +278,7 @@ It needs:
   optional: only the *Pull Requests* menus use it.
 - The [GitHub CLI](https://cli.github.com), signed in (`gh auth login`, or *Log In…* from
   the plugin).
-- The `gh-stack` extension, v0.2.1 or v0.1.1 (`gh extension install github/gh-stack`). The plugin
+- The `gh-stack` extension, v0.3.0, v0.2.1 or v0.1.1 (`gh extension install github/gh-stack`). The plugin
   offers to install it if it's missing, and warns about any other version.
 - A GitHub repository with stacked pull requests. *Check* tells you if it doesn't have them.
 
@@ -296,6 +305,11 @@ It needs:
 | Change Pull Request Base | `gh pr edit <url> --base <layer below>` |
 | Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
 | Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations and exact Git blobs (read only) |
+| Open Pull Request (Pull Requests tab) | the reads of the page of a pull request (read only) |
+| Merge… (Pull Requests tab) | `gh pr merge <url> --squash \| --merge \| --rebase [--auto]`; in a stack, `gh stack merge <pr> --yes …`, after checking no stack has that number |
+| Submit Review… | `gh pr review <url> --approve \| --request-changes \| --comment --body …` |
+| Reviewers… / Assignees… | `gh pr edit <url> --add-reviewer … --remove-reviewer …` (or `--add-assignee`, `--remove-assignee`) |
+| Close Pull Request… | `gh pr close <url>` (with `--comment …` if you write one) |
 | Pull Requests tab | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (read only) |
 | Layers of a pull request's stack (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (read only) |
 | Check out one of those layers | `git checkout <branch>`, or `gh pr checkout <url>` if the branch isn't local |
@@ -307,6 +321,8 @@ It needs:
 | Steps of a check | `gh run view <run> --repo OWNER/REPO --json jobs` (read only; GitHub Actions) |
 | Log of a step, Copy failure, copy a step | `gh run view --job <job> --repo OWNER/REPO --log` (read only; GitHub Actions) |
 | Re-run | `gh run rerun <run> --failed --repo OWNER/REPO` (GitHub Actions only) |
+| Re-run this job | `gh run rerun --job <job> --repo OWNER/REPO` |
+| Stop the run | `gh run cancel <run> --repo OWNER/REPO` |
 | Sync / Rebase | `gh stack sync` / `gh stack rebase` (`--continue`, `--abort`) |
 | Rebase Upstack | `gh stack rebase --upstack --no-trunk` |
 | Other rebases | `gh stack rebase --downstack` and `gh stack rebase --no-trunk` |

@@ -28,6 +28,7 @@ import com.upstack.gh.GitCommands
 import com.upstack.gh.Tool
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.ActionsRun
+import com.upstack.stack.Checkouts
 import com.upstack.stack.ChecksRead
 import com.upstack.stack.ClosePlans
 import com.upstack.stack.CloseTargets
@@ -601,7 +602,7 @@ internal object StackFlows {
         val snapshot = state.snapshot
         if (layer.pr != null || PublishPlans.layerBlocked(snapshot, layer)) return
         val github = githubOf(state)
-        val current = repository.currentBranchName
+        val checkouts = Checkouts.of(repository.root.toNioPath(), repository.currentBranchName)
         service.launch {
             val proposal = try {
                 withBackgroundProgress(project, message("publish.reading")) {
@@ -613,7 +614,7 @@ internal object StackFlows {
                 PublishPlans.proposal(layer.branch, emptyList())
             }
             val text = withContext(Dispatchers.EDT) {
-                val dialog = PublishLayerDialog(project, snapshot, layer, proposal, ready, github, current, repository.root.toNioPath())
+                val dialog = PublishLayerDialog(project, snapshot, layer, proposal, ready, github, checkouts, repository.root.toNioPath())
                 // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
                 dialog.show()
                 if (dialog.openedFile) {
@@ -622,7 +623,7 @@ internal object StackFlows {
                 }
                 if (dialog.isOK) dialog.text else null
             } ?: return@launch
-            val plan = PublishPlans.layerPlan(snapshot, layer, text, ready, github, current)
+            val plan = PublishPlans.layerPlan(snapshot, layer, text, ready, github, checkouts)
             service.execute(
                 Operation(
                     title = message("op.publish.layer", layer.branch),
@@ -798,7 +799,7 @@ internal object StackFlows {
         val remote = service.stackRemote(repository, snapshot)?.takeIf { name ->
             branches.remoteBranches.any { it.remote.name == name && it.nameForRemoteOperations == layer.branch }
         }
-        val dialog = DeleteLayerDialog(project, snapshot, layer, repository.currentBranchName, exists, remote)
+        val dialog = DeleteLayerDialog(project, snapshot, layer, Checkouts.of(repository.root.toNioPath(), repository.currentBranchName), exists, remote)
         // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
         dialog.show()
         if (!dialog.isOK) return
@@ -847,7 +848,7 @@ internal object StackFlows {
         val branches = repository.branches
         val taken = branches.localBranches.mapTo(HashSet()) { it.name } +
             branches.remoteBranches.filter { it.remote.name == target.remoteName }.map { it.nameForRemoteOperations }
-        val dialog = RenameBranchDialog(project, snapshot, layer, repository.currentBranchName, target.remote, taken)
+        val dialog = RenameBranchDialog(project, snapshot, layer, Checkouts.of(repository.root.toNioPath(), repository.currentBranchName), target.remote, taken)
         // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
         dialog.show()
         if (!dialog.isOK) return
@@ -1137,17 +1138,37 @@ internal object StackFlows {
      */
     fun rerunFailed(project: Project, target: PrTarget, check: PrCheck, done: (RerunOutcome) -> Unit) {
         val run = check.run ?: return done(RerunOutcome.NotRun)
-        val service = StackService.getInstance(project)
         val workflow = check.workflow.ifEmpty { check.name }
+        askRun(project, target, GhCommands.rerunFailed(run), message("op.rerun", workflow), message("op.rerun.done", workflow, target.number), done)
+    }
+
+    /** *Re-run This Job*: only the job [job] of [check], as [rerunFailed]. */
+    fun rerunJob(project: Project, target: PrTarget, check: PrCheck, job: Long, done: (RerunOutcome) -> Unit) {
+        val run = check.run ?: return done(RerunOutcome.NotRun)
+        askRun(
+            project, target, GhCommands.rerunJob(run, job),
+            message("op.rerun.job", check.name), message("op.rerun.job.done", check.name, target.number), done,
+        )
+    }
+
+    /** *Stop the Run*: the jobs of the run of [check] that have not ended, as [rerunFailed]. */
+    fun stopRun(project: Project, target: PrTarget, check: PrCheck, done: (RerunOutcome) -> Unit) {
+        val run = check.run ?: return done(RerunOutcome.NotRun)
+        val workflow = check.workflow.ifEmpty { check.name }
+        askRun(project, target, GhCommands.cancelRun(run), message("op.run.stop", workflow), message("op.run.stop.done", workflow, target.number), done)
+    }
+
+    private fun askRun(project: Project, target: PrTarget, args: List<String>, title: String, success: String, done: (RerunOutcome) -> Unit) {
+        val service = StackService.getInstance(project)
         val reported = AtomicBoolean(false)
         val report = { outcome: RerunOutcome -> if (reported.compareAndSet(false, true)) done(outcome) }
         val job = service.execute(
             Operation(
-                title = message("op.rerun", workflow),
-                calls = listOf(GhCall(GhCommands.rerunFailed(run))),
+                title = title,
+                calls = listOf(GhCall(args)),
                 repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
                 workDir = workDirFor(service, target),
-                successMessage = message("op.rerun.done", workflow, target.number),
+                successMessage = success,
                 onSuccess = { report(RerunOutcome.Requested) },
                 onFailure = { result ->
                     report(RerunOutcome.Refused(result.errorText.ifEmpty { "exit code ${result.exitCode}" }))
@@ -1209,7 +1230,7 @@ internal object StackFlows {
         job.invokeOnCompletion { report(ResolveOutcome.NotRun) }
     }
 
-    private fun executeOnPr(
+    internal fun executeOnPr(
         project: Project,
         target: PrTarget,
         title: String,

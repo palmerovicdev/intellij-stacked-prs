@@ -15,7 +15,7 @@
             <reference ref="Upstack.EditLabels"/>
             <reference ref="Upstack.ToggleFinal"/>
             <separator/>
-            <action id="Upstack.CheckoutStackFromPr" class="com.upstack.actions.CheckoutStackFromPrAction"/>
+            <reference ref="Upstack.CheckoutStackFromPr"/>
             <add-to-group group-id="Github.PullRequest.ToolWindow.List.Popup" anchor="last"/>
             <add-to-group group-id="Github.PullRequest.Details.Popup" anchor="last"/>
         </group>

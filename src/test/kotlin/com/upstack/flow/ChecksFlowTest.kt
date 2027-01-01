@@ -9,6 +9,7 @@ import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.Messages
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.ui.UiInterceptors
 import com.upstack.actions.LayerSelection
@@ -168,7 +169,7 @@ class ChecksFlowTest : FlowTestCase() {
         assertTrue(shown, shown.contains(msg("checks.errors", 1)))
         assertTrue(shown, shown.contains("Process completed with exit code 1.\n"))
         assertEquals(
-            listOf(msg("checks.copy.failure"), msg("checks.rerun"), msg("checks.open"), msg("checks.error.step", 3, "Run tests")),
+            listOf(msg("checks.copy.failure"), msg("checks.rerun"), msg("checks.rerun.job"), msg("checks.open"), msg("checks.error.step", 3, "Run tests")),
             links(dialog),
         )
         // Read once each, and nothing written.
@@ -279,7 +280,7 @@ class ChecksFlowTest : FlowTestCase() {
         assertEquals(lint, onEdt { dialog.selected })
         assertEquals(listOf("Set up job", "Run lint", "Complete job"), onEdt { dialog.shownSteps() })
         assertEquals(emptyList<String>(), onEdt { dialog.openSteps() })
-        assertEquals(listOf(msg("checks.open")), links(dialog))
+        assertEquals(listOf(msg("checks.rerun.job"), msg("checks.open")), links(dialog))
         // Same run: its jobs are not read again; and no log until a step opens.
         assertEquals(1, gh.calls().count { it == run7001 })
         assertEquals(0, gh.calls().count { it == log9003 })
@@ -338,6 +339,61 @@ class ChecksFlowTest : FlowTestCase() {
         assertEquals(actions, onEdt { dialog.selected })
         waitUntil("the jobs are read again") { gh.calls().count { it == run7001 } == 2 }
         assertEquals(listOf(rerun), writes())
+    }
+
+    fun `test one job that passed is run again on its own`() {
+        respondChecks()
+        gh.respond(log9003, stdout = "")
+        val rerunLint = listOf("run", "rerun", "--job", "9003", "--repo", "acme/shop")
+        gh.respond(rerunLint)
+        val dialog = openChecks()
+        awaitLog(dialog, "Run tests")
+        onEdt { dialog.select(lint) }
+
+        click(dialog, msg("checks.rerun.job"))
+        awaitNotificationWith(msg("op.rerun.job.done", "lint", 12))
+        awaitIdle()
+        waitUntil({ "the window says it was requested: ${texts(dialog)}" }) { texts(dialog).contains(msg("checks.rerun.job.requested", "lint")) }
+        awaitQuiet()
+
+        assertEquals(listOf(rerunLint), writes())
+    }
+
+    fun `test a run that goes on can be stopped, after asking, and not run again`() {
+        respondChecks()
+        gh.respond(run7002, stdout = Samples.RUN_7002_JOBS)
+        val cancel = listOf("run", "cancel", "7002", "--repo", "acme/shop")
+        gh.respond(cancel)
+        val dialog = openChecks()
+        awaitLog(dialog, "Run tests")
+        onEdt { dialog.select("preview / deploy-preview") }
+        waitUntil("the jobs of the run are read") { onEdt { dialog.shownSteps() }.isNotEmpty() }
+        assertEquals(listOf(msg("checks.stop"), msg("checks.open")), links(dialog))
+
+        answerMessages(Messages.CANCEL)
+        click(dialog, msg("checks.stop"))
+        assertEquals(emptyList<List<String>>(), writes())
+
+        answerMessages(Messages.OK)
+        click(dialog, msg("checks.stop"))
+        awaitNotificationWith(msg("op.run.stop.done", "preview", 12))
+        awaitIdle()
+        waitUntil({ "the window says it was requested: ${texts(dialog)}" }) { texts(dialog).contains(msg("checks.stop.requested")) }
+        awaitQuiet()
+
+        assertEquals(listOf(cancel), writes())
+    }
+
+    fun `test while a job of its run goes on, the failed ones are not run again`() {
+        gh.respond(checks, stdout = Samples.CHECKS_FAILING.replace("runs/7002/job/9002", "runs/7001/job/9002"))
+        gh.respond(run7001, stdout = Samples.RUN_7001_JOBS)
+        gh.respond(log9001, stdout = Samples.JOB_9001_LOG)
+        val dialog = openChecks()
+        awaitLog(dialog, "Run tests")
+
+        val off = onEdt { dialog.detailLinks().filter { !it.isEnabled }.map { it.text } }
+        assertEquals(listOf(msg("checks.rerun"), msg("checks.rerun.job")), off)
+        assertTrue(links(dialog).contains(msg("checks.stop")))
     }
 
     fun `test a refused re-run shows the error of gh in the window`() {
