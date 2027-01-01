@@ -76,8 +76,8 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         componentsOf(panel).filterIsInstance<AbstractButton>().filter { it.text == text }.toList().getOrNull(index) ?: error("no “$text”")
 
     private fun click(panel: PullRequestDetailPanel, text: String, index: Int = 0) {
-        // What is written enables its button a moment later.
-        waitUntil("“$text” can be pressed") { onEdt { button(panel, text, index).let { it.isEnabled && it.isVisible } } }
+        // What is written changes its button and enables it a moment later.
+        waitUntil("“$text” can be pressed") { onEdt { componentsOf(panel).filterIsInstance<AbstractButton>().filter { it.text == text }.toList().getOrNull(index)?.let { it.isEnabled && it.isVisible } == true } }
         onEdt { button(panel, text, index).doClick() }
     }
 

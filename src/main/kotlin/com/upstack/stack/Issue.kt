@@ -129,6 +129,8 @@ data class Issue(
     val events: IssueEvents,
     /** The ones GitHub has tied to it, before there is a pull request. */
     val branches: List<String> = emptyList(),
+    /** What agents propose and nobody answered yet. */
+    val suggestions: List<Suggestion> = emptyList(),
 ) {
     val comments: List<PrComment> get() = events.all.mapNotNull { it.comment }
 
@@ -151,6 +153,7 @@ data class Issue(
                 issue.obj("pinnedIssueComment")?.obj("issueComment")?.string("id"),
                 issue.obj("timelineItems")?.let(IssueEvents::parse) ?: return null,
                 issue.nodes("linkedBranches").mapNotNull { it.obj("ref")?.string("name") },
+                issue.objects("pendingSuggestions").mapNotNull(Suggestion::parse),
             )
         }
     }

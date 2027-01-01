@@ -86,6 +86,7 @@ hecha y el plugin salga al Marketplace (P40).
 | Crear *issues* y cambiar todo lo de su página; borrar, ocultar y fijar comentarios; aviso si otra persona cambió el texto                                  | `0.25.0`                |
 | De un *issue* a su pila: empezarlo, qué lo cierra al publicar, qué pasa al fusionar o cerrar, y avisos de lo que hacen otros                              | `0.26.0`                |
 | Relaciones entre *issues*, una pila desde los sub-issues y ordenar las casillas                                                                           | `0.27.0`                |
+| Varios *issues* a la vez, formularios, proyectos, labels y milestones, y lo que se hace con un *issue* entero                                             | `0.28.0`                |
 
 ---
 

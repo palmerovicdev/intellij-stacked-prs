@@ -162,8 +162,20 @@ cualquier momento.
 - **Las novedades** de tus *issues* (los que abriste, son tuyos, comentaste o te nombran) se leen cada dos minutos, solo con el
   IDE en primer plano. Nunca avisa de lo que haces tú ni de lo que escriben los bots. Se apaga en *Settings → Upstack*.
 - ***New Issue…*** está junto a *Refresh* en la pestaña. Con plantillas en el repositorio, primero se elige una; las que son
-  formularios se abren en GitHub. Intro en el título pasa al texto y ⌘↩ lo crea. Lo escrito se guarda por repositorio: cerrar la
+  formularios se rellenan en su ventana, y *Next* enseña el texto antes de crearlo. Intro en el título pasa al texto y ⌘↩ lo crea. Lo escrito se guarda por repositorio: cerrar la
   ventana no lo pierde, *Discard* sí. El estado y los campos se ponen después, en su página.
+- **Varios *issues* a la vez**: con ⇧ o ⌘ (Ctrl) se seleccionan varios y encima de la lista sale *Change…*, que también está en el
+  clic derecho sobre uno de ellos. Los que GitHub rechaza se quedan seleccionados y el aviso dice por qué.
+- **Proyectos**, al lado de la página, dice en cuáles está y su columna; un clic la cambia. `gh` necesita permiso para ellos:
+  `gh auth refresh -s project`. Sin él se dice ahí, y el resto de la página sigue igual.
+- ***More…*** tiene lo que se hace con un *issue* entero: adjuntar archivos, *Artifacts…*, *History of Edits…*, duplicar, fijar,
+  bloquear, pasar a otro repositorio y borrar. Lo que no puedes hacer sale apagado con su motivo. Borrar no tiene vuelta atrás y pide
+  el número.
+- ***Labels…* y *Milestones…*** están en el menú de filtros de la lista. Borrar uno dice antes cuántos *issues* lo pierden.
+- ***Go to Issue…*** se encuentra con doble Shift o *Find Action*, y se le puede poner un atajo en *Settings → Keymap*. Los *issues* no
+  salen mezclados en los resultados de doble Shift: la forma antigua de añadirlos está obsoleta en el IDE y la nueva, sin terminar.
+- **Siguen en GitHub**: convertir un *issue* en *discussion*, las vistas que se guardan allí, crear tipos, estados y campos de la
+  organización, y los formularios del repositorio `.github` del dueño.
 - **Ocultar un comentario** pide el motivo, como GitHub, y cualquiera puede desplegarlo. **Borrarlo** no se puede deshacer y por eso
   pregunta. **Fijar** uno lo pone el primero; solo hay uno fijado por *issue*.
 - **Al guardar un texto se vuelve a leer antes**: si otra persona lo cambió, no se escribe nada, se avisa y *Compare* enseña los
@@ -315,6 +327,13 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Relaciones de un *issue* | `gh issue edit <url> --parent …`, `--remove-parent`, `--add-sub-issue …`, `--remove-sub-issue …`, `--add-blocked-by …`, `--add-blocking …` y sus `--remove-…`; `gh api graphql …` con `addRelatesTo`, `removeRelatesTo` o `reprioritizeSubIssue` (el orden) |
 | Un sub-issue nuevo | `gh issue create … --parent <url>` |
 | Una pila desde los sub-issues | `gh stack init <rama>… [--base <base>]` y `gh issue edit <url> --add-assignee @me` en cada uno |
+| Varios *issues* a la vez | `gh issue edit <url> <url>… --add-label …` (y las demás opciones); el estado, los proyectos, cerrar y reabrir, uno por uno |
+| Proyectos de un *issue* | `gh api graphql --hostname <host> …` con `addProjectV2ItemById`, `updateProjectV2ItemFieldValue`, `clearProjectV2ItemFieldValue` o `deleteProjectV2Item` |
+| Labels del repositorio | `gh label create`, `gh label edit` y `gh label delete <nombre> --yes`, con `--repo OWNER/REPO` |
+| Milestones del repositorio | `gh api --method POST\|PATCH\|DELETE repos/OWNER/REPO/milestones[/N] …` |
+| Adjuntar archivos y artefactos de un *issue* | `gh issue edit <url> --attach …`, `gh issue comment <url> --attach …`, `gh issue artifact …` |
+| Fijar, bloquear, pasar a otro repositorio y borrar un *issue* | `gh issue pin`, `unpin`, `lock`, `unlock`, `transfer <url> OWNER/REPO` y `delete <url> --yes` |
+| Versiones de un texto y sugerencias de un agente | `gh api graphql --hostname <host> -f id=… -f query=…` (`userContentEdits` solo lee; `applyPendingIssueSuggestions` y `rejectPendingIssueSuggestions`) |
 | Ordenar las casillas | `gh api graphql …` (lee el texto) y `gh issue edit <url> --body …` |
 | Cerrar como duplicado | `gh issue close <url> --duplicate-of <url>` |
 | Estado, campos y avisos de un *issue*; fijar un comentario; quitar un duplicado | `gh api graphql --hostname <host> -f id=<issue> … -f query=…` con `setIssueStatus`, `setIssueFieldValue`, `updateSubscription`, `pinIssueComment` o `unmarkIssueAsDuplicate` |

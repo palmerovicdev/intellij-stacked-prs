@@ -10,6 +10,7 @@ import com.upstack.stack.PrLabel
 import com.upstack.stack.PrLink
 import com.upstack.stack.Reference
 import com.upstack.stack.Relation
+import com.upstack.stack.Suggestion
 
 /** Why an issue is closed, as `gh issue close` takes it. */
 enum class CloseReason(val flag: String) { COMPLETED("completed"), NOT_PLANNED("not planned") }
@@ -61,6 +62,7 @@ object IssueCommands {
     /** What the repository offers for its issues: templates and, where there are some, types, statuses and fields. Only reads. */
     fun setup(repo: GitHubRepo, extended: Boolean = true): List<String> = onRepository(repo, "isBlankIssuesEnabled contactLinks { name about url } " +
         "issueTemplates { name about title body ${if (extended) "type { name } " else ""}labels(first: 20) { nodes { name } } assignees(first: 10) { nodes { login } } } " +
+        "forms: object(expression: \"HEAD:.github/ISSUE_TEMPLATE\") { ... on Tree { entries { name object { ... on Blob { text } } } } } " +
         if (!extended) "" else "viewerCanCreateIssues issueTypes(first: 50) { nodes { name color } } planningStatuses(first: 50) { nodes { id name category { key } } } " +
             "suggestedActors(first: 50, capabilities: [CAN_BE_ASSIGNED]) { nodes { __typename login } } " +
             "issueFields(first: 50) { nodes { __typename " + listOf("SingleSelect", "MultiSelect", "Text", "Number", "Date").joinToString(" ") {
@@ -73,7 +75,7 @@ object IssueCommands {
     /** The teams of its organization; a person has none. Only reads. */
     fun teams(repo: GitHubRepo): List<String> = onRepository(repo, "owner { ... on Organization { teams(first: 100) { nodes { combinedSlug name } } } }")
 
-    private fun onRepository(repo: GitHubRepo, fields: String): List<String> = listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}",
+    internal fun onRepository(repo: GitHubRepo, fields: String): List<String> = listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}",
         "-f", "name=${repo.name}", "-f", "query=query(\$owner: String!, \$name: String!) { repository(owner: \$owner, name: \$name) { $fields } }")
 
     /** Everything the page of an issue shows, with the last hundred things that happened in it. Only reads. */
@@ -82,14 +84,14 @@ object IssueCommands {
         val new = "$STATUS isPinned issueType { name color } parent { $LINK repository { nameWithOwner } $STATUS } " +
             "subIssuesSummary { total completed } subIssues(first: 100) { $related } blockedBy(first: 50) { nodes { $LINK repository { nameWithOwner } $STATUS closedByPullRequestsReferences(first: 5) { nodes { number state } } } } blocking(first: 50) { $related } " +
             "relatesTo(first: 50) { $related } duplicateOf { $LINK repository { nameWithOwner } $STATUS } pinnedIssueComment { issueComment { id } } " +
-            "assignedActors(first: 20) { nodes { ... on User { login } ... on Bot { login } } } $VALUES viewerSubscription " +
+            "assignedActors(first: 20) { nodes { ... on User { login } ... on Bot { login } } } $VALUES viewerSubscription $SUGGESTIONS" +
             listOf("Label", "Assign", "SetMilestone", "SetStatus", "Type", "SetFields", "Delete").joinToString("") { "viewerCan$it " }
         return onIssue(repo, number, "viewer { login } ", "$LINK body createdAt updatedAt closedAt lastEditedAt locked " +
             "author { __typename login } editor { login } $REACTIONS labels(first: 100) { nodes { name color } } " +
             "assignees(first: 20) { nodes { login } } milestone { title url } comments { totalCount } " +
             "participants(first: 50) { totalCount nodes { login } } viewerCanUpdate viewerCanClose viewerCanReopen " + (if (extended) new else "") +
             "closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { ${pull(extended)} } } linkedBranches(first: 20) { nodes { ref { name } } } " +
-            "timelineItems(last: 100) { ${events(extended)} }", if (extended) FIELD_NAME else "")
+            "timelineItems(last: 100) { ${events(extended)} }", if (extended) FIELD_NAME + WHO else "")
     }
 
     /** What happened in it before the cursor [before]. Only reads. */
@@ -109,7 +111,7 @@ object IssueCommands {
                 "relatesTo(first: 50) { $few } linkedBranches(first: 20) { nodes { id } } viewerSubscription pinnedIssueComment { issueComment { id } }" else "")
     }
 
-    private fun onIssue(repo: GitHubRepo, number: Int, more: String, fields: String, fragment: String = "", before: String? = null): List<String> {
+    internal fun onIssue(repo: GitHubRepo, number: Int, more: String, fields: String, fragment: String = "", before: String? = null): List<String> {
         require(number > 0)
         return listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number") +
             (if (before != null) listOf("-f", "before=$before") else emptyList()) +
@@ -146,6 +148,16 @@ object IssueCommands {
             on("IssueFieldAddedEvent", "value issueField { ...FieldName } ") + on("IssueFieldChangedEvent", "newValue issueField { ...FieldName } ") +
             on("IssueFieldRemovedEvent", "issueField { ...FieldName } ")
     }
+
+    /** What agents propose and nobody answered yet. */
+    private val SUGGESTIONS = "pendingSuggestions { __typename " +
+        "... on PendingAssigneeSuggestion { rationale actor { ...Who } assignee { ... on User { id login } ... on Bot { id login } } } " +
+        "... on PendingCloseSuggestion { rationale actor { ...Who } reason: stateReason } " +
+        "... on PendingFieldSuggestion { rationale actor { ...Who } suggestedValue issueField { " +
+        listOf("SingleSelect", "MultiSelect", "Text", "Number", "Date").joinToString(" ") { "... on IssueField$it { id name }" } + " } } " +
+        "... on PendingLabelSuggestion { rationale actor { ...Who } label { id name } } " +
+        "... on PendingTypeSuggestion { rationale actor { ...Who } issueType { id name } } } "
+    private const val WHO = " fragment Who on Actor { login ... on User { id } ... on Bot { id } }"
 
     private val FIELD_NAME = " fragment FieldName on IssueFields { " +
         listOf("SingleSelect", "MultiSelect", "Text", "Number", "Date").joinToString(" ") { "... on IssueField$it { name }" } + " }"
@@ -272,13 +284,50 @@ object IssueCommands {
     fun pinComment(repo: GitHubRepo, id: String, pin: Boolean): List<String> = write(repo, listOf("id" to id),
         "mutation(\$id: ID!) { ${if (pin) "pin" else "unpin"}IssueComment(input: {issueCommentId: \$id}) { clientMutationId } }")
 
+    /** Accepts what an agent proposed for the issue [id], or refuses it. */
+    fun answer(repo: GitHubRepo, id: String, suggestion: Suggestion, accept: Boolean): List<String> {
+        val about = suggestion.about
+        return write(repo, listOf("id" to id, "actor" to suggestion.actor) + listOfNotNull(about?.let { "of" to it.second }),
+            "mutation(\$id: ID!, \$actor: ID!${if (about == null) "" else ", \$of: ID!"}) { ${if (accept) "apply" else "reject"}PendingIssueSuggestions(input: {issueId: \$id, actorId: \$actor, " +
+                "suggestions: [{kind: ${suggestion.kind}${if (about == null) "" else ", ${about.first}: \$of"}}]}) { clientMutationId } }")
+    }
+
+    /** The last hundred versions of the description of an issue or of a comment, the newest first. Only reads. */
+    fun versions(repo: GitHubRepo, id: String): List<String> = "userContentEdits(first: 100) { nodes { editedAt diff deletedAt editor { login } } }".let { all ->
+        write(repo, listOf("id" to id), "query(\$id: ID!) { node(id: \$id) { ... on Issue { $all } ... on IssueComment { $all } } }")
+    }
+
+    // ---- its files and its artifacts:
+
+    /** [files]: images and videos, each with what it shows after `#`. In the description, or with [comment] in a new one. */
+    fun attach(url: String, files: List<String>, comment: String?): List<String> =
+        (if (comment == null) listOf("issue", "edit", url) else listOf("issue", "comment", url, "--body", comment)) + files.flatMap { listOf("--attach", it) }
+
+    /** Only reads. */
+    fun artifacts(url: String): List<String> = listOf("issue", "artifact", "list", url, "--json", "number,name,type,url,updatedAt,creator")
+    fun artifact(url: String): List<String> = listOf("issue", "artifact", "view", url, "--json", "body")
+    /** [what]: a file or an address. */
+    fun addArtifact(url: String, what: String, name: String?): List<String> = listOf("issue", "artifact", "create", url, what) + if (name == null) emptyList() else listOf("--name", name)
+    fun deleteArtifact(url: String): List<String> = listOf("issue", "artifact", "delete", url, "--yes")
+
+    // ---- what is done with a whole one:
+
+    /** Why a conversation is locked, as gh calls it. */
+    val LOCKS: List<String> = listOf("off_topic", "resolved", "spam", "too_heated")
+    fun lock(url: String, reason: String?): List<String> = listOf("issue", "lock", url) + if (reason == null) emptyList() else listOf("--reason", reason)
+    fun unlock(url: String): List<String> = listOf("issue", "unlock", url)
+    fun pin(url: String, pin: Boolean): List<String> = listOf("issue", if (pin) "pin" else "unpin", url)
+    /** [to]: `owner/name`. It prints its new address. */
+    fun transfer(url: String, to: String): List<String> = listOf("issue", "transfer", url, to)
+    fun delete(url: String): List<String> = listOf("issue", "delete", url, "--yes")
+
     /** A new issue. It prints its address. */
     fun create(repo: GitHubRepo, draft: IssueDraft): List<String> = listOf("issue", "create", "--repo", repo.cliName, "--title", draft.title.trim(), "--body", draft.body) +
         draft.labels.flatMap { listOf("--label", it) } + draft.people.flatMap { listOf("--assignee", IssueChange.person(it)) } +
         (if (draft.milestone == null) emptyList() else listOf("--milestone", draft.milestone)) + (if (draft.type == null) emptyList() else listOf("--type", draft.type)) +
         if (draft.parent == null) emptyList() else listOf("--parent", draft.parent)
 
-    private fun write(repo: GitHubRepo, fields: List<Pair<String, String>>, text: String): List<String> =
+    internal fun write(repo: GitHubRepo, fields: List<Pair<String, String>>, text: String): List<String> =
         listOf("api", "graphql", "--hostname", repo.host) + fields.flatMap { (name, value) -> listOf("-f", "$name=$value") } + listOf("-f", "query=$text")
 }
 

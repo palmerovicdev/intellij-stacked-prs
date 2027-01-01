@@ -48,6 +48,14 @@ internal object PageEditors {
 
     fun open(project: Project, file: GitHubPageFile) = OpenFileDescriptor(project, file).navigate(true)
 
+    /** What the page at [url] is about is not there any more. */
+    fun close(project: Project, url: String) {
+        val files = files(project)
+        val file = synchronized(files) { files.remove(url) } ?: return
+        val type = Class.forName("com.intellij.openapi.fileEditor.FileEditorManager")
+        type.getMethod("closeFile", VirtualFile::class.java).invoke(type.getMethod("getInstance", Project::class.java).invoke(null, project), file)
+    }
+
     fun opened(project: Project, file: GitHubPageFile, editor: GitHubPageEditor) {
         val editors = editors(project)
         synchronized(editors) { editors[file.path] = editor }

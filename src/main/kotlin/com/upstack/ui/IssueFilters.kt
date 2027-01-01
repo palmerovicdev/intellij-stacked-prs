@@ -33,6 +33,8 @@ internal interface IssueFiltersHost {
     fun save()
     fun forget(view: SavedView)
     fun copySearch()
+    /** Opens the labels of the repository, or its milestones. */
+    fun manage(labels: Boolean)
     val search: String
 }
 
@@ -188,6 +190,8 @@ internal class IssueFilters(private val host: IssueFiltersHost) {
             } + MenuItem(message("issues.filter.write"), Help(message("help.issues.filter.write"), listOf("$name:"))) { start(name) }) {})
         for ((at, name) in WRITTEN.withIndex()) add(MenuItem(message("issues.filter.name.$name"), Help(message("help.issues.filter.write"), listOf("$name:")),
             section = message("issues.filter.section.write").takeIf { at == 0 }) { start(name) })
+        for (labels in listOf(true, false)) add(MenuItem(message(if (labels) "issues.manage.labels" else "issues.manage.milestones"), Help(message(if (labels) "help.issues.manage.labels" else "help.issues.manage.milestones")),
+            AllIcons.General.Settings, section = message("issues.manage").takeIf { labels }) { host.manage(labels) })
         if (host.text.isNotBlank()) add(MenuItem(message("issues.clear"), Help(message("help.issues.clear")), AllIcons.Actions.GC, section = "") { host.look("") })
     }
 

@@ -13,6 +13,7 @@ import com.upstack.actions.PrFlows
 import com.upstack.actions.Subject
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhReads
+import com.upstack.gh.RepositoryCommands
 import com.upstack.stack.FieldKind
 import com.upstack.stack.FilterValue
 import com.upstack.stack.GitHubRepo
@@ -20,6 +21,7 @@ import com.upstack.stack.IssueCategory
 import com.upstack.stack.IssueField
 import com.upstack.stack.IssueLink
 import com.upstack.stack.IssueMemory
+import com.upstack.stack.IssueProject
 import com.upstack.stack.IssueRead
 import com.upstack.stack.IssueReader
 import com.upstack.stack.IssueSetup
@@ -31,12 +33,12 @@ import com.upstack.stack.PrLabel
 import com.upstack.stack.Reference
 import com.upstack.stack.References
 import com.upstack.stack.StackService
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.JPanel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Choosing each property of an issue of [repo]: the same for one that is on GitHub, for one being written and for several at
@@ -74,6 +76,16 @@ internal class IssueProperties(private val project: Project, private val repo: G
         val agents = if (what == "assignee") setup(quiet = true)?.agents.orEmpty().map { FilterValue(it, message("page.role.bot")) } else emptyList()
         val all = read.value + agents
         return show(title, all.map { Choice(it.value, it.color, it.about) }, before, single = what == "milestone", commandOf)
+    }
+
+    /** Asks which of [all]. null when nothing changes. */
+    suspend fun among(title: String, all: List<Choice>, before: Set<String> = emptySet(), commandOf: (Set<String>) -> List<String>): Set<String>? =
+        show(title, all, before, single = false, commandOf)
+
+    /** The open projects an issue can be in. null: they could not be read, which was said with what fixes it. */
+    suspend fun projects(): List<IssueProject>? = when (val read = withBackgroundProgress(project, message("issue.projects.reading")) { ask { reader.one(RepositoryCommands.projects(repo), IssueProject::all) } }) {
+        is IssueRead.Success -> read.value
+        is IssueRead.Failure -> { failed(if (IssueProject.needsScope(read.message)) message("issue.projects.scope") else read.message); null }
     }
 
     /** The label [name] with its colour, if it was read. */

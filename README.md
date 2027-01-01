@@ -121,6 +121,8 @@ is approved, why did the rebase stop.
   close the ones GitHub left open.
 - **Parent, sub-issues, blocked by, blocking and related** are tied beside the page, also across repositories. **Stack from Its
   Sub-Issues…** makes a layer for each one, and a check of the description can become an issue.
+- **Several at once:** select them and change their status, people, labels, type, milestone or projects, or close them.
+- **Issue forms, projects, labels and milestones**, and attaching files, seeing old versions, locking, transferring or deleting.
 - **News of your issues**: answers, mentions, assignments and what no longer blocks one, while you use the IDE.
 - **Tick the checks where you read them**, in issues and pull requests. The text is read again right before and only that check
   changes, so nobody's edit is lost.
@@ -135,6 +137,8 @@ is approved, why did the rebase stop.
 ![The Work tab of issue #470 with its two pull requests, which are layers of one stack, and which one closes it when it is merged; next to it, the Start Work window with a new layer, the proposed name of its branch, and the gh stack add command](docs/marketplace/19-from-issue-to-stack.png)
 
 ![The page of issue #470 with its sub-issues, the issue it blocks and the button to relate it to another one; next to it, the window that makes a stack from its sub-issues, with a layer for each one, its branch and the buttons that move it](docs/marketplace/20-relate-issues.png)
+
+![The Issues tab with three issues selected and a bar over the list that says 3 selected, Change, Select All and Select None; next to it, the window of the labels of the repository, each with its color and how many issues and pull requests use it](docs/marketplace/21-several-at-once.png)
 
 ### Start a stack, add layers
 

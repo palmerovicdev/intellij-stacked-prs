@@ -1,5 +1,7 @@
 package com.upstack.ui
 
+import com.intellij.util.ui.JBFont
+import com.intellij.util.ui.NamedColorUtil
 import com.intellij.icons.AllIcons
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.CloseReason
@@ -9,6 +11,7 @@ import com.upstack.stack.Issue
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestState
 import com.upstack.stack.Relation
+import com.upstack.stack.Suggestion
 import javax.swing.Icon
 import javax.swing.JComponent
 
@@ -28,6 +31,7 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
         fun edit(key: String, name: String, allowed: Boolean, change: IssueChange, action: (JComponent) -> Unit) =
             if (allowed) gear(name, Help(message("help.issue.edit.$key"), listOf(Help.gh(IssueCommands.edit(url, change)))), action) else null
 
+        if (read.suggestions.isNotEmpty()) section(message("issue.side.suggestions"), null, read.suggestions.map { suggestion(it, row.id, can.edit) })
         if (row.state.status != null || setup?.statuses?.isNotEmpty() == true) section(message("issue.side.status"),
             if (can.status) gear(message("issue.side.status"), Help(message("help.issue.edit.status"), listOf(Help.gh(IssueCommands.setStatus(page.target.github, row.id, "STATUS"))))) { page.chooseStatus(it) } else null,
             listOf(textLabel(row.state.text, row.state.icon)))
@@ -42,6 +46,7 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
         section(message("page.side.milestone"), edit("milestone", message("page.side.milestone"), can.milestone, IssueChange(milestone = "MILESTONE")) { page.editMilestone() },
             listOfNotNull(row.milestone?.let { webLink(it.title, it.url) }), message("page.milestone.none"))
 
+        content.add(page.projects.section(read))
         val own = with(page.target.github) { "$owner/$name" }
         read.duplicateOf?.let { section(message("issue.side.duplicate"), null, listOf(issueLink(it, own))) }
         for (relation in Relation.entries) relation.of(read).ifEmpty { null }?.let { all ->
@@ -78,6 +83,14 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
         return all.ifEmpty { null }
     }
 
+    /** What an agent proposes, why, and whether it is accepted. */
+    private fun suggestion(one: Suggestion, id: String, allowed: Boolean): JComponent {
+        fun answer(accept: Boolean) = textLink(message(if (accept) "issue.suggest.accept" else "issue.suggest.refuse"), Help(message(if (accept) "help.issue.suggest.accept" else "help.issue.suggest.refuse"),
+            listOf(Help.gh(IssueCommands.answer(page.target.github, id, one, accept))))) { page.answer(one, accept) }
+        return column(*listOfNotNull<JComponent>(WrappingText(one.text), one.why?.let { WrappingText(it, textFont = JBFont.small(), textColor = NamedColorUtil.getInactiveTextColor()) }, hint(one.who),
+            if (allowed) row(answer(true), answer(false)) else null).toTypedArray(), gap = 3)
+    }
+
     private fun subscriptions(read: Issue, now: String): List<MenuItem> = listOf("SUBSCRIBED", "UNSUBSCRIBED", "IGNORED").map { state ->
         MenuItem(message("issue.notifications.do.${state.lowercase()}"), Help(message("help.issue.notifications"), listOf(Help.gh(IssueCommands.subscribe(page.target.github, read.row.id, state)))),
             if (state == now) AllIcons.Actions.Checked else null) { if (state != now) page.subscribe(state) }
@@ -105,6 +118,7 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
                     listOf(Help.gh(IssueCommands.unmarkDuplicate(page.target.github, read.row.id, of.id)), Help.gh(IssueCommands.reopen(url)))), AllIcons.Actions.Undo) { page.notDuplicate() }
             }
         }
+        list.add(textLink(message("issue.more"), Help(message("help.issue.more")), AllIcons.Actions.More) { showMenu(list, page.more.items(read)) }.apply { isEnabled = free })
         list.add(webLink(message("page.open.github"), url).apply { icon = AllIcons.Ide.External_link_arrow })
         return list
     }

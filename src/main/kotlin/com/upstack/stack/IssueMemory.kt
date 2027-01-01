@@ -38,6 +38,13 @@ internal class IssueMemory(val scope: CoroutineScope) {
         References.parse(url)?.let { keep(mapOf(it to Named.AnIssue(row.title, row.url, row.state, row.id))) }
     }
 
+    /** It is not there any more. */
+    @Synchronized
+    fun forget(url: String) {
+        pages.remove(url)
+        References.parse(url)?.let(names::remove)
+    }
+
     @Synchronized
     fun named(one: Reference): Named? = names[one]?.named
 

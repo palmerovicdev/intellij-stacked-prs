@@ -312,6 +312,12 @@ if args[:2] == ["api", "graphql"]:
         done(json.dumps(issue_page(asked()) if "viewerCanClose" in query else {"data": {"repository": {"issue": {"updatedAt": "2026-10-20T09:00:00Z"}}}}) + "\n")
     if "issueTemplates(" in query or "issueTemplates {" in query:
         done(json.dumps({"data": {"repository": issue_setup()}}) + "\n")
+    if "viewerPermission labels(" in query:
+        used = lambda n: sum(n in i["labels"] for i in DATA["issues"])
+        pulls = lambda n: sum(n in p.get("labels", []) for p in prs().values())
+        done(json.dumps({"data": {"repository": {"viewerPermission": "ADMIN", "labels": {"nodes": [
+            {"name": n, "color": l["color"], "description": l.get("description", ""), "issues": {"totalCount": used(n)},
+             "pullRequests": {"totalCount": pulls(n)}, "all": {"totalCount": used(n) + 9}} for n, l in sorted(DATA["labels"].items())]}}}}) + "\n")
     if "pullRequests(states" in query:
         layers = published()
         nodes = []
@@ -335,6 +341,9 @@ if args[:2] == ["api", "graphql"]:
         done(json.dumps(page_overview(asked())) + "\n")
     if "isRequired(pullRequestNumber" in query:
         done(json.dumps(page_checks(asked())) + "\n")
+    if "projectItems" in query and "issue(" in query:
+        board = {"id": "P1", "title": "Payments", "url": "https://github.com/orgs/acme/projects/3", "viewerCanUpdate": True}
+        done(json.dumps({"data": {"repository": {"issue": {"projectItems": {"nodes": [{"id": "I1", "project": board, "fieldValueByName": {"name": "In progress"}}]}}}}}) + "\n")
     if "projectItems" in query:
         done(json.dumps({"data": {"repository": {"pullRequest": {"projectItems": {"nodes": []}}}}}) + "\n")
     if "reviewThreads(first" in query:

@@ -1,5 +1,9 @@
 package com.upstack.actions
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.intellij.openapi.application.EDT
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.actionSystem.ActionUpdateThread
@@ -10,6 +14,7 @@ import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
+import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GitCommands
@@ -20,20 +25,20 @@ import com.upstack.settings.UpstackSettings
 import com.upstack.stack.Checkouts
 import com.upstack.stack.ChecksState
 import com.upstack.stack.CloseChoice
-import com.upstack.stack.PullRequestState
-import com.upstack.stack.DropBlock
-import com.upstack.stack.LayerPlans
-import com.upstack.stack.RenameBlock
 import com.upstack.stack.ClosePlans
+import com.upstack.stack.DropBlock
+import com.upstack.stack.GitHubRepo
+import com.upstack.stack.IssueMemory
+import com.upstack.stack.LayerPlans
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.MergePlans
-import com.upstack.Notifier
 import com.upstack.stack.MissingBranch
 import com.upstack.stack.Position
 import com.upstack.stack.PrState
 import com.upstack.stack.PrText
 import com.upstack.stack.PublishPlans
-import com.upstack.stack.GitHubRepo
+import com.upstack.stack.PullRequestState
+import com.upstack.stack.RenameBlock
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
 import com.upstack.stack.StackService
@@ -41,8 +46,10 @@ import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
 import com.upstack.stack.repo
 import com.upstack.ui.DeleteLayerDialog
+import com.upstack.ui.GitHubLinks
 import com.upstack.ui.Help
 import com.upstack.ui.Helps
+import com.upstack.ui.IssueProperties
 import com.upstack.ui.NewIssue
 import com.upstack.ui.PageTab
 import com.upstack.ui.mergeBlockText
@@ -152,11 +159,27 @@ internal class RefreshAction : ToolbarAction(AllIcons.Actions.Refresh) {
 }
 
 /** *New Issue…*, from anywhere: with *Find Action* or with a key of one's own. */
+/** The repository on GitHub that is being worked in. */
+private fun repo(e: AnActionEvent): GitHubRepo? = e.project?.let(StackService::getInstance)?.let { service -> service.repository()?.let(service::githubOf) }?.takeUnless { it.isSshAlias }
+
 internal class NewIssueAction : UpstackAction(AllIcons.General.Add) {
     override fun help(e: AnActionEvent): Help = NewIssue.help()
-    private fun repo(e: AnActionEvent): GitHubRepo? = e.project?.let(StackService::getInstance)?.let { service -> service.repository()?.let(service::githubOf) }?.takeUnless { it.isSshAlias }
     override fun updateState(e: AnActionEvent) { e.presentation.isEnabledAndVisible = repo(e) != null }
     override fun actionPerformed(e: AnActionEvent) { NewIssue.start(e.project ?: return, repo(e) ?: return) }
+}
+
+/** An issue by its number or its words, from anywhere: with Double Shift, as any action. */
+internal class GoToIssueAction : UpstackAction(AllIcons.Actions.Search) {
+    override fun help(e: AnActionEvent): Help = Help(message("help.issue.go"))
+    override fun updateState(e: AnActionEvent) { e.presentation.isEnabledAndVisible = repo(e) != null }
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val properties = IssueProperties(project, repo(e) ?: return) { Notifier.error(project, message("issue.go"), Notifier.html(it)) }
+        IssueMemory.getInstance(project).scope.launch {
+            val one = properties.issues(message("issue.go"), single = true, except = emptySet(), commandOf = null)?.singleOrNull() ?: return@launch
+            withContext(Dispatchers.EDT) { GitHubLinks.open(project, one.url) }
+        }
+    }
 }
 
 internal class InitStackAction : ToolbarAction(AllIcons.General.Add) {

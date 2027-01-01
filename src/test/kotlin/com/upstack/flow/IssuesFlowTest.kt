@@ -1,5 +1,8 @@
 package com.upstack.flow
 
+import com.upstack.Notifier
+import com.intellij.openapi.ui.Messages
+import javax.swing.JTextField
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.SearchTextField
@@ -14,37 +17,48 @@ import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
 import com.upstack.gh.IssueChange
 import com.upstack.gh.IssueCommands
+import com.upstack.gh.RepositoryCommands
 import com.upstack.settings.UpstackSettings
-import com.upstack.stack.Extended
-import com.upstack.stack.GhCall
-import com.upstack.stack.IssueGroup
-import com.upstack.stack.IssueReader
-import com.upstack.stack.IssueSearch
-import com.upstack.stack.IssueView
 import com.upstack.stack.ContactLink
+import com.upstack.stack.Extended
 import com.upstack.stack.FieldKind
+import com.upstack.stack.FieldOption
+import com.upstack.stack.GhCall
 import com.upstack.stack.IssueCategory
 import com.upstack.stack.IssueDraft
 import com.upstack.stack.IssueField
+import com.upstack.stack.IssueForm
+import com.upstack.stack.IssueGroup
+import com.upstack.stack.IssueMemory
+import com.upstack.stack.IssueProject
+import com.upstack.stack.IssueReader
+import com.upstack.stack.IssueSearch
 import com.upstack.stack.IssueSetup
 import com.upstack.stack.IssueStatus
 import com.upstack.stack.IssueTemplate
-import com.upstack.stack.PrLabel
+import com.upstack.stack.IssueView
 import com.upstack.stack.Operation
+import com.upstack.stack.PrLabel
 import com.upstack.stack.Reference
+import com.upstack.stack.TextVersion
+import com.upstack.ui.DeleteIssueDialog
 import com.upstack.ui.FieldDialog
 import com.upstack.ui.FilterChip
+import com.upstack.ui.GitHubLinks
+import com.upstack.ui.IssueCards
+import com.upstack.ui.IssueDetailPanel
 import com.upstack.ui.IssueDrafts
+import com.upstack.ui.IssueEditors
+import com.upstack.ui.IssueFormDialog
+import com.upstack.ui.IssueTab
+import com.upstack.ui.IssuesPanel
+import com.upstack.ui.LabelsDialog
+import com.upstack.ui.MarkdownView
+import com.upstack.ui.MenuItem
 import com.upstack.ui.NewIssue
 import com.upstack.ui.NewIssueDialog
 import com.upstack.ui.PickDialog
-import com.upstack.ui.GitHubLinks
-import com.upstack.ui.IssueDetailPanel
-import com.upstack.ui.IssueEditors
-import com.upstack.ui.IssueTab
-import com.upstack.ui.IssuesPanel
-import com.upstack.ui.MarkdownView
-import com.upstack.ui.MenuItem
+import com.upstack.ui.WrappingText
 import com.upstack.ui.componentsOf
 import java.awt.event.KeyEvent
 import java.net.URI
@@ -552,6 +566,139 @@ class IssuesFlowTest : FlowTestCase() {
         slow.release()
         waitUntil("then it is") { gh.writes() == listOf(listOf("pr", "ready", Samples.URL_A), comment) }
         waitUntil("the box is empty") { onEdt { page.composerArea.text.isEmpty() } }
+        awaitQuiet()
+    }
+
+    // ---------------------------------------------------------------- several at once, and what is done with a whole one
+
+    private inline fun <reified T : DialogWrapper> inDialog(accept: Boolean = true, crossinline work: (T) -> Unit) =
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<T>(T::class.java) {
+            override fun doIntercept(component: T) {
+                try { work(component) } finally { component.close(if (accept) DialogWrapper.OK_EXIT_CODE else DialogWrapper.CANCEL_EXIT_CODE) }
+            }
+        })
+
+    private fun urlOf(number: Int) = "https://github.com/acme/shop/issues/$number"
+    private fun choose(items: List<MenuItem>, text: String) = onEdt { items.single { it.text == text }.also { assertNull(it.help.off) }.run() }
+
+    fun `test the same change for several, and the ones that are refused stay selected`() {
+        gh.respond(list(), stdout = IssueSamples.list(listOf(9, 8, 6), null))
+        val change = IssueCommands.edit(listOf(urlOf(9), urlOf(6)), IssueChange(addPeople = listOf("@me")))
+        gh.respond(change, exit = 1, stderr = "failed to update ${urlOf(6)}: 'me' not found\nfailed to update 1 issue")
+        for (number in listOf(9, 6)) gh.respond(IssueCommands.close(urlOf(number), CloseReason.NOT_PLANNED, null))
+        val panel = panel()
+        onEdt { panel.read() }
+        awaitShown(panel, 9, 8, 6)
+        val cards = onEdt { componentsOf(panel).filterIsInstance<IssueCards>().single() }
+        fun selected() = onEdt { cards.selectedValuesList.map { it.number } }
+        onEdt { cards.selectedIndices = intArrayOf(0, 2) }
+        assertTrue(onEdt { message("issues.marked", 2) in texts(panel) })
+        choose(onEdt { panel.several(cards) }, message("issues.several.close.not_planned"))
+        waitUntil({ "both are closed: ${gh.writes()}" }) { gh.writes().size == 2 }
+        awaitNotification("it says how many") { it.content == message("issues.several.done", 2) }
+        awaitQuiet()
+        waitUntil("none was refused") { selected().isEmpty() }
+        onEdt { cards.selectedIndices = intArrayOf(0, 2) }
+        choose(onEdt { panel.several(cards) }, message("issues.several.assign.me"))
+        awaitNotification("it says which one") { "#6: ${Notifier.html("'me' not found")}" in it.content && message("issues.several.some", 1, 2) in it.content }
+        waitUntil({ "only that one stays selected: ${selected()}" }) { selected() == listOf(6) }
+        awaitQuiet()
+    }
+
+    fun `test a project that cannot be read says how, and nothing else stops`() {
+        answerIssue()
+        gh.respond(RepositoryCommands.projectsOf(github, 7), exit = 1, stderr = "Your token has not been granted the required scopes: ['read:project']")
+        val page = loaded()
+        waitUntil({ "it says what fixes it: ${onEdt { page.projects.problem }}" }) { onEdt { page.projects.problem != null } }
+        assertTrue(onEdt { componentsOf(page).filterIsInstance<WrappingText>().any { it.text == message("issue.projects.scope") } })
+        assertNull("the page has no error", onEdt { page.problem })
+        awaitQuiet()
+    }
+
+    fun `test the column of a project is changed where it is read`() {
+        answerIssue()
+        val board = """{"id":"P1","title":"Board","url":"https://github.com/orgs/acme/projects/1","viewerCanUpdate":true"""
+        gh.respond(RepositoryCommands.projectsOf(github, 7), stdout = """{"data":{"repository":{"issue":{"projectItems":{"nodes":[{"id":"IT","project":$board},"fieldValueByName":{"name":"Todo"}}]}}}}}""")
+        val done = RepositoryCommands.setColumn(github, "P1", "IT", "F", "o2")
+        gh.respond(done)
+        val page = loaded()
+        waitUntil({ "it is read: ${texts(page)}" }) { texts(page).containsAll(listOf("Board", "Todo")) }
+        val project = IssueProject("P1", "Board", "", true, "F" to listOf(FieldOption("o1", "Todo"), FieldOption("o2", "Done")))
+        choose(onEdt { page.projects.columnItems(project, page.projects.places!!.single()) }, "Done")
+        waitUntil({ "it is written: ${gh.writes()}" }) { gh.writes() == listOf(done) }
+        awaitQuiet()
+    }
+
+    fun `test an issue is deleted only once its number is written, and its tab goes`() {
+        answerIssue(IssueSamples.issue().replace("\"locked\":false", "\"locked\":false,\"viewerCanDelete\":true"))
+        gh.respond(IssueCommands.delete(IssueSamples.URL))
+        val editors = editorManager()
+        onEdt { IssueEditors.show(project, issue) }
+        waitUntil("its page opens") { onEdt { editors.openFiles.any { it.name == "#7" } } }
+        val page = onEdt { editors.getEditors(editors.openFiles.single { it.name == "#7" }).single().component as IssueDetailPanel }
+        waitUntil("the page is read") { onEdt { page.isLoaded } }
+        inDialog<DeleteIssueDialog> { dialog ->
+            assertEquals(message("issue.delete.write", "7"), dialog.doValidate()?.message)
+            dialog.number.text = "#7"
+            assertNull(dialog.doValidate())
+        }
+        choose(onEdt { page.more.items(page.current!!) }, message("issue.do.delete"))
+        awaitNotification("it says so") { it.content == message("issue.delete.done", "7") }
+        assertEquals(listOf(IssueCommands.delete(IssueSamples.URL)), gh.writes())
+        waitUntil("its tab goes, and nothing is kept of it") { onEdt { editors.openFiles.none { it.name == "#7" } && Disposer.isDisposed(page) && IssueMemory.getInstance(project).page(IssueSamples.URL) == null } }
+        awaitQuiet()
+    }
+
+    fun `test locking is seen at once, and a version of the description can be put back`() {
+        answerIssue()
+        val lock = IssueCommands.lock(IssueSamples.URL, "resolved")
+        val rule = gh.respond(lock, hold = true)
+        val page = loaded()
+        val reasons = onEdt { page.more.items(page.current!!) }.single { it.text == message("issue.do.lock") }.children
+        choose(reasons, message("issue.lock.resolved"))
+        waitUntil("it is seen at once") { message("issue.locked") in texts(page) }
+        rule.release()
+        awaitQuiet()
+        gh.respond(GhCommands.textOf(github, "I_7"), stdout = """{"data":{"node":{"title":"Prices are slow","body":"now"}}}""")
+        val back = IssueCommands.editBody(IssueSamples.URL, "before")
+        gh.respond(back)
+        val versions = onEdt { page.more.versions(listOf(TextVersion(null, "ana", "now"), TextVersion(null, "ana", "before"), TextVersion(null, null, null)), canPutBack = true) }
+        assertEquals("what it says now is not put back", listOf(0, 2, 0), versions.map { it.children.size })
+        assertEquals(message("issue.history.deleted"), versions.last().help.off)
+        choose(versions[1].children, message("issue.history.back"))
+        waitUntil({ "it is written: ${gh.writes()}" }) { gh.writes() == listOf(lock, back) }
+        awaitQuiet()
+    }
+
+    fun `test a form asks what it has to, and its answers are the text of the new issue`() {
+        val form = IssueForm.parse("name: Bug\ntitle: 'Bug: '\nbody:\n  - type: input\n    attributes: { label: What }\n    validations: { required: true }\n  - type: dropdown\n    attributes: { label: Where, options: [Web, App] }")!!
+        onEdt {
+            val dialog = IssueFormDialog(project, github, form)
+            try {
+                assertEquals(message("issue.form.missing", "What"), dialog.doValidate()?.message)
+                (dialog.inputs[0].component as JTextField).text = "It fails"
+                componentsOf(dialog.inputs[1].component).filterIsInstance<AbstractButton>().single { it.text == "App" }.doClick()
+                assertNull(dialog.doValidate())
+                assertEquals(IssueDraft("Bug: ", "### What\n\nIt fails\n\n### Where\n\nApp"), dialog.draft)
+            } finally { dialog.close(DialogWrapper.CANCEL_EXIT_CODE) }
+        }
+        awaitQuiet()
+    }
+
+    fun `test a label is deleted after saying who loses it, and the list is read again`() {
+        fun labels(vararg names: String) = """{"data":{"repository":{"viewerPermission":"ADMIN","labels":{"nodes":[${names.joinToString(",") { """{"name":"$it","color":"ff0000","description":"","issues":{"totalCount":2},"pullRequests":{"totalCount":0},"all":{"totalCount":5}}""" }}]}}}}"""
+        gh.respond(RepositoryCommands.labels(github), stdout = labels("bug", "old"), times = 1)
+        gh.respond(RepositoryCommands.labels(github), stdout = labels("bug"))
+        val delete = RepositoryCommands.deleteLabel(github, "old")
+        gh.respond(delete)
+        val dialog = onEdt { LabelsDialog(project, github) {} }
+        try {
+            waitUntil({ "they are read: ${dialog.problem}" }) { onEdt { dialog.all.size == 2 } }
+            answerMessages(Messages.OK)
+            onEdt { dialog.delete(dialog.all.last()) }
+            waitUntil({ "it is gone: ${gh.writes()}" }) { onEdt { dialog.all.map { it.name } } == listOf("bug") }
+            assertEquals(listOf(delete), gh.writes())
+        } finally { onEdt { dialog.close(DialogWrapper.CANCEL_EXIT_CODE) } }
         awaitQuiet()
     }
 }

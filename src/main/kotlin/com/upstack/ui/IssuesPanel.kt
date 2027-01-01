@@ -1,5 +1,6 @@
 package com.upstack.ui
 
+import javax.swing.ListSelectionModel
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.util.PropertiesComponent
@@ -87,6 +88,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
     private val input = SearchTextField(false)
     private val repositories = FilterChip<GitRepository>({ AllIcons.Nodes.Folder to it.root.name }, { it.root.name })
     private val status = textLabel("")
+    private val marks = JPanel(BorderLayout()).apply { border = JBUI.Borders.empty(4, 12); isVisible = false }
     private val more = JButton(message("prs.load.more"), AllIcons.General.ArrowDown).apply {
         isVisible = false
         addActionListener { loadMore() }
@@ -153,6 +155,8 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
             add(input, BorderLayout.CENTER)
             add(row(newIssue, iconButton(AllIcons.Actions.Refresh, message("prs.refresh")) { refused.clear(); read() }, gap = 2), BorderLayout.EAST)
         }
+        cards.selectionMode = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+        cards.addListSelectionListener { showMarks() }
         cards.registerKeyboardAction({ cards.selectedValue?.let(::open) }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED)
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean = cardAt(event.point)?.let(::open) != null
@@ -160,6 +164,8 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
         cards.addMouseListener(object : PopupHandler() {
             override fun invokePopup(comp: Component, x: Int, y: Int) {
                 val issue = cardAt(Point(x, y)) ?: return
+                // Over one of the marked ones, it is for all of them.
+                if (marked.size > 1 && issue in marked) return showMenu(cards, several(cards), Point(x, y))
                 cards.setSelectedValue(issue, false)
                 showMenu(cards, menu(issue), Point(x, y))
             }
@@ -169,7 +175,10 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
                 add(searchRow, BorderLayout.NORTH)
                 add(filters.bar, BorderLayout.CENTER)
             }, BorderLayout.NORTH)
-            add(ScrollPaneFactory.createScrollPane(cards, true), BorderLayout.CENTER)
+            add(JPanel(BorderLayout()).apply {
+                add(marks, BorderLayout.NORTH)
+                add(ScrollPaneFactory.createScrollPane(cards, true), BorderLayout.CENTER)
+            }, BorderLayout.CENTER)
             add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                 border = JBUI.Borders.empty(2, 2)
                 add(repositories, BorderLayout.WEST)
@@ -295,6 +304,11 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
 
     override fun forget(view: SavedView) = keepSaved(saved - view)
     override fun copySearch() = copy(search)
+    override fun manage(labels: Boolean) {
+        val repo = github() ?: return
+        fun see(filter: String, name: String) = look(IssueSearch.word(filter, name))
+        if (labels) LabelsDialog(project, repo) { see("label", it.name) }.show() else MilestonesDialog(project, repo) { see("milestone", it.title) }.show()
+    }
 
     private fun updateRepositories() {
         filling = true
@@ -317,6 +331,32 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
 
     private fun open(issue: IssueRow) {
         IssueEditors.show(project, subject(issue) ?: return)
+    }
+
+    // ---------------------------------------------------------------- several at once
+
+    /** The ones that are selected. */
+    private val marked: List<IssueRow> get() = cards.selectedValuesList
+
+    /** What is said over the list while several are selected, and what can be done with them. */
+    private fun showMarks() {
+        val many = marked.size
+        marks.isVisible = many > 1
+        if (many < 2) return
+        marks.removeAll()
+        marks.add(row(textLabel(message("issues.marked", many)),
+            iconLink(AllIcons.General.ArrowDown, message("issues.marked.change"), Help(message("help.issues.marked.change"))) { showMenu(it, several(it)) }.apply { text = message("issues.marked.change") },
+            textLink(message("issues.marked.all"), Help(message("help.issues.marked.all"))) { cards.setSelectionInterval(0, model.size - 1) },
+            textLink(message("issues.marked.none"), Help(message("help.issues.marked.none"))) { cards.clearSelection() }), BorderLayout.CENTER)
+        marks.revalidate()
+        marks.repaint()
+    }
+
+    internal fun several(anchor: JComponent): List<MenuItem> = github()?.let { repo -> SeveralIssues(project, repo, marked, scope, ::keepMarked).menu(anchor) }.orEmpty()
+
+    /** Only the ones that GitHub refused stay selected. */
+    private fun keepMarked(left: Set<String>) {
+        cards.selectedIndices = model.items.withIndex().filter { it.value.url in left }.map { it.index }.toIntArray()
     }
 
     private val flows = IssueFlows(project)
@@ -436,7 +476,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
     }
 
     private fun show(now: Asked, list: IssueList) {
-        val selected = cards.selectedValue?.url
+        val selected = marked.mapTo(HashSet()) { it.url }
         // As on GitHub, the pinned ones are over the rest.
         val all = if (now.view == IssueView.OPEN && now.text.isEmpty()) list.all.sortedByDescending { it.pinned } else list.all
         val groups = if (group == IssueGroup.OFF) listOf("" to all) else group.group(all)
@@ -446,7 +486,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
         cards.headings = headings
         if (rows != model.items || regrouped) {
             model.replaceAll(rows)
-            rows.firstOrNull { it.url == selected }?.let { cards.setSelectedValue(it, false) }
+            keepMarked(selected)
         }
         filters.count(list.open, list.closed)
         filters.show()

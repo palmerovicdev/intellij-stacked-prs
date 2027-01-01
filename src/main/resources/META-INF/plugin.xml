@@ -119,6 +119,7 @@
 
     <actions resource-bundle="messages.UpstackBundle">
         <action id="Upstack.NewIssue" class="com.upstack.actions.NewIssueAction"/>
+        <action id="Upstack.GoToIssue" class="com.upstack.actions.GoToIssueAction"/>
         <group id="Upstack.Toolbar">
             <action id="Upstack.ShowStackList" class="com.upstack.actions.ShowStackListAction"/>
             <action id="Upstack.Refresh" class="com.upstack.actions.RefreshAction"/>

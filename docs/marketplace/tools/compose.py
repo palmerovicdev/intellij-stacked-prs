@@ -532,6 +532,19 @@ def _():
         dialog("41-stack-of", "Stack from #470", d, right, H - dh * d - 28 - 44)
 
 
+# 21 --------------------------------------------------------------- and all of them
+@slide("21-several-at-once", glow=(PURPLE, GREEN))
+def _():
+    x, y, w, h = island(name="issues-window")
+    s = min((H - 2 * 40) / h, 620 / w)
+    dw, dh = size("43-labels")
+    right = M + w * s + 40
+    d = min(1.0, (W - M - right) / dw, (H - 330) / (dh + 28))
+    return header_side("Change them<br>all at once", "Select several issues and give them a label, a milestone or a project. And keep the labels themselves in order.", right, W - M - right, 84) + \
+        shot("42-issues-several", x, y, w, h, s=s, left=M, top=(H - h * s) / 2) + \
+        dialog("43-labels", "Labels of the repository", d, right, H - dh * d - 28 - 44)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])
     for name, kw, fn in SLIDES:

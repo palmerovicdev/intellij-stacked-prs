@@ -54,7 +54,7 @@ internal class IssueCards(private val rows: CollectionListModel<IssueRow>) : JBL
         val index = locationToIndex(event.point)
         if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
         val issue = model.getElementAt(index)
-        return "<html><b>#${issue.number} ${StringUtil.escapeXmlEntities(issue.title)}</b><br>${StringUtil.escapeXmlEntities(message("help.issues.open"))}</html>"
+        return "<html><b>#${issue.number} ${StringUtil.escapeXmlEntities(issue.title)}</b><br>${StringUtil.escapeXmlEntities(message("help.issues.card"))}</html>"
     }
 }
 

@@ -615,6 +615,18 @@ Thread.start("upstack-shots") {
             geom("issues-window", toolRect())
             geom("issues-rows", edt { SwingUtilities.convertRectangle(l, l.getCellBounds(0, l.model.size - 1), frame.rootPane) })
             shot("33-issues", frame)
+            // Three of them, and what can be done with all at once.
+            edt { l.selectedIndices = [0, 2, 3] as int[] }
+            pause(1000)
+            shot("42-issues-several", frame)
+            edt { l.selectedIndex = 0 }
+            later { def p = ancestorNamed(l, "IssuesPanel"); method(p, "manage").invoke(p, true) }
+            def labelsWindow = dialogTitled("Labels of")
+            if (labelsWindow != null) {
+                pause(2500)
+                shot("43-labels", labelsWindow)
+                closeDialog(labelsWindow)
+            }
             // The same list by groups, with what can be written offered under the search; and the menu of the views.
             def issuesPanel = ancestorNamed(l, "IssuesPanel")
             def groupOf = { String name -> cls("com.upstack.stack.IssueGroup").declaredConstructors.find { it.parameterCount == 1 }.newInstance(name) }

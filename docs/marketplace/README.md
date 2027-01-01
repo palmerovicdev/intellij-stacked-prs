@@ -1,6 +1,6 @@
 # Marketplace y Reddit
 
-Lo necesario para presentar Upstack: dieciséis diapositivas de 2400×1520 (el doble del mínimo de
+Lo necesario para presentar Upstack: veintiuna diapositivas de 2400×1520 (el doble del mínimo de
 1200×760 del Marketplace, todas con la misma proporción) y el post de Reddit.
 
 | Diapositiva | Qué enseña |
@@ -25,6 +25,7 @@ Lo necesario para presentar Upstack: dieciséis diapositivas de 2400×1520 (el d
 | `18-write-and-organize.png` | La página de un *issue* con sus propiedades y la ventana de uno nuevo |
 | `19-from-issue-to-stack.png` | La pestaña *Work* de un *issue* con su pila y la ventana *Start Work* |
 | `20-relate-issues.png` | Las relaciones de un *issue* y la pila desde sus sub-issues |
+| `21-several-at-once.png` | Varios *issues* a la vez y los labels del repositorio |
 
 `reddit-post.md` es el post (pensado para r/Jetbrains), con un `[📷 …]` donde va cada imagen.
 

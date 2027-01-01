@@ -103,6 +103,16 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.28.0 &mdash; Everything else about issues</h3>
+            <ul>
+              <li><b>Several at once:</b> select them and change their status, people, labels, type, milestone or projects, or close them. If GitHub refuses some, the rest change and those stay selected, with the reason.</li>
+              <li><b>The issue forms of your repository</b> are filled in here, and the text is the one GitHub would write.</li>
+              <li><b>Projects:</b> which ones an issue is in, and its column. Add it, move it or take it out.</li>
+              <li><b>Labels and milestones:</b> make, change and delete them, with how many issues use each one.</li>
+              <li><b>More&hellip; in the page of an issue:</b> attach images and videos, see its artifacts and what each text said before, duplicate, pin, lock, transfer or delete it.</li>
+              <li><b>A new issue from a comment,</b> and what an agent suggests, to accept or dismiss.</li>
+              <li><b>Go to Issue&hellip;</b>, with Double Shift, opens one by its number or its words.</li>
+            </ul>
             <h3>0.27.0 &mdash; How issues relate</h3>
             <ul>
               <li><b>Parent, sub-issues, blocked by, blocking and related:</b> tie and untie them beside the page of an issue, also across repositories. What GitHub would refuse, as a circle, is said before asking; and moving an issue that is part of another one asks first.</li>

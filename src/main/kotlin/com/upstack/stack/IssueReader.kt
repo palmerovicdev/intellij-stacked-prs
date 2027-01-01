@@ -91,6 +91,9 @@ class IssueReader(private val repo: GitHubRepo, private val extended: Extended, 
     private fun project(node: JsonObject): FilterValue? =
         node.obj("owner")?.string("login")?.let { FilterValue("$it/${node.int("number") ?: return null}", node.string("title").orEmpty()) }
 
+    /** What [args] answers, as [parse] understands it. */
+    suspend fun <T : Any> one(args: List<String>, parse: (String) -> T?): IssueRead<T> = ask({ args }, parse)
+
     /** What the repository offers for its issues. */
     suspend fun setup(): IssueRead<IssueSetup> = ask({ IssueCommands.setup(repo, it) }, IssueSetup::parse)
 

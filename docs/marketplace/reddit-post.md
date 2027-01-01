@@ -64,6 +64,10 @@ Here's everything it does. It's a long list, sorry 😅
 
 [📷 20-relate-issues.png]
 
+**Several issues at once**, issue forms, projects, and the labels and milestones of the repository.
+
+[📷 21-several-at-once.png]
+
 ## Starting a stack
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before anything runs. The base can be **any branch**, local or remote only, even a layer of another stack.

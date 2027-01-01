@@ -47,11 +47,14 @@ data class IssueSetup(
     /** The ones that can be assigned besides the people, as Copilot. */
     val agents: List<String>,
     val templates: List<IssueTemplate>, val contacts: List<ContactLink>,
+    val forms: List<IssueForm> = emptyList(),
 ) {
     /** There is something to choose before writing one. */
-    val hasStarts: Boolean get() = !blank || templates.isNotEmpty() || contacts.isNotEmpty()
+    val hasStarts: Boolean get() = !blank || templates.isNotEmpty() || forms.isNotEmpty() || contacts.isNotEmpty()
 
     companion object {
+        private val FORM = Regex("\\.ya?ml$", RegexOption.IGNORE_CASE)
+
         fun parse(text: String): IssueSetup? {
             val repo = (parseJson(text) as? JsonObject)?.obj("data")?.obj("repository") ?: return null
             return IssueSetup(
@@ -68,6 +71,8 @@ data class IssueSetup(
                 repo.objects("contactLinks").mapNotNull { one ->
                     ContactLink(one.string("name") ?: return@mapNotNull null, one.string("about").orEmpty(), one.string("url") ?: return@mapNotNull null)
                 },
+                repo.obj("forms")?.objects("entries").orEmpty().filter { it.string("name").orEmpty().let { name -> FORM.containsMatchIn(name) && !name.startsWith("config.") } }
+                    .mapNotNull { one -> one.obj("object")?.string("text")?.let(IssueForm::parse) },
             )
         }
     }

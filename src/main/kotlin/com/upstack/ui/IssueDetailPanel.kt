@@ -1,5 +1,8 @@
 package com.upstack.ui
 
+import com.intellij.platform.ide.progress.withBackgroundProgress
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.icons.AllIcons
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.project.Project
@@ -8,6 +11,7 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.IssueFlows
+import com.upstack.actions.PrFlows
 import com.upstack.actions.Subject
 import com.upstack.gh.CloseReason
 import com.upstack.gh.CommentKind
@@ -18,19 +22,25 @@ import com.upstack.gh.IssueCommands
 import com.upstack.stack.GhCall
 import com.upstack.stack.Issue
 import com.upstack.stack.IssueCategory
+import com.upstack.stack.IssueDraft
 import com.upstack.stack.IssueEvent
 import com.upstack.stack.IssueField
 import com.upstack.stack.IssueLink
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.IssueRead
 import com.upstack.stack.IssueSetup
+import com.upstack.stack.IssueStarts
 import com.upstack.stack.IssueState
 import com.upstack.stack.IssueStatus
 import com.upstack.stack.IssueWork
+import com.upstack.stack.PrComment
+import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.Reference
 import com.upstack.stack.StackService
 import com.upstack.stack.StartedIssues
+import com.upstack.stack.Suggestion
 import com.upstack.stack.WorkHere
+import com.upstack.stack.WriteOutcome
 import java.awt.Color
 import java.time.Instant
 import javax.swing.JComponent
@@ -63,6 +73,8 @@ internal class IssueDetailPanel(
     internal val flows = IssueFlows(project)
     private val work = IssueWorkTab(this, flows)
     internal val relations = IssueRelationsMenu(project, this)
+    internal val projects = IssueProjectsPart(this)
+    internal val more = IssueMoreMenu(project, this)
     /** What of this project may be for it. */
     private var here: WorkHere? = null
     private var hereJob: Job? = null
@@ -116,7 +128,18 @@ internal class IssueDetailPanel(
 
     override suspend fun askPulse(): String? = reader.pulse(target.number)
 
-    override suspend fun read(all: Boolean, problems: MutableList<String>): () -> Unit = when (val read = reader.issue(target.number)) {
+    override suspend fun read(all: Boolean, problems: MutableList<String>): () -> Unit {
+        // Apart: what the login cannot read stops nothing else.
+        if (all) readProjects()
+        return readIssue(problems)
+    }
+
+    private fun readProjects() = scope.launch {
+        try { projects.read(reader) } catch (_: GhNotFoundException) { return@launch }
+        render()
+    }
+
+    private suspend fun readIssue(problems: MutableList<String>): () -> Unit = when (val read = reader.issue(target.number)) {
         is IssueRead.Failure -> { problems += read.message; {} }
         // What was read before the last hundred is not read again: it stays.
         is IssueRead.Success -> { { issue = read.value.copy(events = issue?.let { read.value.events.after(it.events) } ?: read.value.events) } }
@@ -160,7 +183,7 @@ internal class IssueDetailPanel(
         headerSlot.show(listOf(row.title, row.state, row.type, row.author, row.createdAt, read.locked, read.can.edit)) { header(read) }
         showDescription()
         page.sideFolded = folded
-        sideSlot.show(listOf(read.copy(body = "", events = read.events.copy(all = emptyList())), folded, writes.running, properties.known)) { side.build(read, folded, writes.running) }
+        sideSlot.show(listOf(read.copy(body = "", events = read.events.copy(all = emptyList())), folded, writes.running, properties.known, projects.stamp)) { side.build(read, folded, writes.running) }
         headSlot.show(row.comments) { textLabel(message("page.tile.comments")).apply { font = JBFont.h4().asBold() } }
         for (slot in earlierSlots) slot.show(listOf(read.events.before, read.events.total - read.events.all.size, readingEarlier)) { earlier(read) }
         list.show(read.events.all.filter { it.main && it.id !in guesses.gone }.sortedBy { it.id != read.pinnedComment }.map { event -> card(event, read) })
@@ -186,9 +209,17 @@ internal class IssueDetailPanel(
         val pinned = comment.id == read.pinnedComment
         val author = read.row.author
         return CardList.Card(event.id, event.at, listOf(comment, author, pinned, read.can.edit, writes.stamp(listOf(comment.id to comment.body)))) {
-            conversation.comment(comment, author, if (read.can.edit) listOf(pin(comment.id, pinned)) else emptyList(), pinned) { quote(comment.body) }
+            conversation.comment(comment, author, commentItems(comment, pinned, read), pinned) { quote(comment.body) }
         }
     }
+
+    private fun commentItems(comment: PrComment, pinned: Boolean, read: Issue): List<MenuItem> = listOfNotNull(
+        if (read.can.edit) pin(comment.id, pinned) else null,
+        if (comment.editedAt == null) null else MenuItem(message("issue.do.history"), Help(message("help.issue.do.history"), listOf(Help.gh(IssueCommands.versions(target.github, comment.id)))), AllIcons.Vcs.History) { more.history(comment.id, canPutBack = false) },
+        MenuItem(message("issue.about.new"), Help(message("help.issue.about"), listOf(Help.gh(IssueCommands.create(target.github, IssueDraft("TITLE", "BODY"))))), AllIcons.General.Add) {
+            NewIssue.open(project, target.github, IssueStarts.about(comment.author, comment.body, comment.url), keeps = false)
+        },
+    )
 
     private fun pin(id: String, pinned: Boolean): MenuItem {
         val args = IssueCommands.pinComment(target.github, id, !pinned)
@@ -293,10 +324,47 @@ internal class IssueDetailPanel(
         try { reader.chains(of) } catch (_: GhNotFoundException) { IssueRead.Failure(message("state.gh.missing")) }
 
     /** Changes the description there is now with [change]; null from it: what it was about is not there any more. */
-    internal fun rewrite(change: (String) -> String?) {
+    internal fun rewrite(what: String = "checks", change: (String) -> String?) {
         val read = issue ?: return
-        writes.rewrite(read.row.id, operation("checks"), { IssueCommands.editBody(target.url, it) }, change) { showProblem(message("issue.check.gone")) }
+        writes.rewrite(read.row.id, operation(what), { IssueCommands.editBody(target.url, it) }, change) { showProblem(message("issue.check.gone")) }
     }
+
+    /** Reads something that is seen only when it is asked for. */
+    internal fun <T : Any> ask(key: String, args: List<String>, parse: (String) -> T?, then: (T) -> Unit) = choose("ask/$key") {
+        val read = try { withBackgroundProgress(project, operation(key)) { reader.one(args, parse) } } catch (_: GhNotFoundException) { IssueRead.Failure(message("state.gh.missing")) }
+        when (read) {
+            is IssueRead.Failure -> showProblem(message("page.write.failed", operation(key), read.message))
+            is IssueRead.Success -> then(read.value)
+        }
+    }
+
+    internal fun say(text: String) = banner.show(text)
+
+    /** [calls] change its projects: [change] shows it once GitHub took them, and then they are read again. */
+    internal fun writeProjects(calls: List<List<String>>, change: () -> Unit) =
+        writes.write("projects", operation("projects"), calls.first(), then = { calls.drop(1).map { GhCall(it) } }, holds = false) { change(); render(); readProjects() }
+
+    /** Runs what leaves the repository without the issue: its tab closes. [then] gets what it printed. */
+    internal fun leave(key: String, args: List<String>, then: (String) -> Unit) {
+        var said = ""
+        PrFlows.writeOnGitHub(project, target, operation(key), args, changes = false, waits = true, then = { said = it.stdout; emptyList() }) { outcome ->
+            ApplicationManager.getApplication().invokeLater({
+                when (outcome) {
+                    is WriteOutcome.Refused -> showProblem(message("page.write.failed", operation(key), outcome.error))
+                    WriteOutcome.NotRun -> Unit
+                    WriteOutcome.Done -> {
+                        PageEditors.close(project, target.url)
+                        memory.forget(target.url)
+                        PullRequestChanges.tell(project, target.url)
+                        then(said)
+                    }
+                }
+            }, ModalityState.any())
+        }
+    }
+
+    internal fun answer(suggestion: Suggestion, accept: Boolean) =
+        change(if (accept) "suggestion" else "suggestion.no", IssueCommands.answer(target.github, issue?.row?.id.orEmpty(), suggestion, accept)) { it.copy(suggestions = it.suggestions - suggestion) }
 
     override fun descriptionMenu(): JComponent? = current?.takeIf { it.can.edit }?.let { read ->
         iconLink(AllIcons.Actions.Checked, message("issue.checks"), Help(message("help.issue.checks"))) { showMenu(it, relations.checks(current ?: read)) }

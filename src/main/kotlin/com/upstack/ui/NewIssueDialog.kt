@@ -21,6 +21,7 @@ import com.upstack.actions.Subject
 import com.upstack.gh.IssueCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.IssueDraft
+import com.upstack.stack.IssueForm
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.IssueSetup
 import com.upstack.stack.IssueState
@@ -29,12 +30,6 @@ import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.Reference
 import com.upstack.stack.References
 import com.upstack.stack.WriteOutcome
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Window
 import java.awt.event.ActionEvent
@@ -43,6 +38,12 @@ import javax.swing.Action
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.KeyStroke
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Starts an issue: with a template, where there are some, and with what was being written the last time. */
 internal object NewIssue {
@@ -67,10 +68,18 @@ internal object NewIssue {
     fun open(project: Project, repo: GitHubRepo, draft: IssueDraft, keeps: Boolean = true, created: ((Reference, String) -> Unit)? = null) =
         NewIssueDialog(project, repo, draft, keeps, created).show()
 
+    /** What the form asks for becomes the text of the issue. */
+    private fun fill(project: Project, repo: GitHubRepo, form: IssueForm) {
+        val dialog = IssueFormDialog(project, repo, form)
+        dialog.show()
+        if (dialog.isOK) open(project, repo, dialog.draft)
+    }
+
     internal fun starts(project: Project, repo: GitHubRepo, setup: IssueSetup): List<MenuItem> {
         val help = Help(message("help.issue.new.template"), listOf(Help.gh(IssueCommands.create(repo, IssueDraft("TITLE", "BODY")))))
         val web = "https://${repo.host}/${repo.owner}/${repo.name}/issues/new/choose"
         return setup.templates.map { one -> MenuItem(one.name, Help(listOf(one.about, help.text).filter { it.isNotEmpty() }.joinToString(" "), help.commands), AllIcons.FileTypes.Text) { open(project, repo, IssueDraft.from(one)) } } +
+            setup.forms.map { one -> MenuItem(one.name, Help(listOf(one.about, message("help.issue.new.form")).filter { it.isNotEmpty() }.joinToString(" "), help.commands), AllIcons.Nodes.DataTables) { fill(project, repo, one) } } +
             listOfNotNull(
                 if (setup.blank) MenuItem(message("issue.new.blank"), Help(message("help.issue.new.blank"), help.commands), AllIcons.General.Add) { open(project, repo, IssueDraft()) } else null,
             ) + setup.contacts.mapIndexed { at, one ->

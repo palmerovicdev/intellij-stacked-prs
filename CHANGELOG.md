@@ -3,6 +3,20 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.28.0 — Todo lo demás de los *issues*
+
+- **Varios a la vez**: selecciónalos con ⇧ o ⌘ (Ctrl) y cambia su estado, personas, labels, tipo, milestone o proyectos, o ciérralos.
+  Si GitHub rechaza alguno, los demás cambian y ese se queda seleccionado, con el motivo.
+- **Los formularios de tu repositorio** se rellenan en el IDE. Lo obligatorio se avisa antes, y el texto queda como lo escribe GitHub.
+- **Proyectos**: en cuáles está un *issue* y en qué columna. Se añade, se mueve y se saca. Si tu sesión de `gh` no tiene permiso para
+  proyectos, dice el comando que lo arregla.
+- **Labels y milestones del repositorio**: crear, cambiar y borrar, con cuántos *issues* los usan.
+- **More… en la página de un *issue***: adjuntar imágenes y vídeos, sus documentos y enlaces, qué decía antes cada texto (y volver a
+  ponerlo), duplicar, fijar, bloquear la conversación, pasarlo a otro repositorio y borrarlo, que pide escribir su número.
+- **Un *issue* nuevo desde un comentario**, que lo cita y lo enlaza.
+- **Lo que propone un agente** se ve arriba, con su motivo, y se acepta o se descarta.
+- ***Go to Issue…***, con doble Shift, abre uno por su número o sus palabras.
+
 ## 0.27.0 — Las relaciones entre *issues*
 
 - **Padre, sub-issues, bloqueos y relacionados** se ponen y se quitan al lado de la página de un *issue*, también con *issues* de
