@@ -39,6 +39,10 @@ class IssueTest {
         assertEquals("whoever writes a state wants that one", "repo:acme/shop is:issue is:closed sort:created-desc", IssueView.search(repo, IssueView.OPEN, "is:closed"))
         assertEquals("repo:acme/shop is:issue sort:updated-desc", IssueView.search(repo, IssueView.RECENT, ""))
         assertEquals("repo:acme/shop is:issue state:open sort:comments", IssueView.search(repo, IssueView.OPEN, "sort:comments"))
+        assertEquals("without the parentheses GitHub would look in every repository", "repo:acme/shop is:issue state:open (slow OR label:bug) sort:comments",
+            IssueView.search(repo, IssueView.OPEN, "slow OR sort:comments label:bug"))
+        assertEquals("only a closed one has a reason", "repo:acme/shop is:issue assignee:@me reason:completed sort:created-desc", IssueView.search(repo, IssueView.ASSIGNED, "reason:completed"))
+        assertEquals("repo:acme/shop is:issue state:open \"the state:open thing\" sort:created-desc", IssueView.search(repo, IssueView.OPEN, "\"the state:open thing\""))
     }
 
     @Test

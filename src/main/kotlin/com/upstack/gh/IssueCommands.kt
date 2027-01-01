@@ -18,12 +18,16 @@ object IssueCommands {
     private const val STATUS = "status { id name category { key } }"
     private const val PULL = "number title url state isDraft headRefName baseRefName"
 
+    private val VALUES = "issueFieldValues(first: 25) { nodes { " + listOf("SingleSelect" to "text: value", "MultiSelect" to "options { name }",
+        "Text" to "text: value", "Number" to "number: value", "Date" to "date: value").joinToString(" ") { (type, value) ->
+        "... on IssueField${type}Value { $value field { ... on IssueField$type { name } } }" } + " } }"
+
     /** What a card of the list says. */
     private fun row(extended: Boolean): String =
         "$LINK createdAt updatedAt closedAt author { login } labels(first: 30) { nodes { name color } } " +
             "assignees(first: 10) { nodes { login } } milestone { title url } comments { totalCount } " +
             "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { $PULL } } " +
-            if (extended) "isPinned $STATUS issueType { name color } subIssuesSummary { total completed } issueDependenciesSummary { blockedBy } " else ""
+            if (extended) "isPinned $STATUS issueType { name color } subIssuesSummary { total completed } issueDependenciesSummary { blockedBy } parent { $LINK } $VALUES " else ""
 
     /**
      * [size] issues that [search] finds, in the words of GitHub, from the cursor of the previous page. The first page also
@@ -42,6 +46,21 @@ object IssueCommands {
             "search(type: $type, first: $size, after: \$after, query: \$search) { issueCount pageInfo { hasNextPage endCursor } " +
             "nodes { ... on Issue { ${row(extended)}} } }$counted }"))
     }
+
+    /** The types, the statuses and the fields of the repository: where there are some. Only reads. */
+    fun setup(repo: GitHubRepo): List<String> = onRepository(repo, "issueTypes(first: 50) { nodes { name color } } planningStatuses(first: 50) { nodes { name category { key } } } " +
+        "issueFields(first: 50) { nodes { " + listOf("SingleSelect", "MultiSelect", "Text", "Number", "Date").joinToString(" ") {
+            "... on IssueField$it { name ${if ("Select" in it) "options { name } " else ""}}" } + " } }")
+
+    /** The open projects of the repository. Only reads, with a login that can. */
+    fun projects(repo: GitHubRepo): List<String> =
+        onRepository(repo, "projectsV2(first: 50, query: \"is:open\") { nodes { title number owner { ... on Organization { login } ... on User { login } } } }")
+
+    /** The teams of its organization; a person has none. Only reads. */
+    fun teams(repo: GitHubRepo): List<String> = onRepository(repo, "owner { ... on Organization { teams(first: 100) { nodes { combinedSlug name } } } }")
+
+    private fun onRepository(repo: GitHubRepo, fields: String): List<String> = listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}",
+        "-f", "name=${repo.name}", "-f", "query=query(\$owner: String!, \$name: String!) { repository(owner: \$owner, name: \$name) { $fields } }")
 
     /** Everything the page of an issue shows, with the last hundred things that happened in it. Only reads. */
     fun issue(repo: GitHubRepo, number: Int, extended: Boolean = true): List<String> {

@@ -45,6 +45,11 @@ Here's everything it does. It's a long list, sorry 😅
 
 [📷 16-issues-without-the-browser.png]
 
+- **The search completes itself** with every filter GitHub has and the values of your repo. Or click them: author, label, status, dates, what's blocked…
+- **Save a search as a view**, and group by status, assignee, milestone or parent issue.
+
+[📷 17-find-any-issue.png]
+
 ## Starting a stack
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before anything runs. The base can be **any branch**, local or remote only, even a layer of another stack.

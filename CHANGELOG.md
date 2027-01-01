@@ -3,6 +3,21 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.24.0 — Encontrar cualquier *issue*
+
+- **La búsqueda se completa sola**, con todos los filtros que GitHub tiene para los *issues* y los valores de tu repositorio:
+  labels con su color, personas, milestones, tipos, estados, proyectos, equipos, campos de la organización, fechas y otros
+  *issues*. Flecha abajo los enseña todos, Tab pone uno.
+- **Los filtros más usados, a un clic**: autor, asignado, label, tipo, estado, milestone y orden. *More* tiene el resto:
+  lo que tiene o le falta, bloqueados, motivo de cierre, fechas, comentarios, reacciones… Lo que eliges se escribe en la búsqueda,
+  y lo que escribes se ve en los filtros: es lo mismo.
+- **Tus propias vistas**: guarda con un nombre la búsqueda que usas cada día. Se queda en el proyecto, para ese repositorio.
+  *Copy as GitHub Search* la copia para pegarla donde quieras.
+- **Por grupos**: estado, tipo, persona, milestone, *issue* padre o un campo de tu organización.
+- **Un filtro mal escrito se dice**, en vez de enseñar una lista vacía, con un clic para buscarlo como texto.
+- **Al escribir, lo que coincide sigue a la vista** mientras GitHub contesta.
+- Corregido: una búsqueda con `OR` traía *issues* de otros repositorios.
+
 ## 0.23.0 — Los *issues*, aquí dentro
 
 - **Una pestaña nueva, *Issues***, al lado de *Pull Requests*: los abiertos y los cerrados con cuántos hay, vistas como

@@ -125,8 +125,18 @@ cualquier momento.
 - **Issues** lista los *issues* del repositorio: abiertos y cerrados con cuántos hay, los fijados primero, y vistas (*Assigned
   to me*, *Created by me*, *Mentions me*, *No assignee*, *Without a pull request*, *Recently updated*; con los estados de GitHub,
   *Planned or in progress* y *Backlog*). Busca GitHub, en todos y también en sus comentarios, y admite sus filtros
-  (`label:bug`, `author:@me`). `#12` e Intro abre ese *issue* o PR. No se lee nada hasta abrir la pestaña; después se
+  (ver abajo). `#12` e Intro abre ese *issue* o PR. No se lee nada hasta abrir la pestaña; después se
   refresca con el mismo intervalo que la pila.
+- **La búsqueda de *issues* habla el lenguaje de GitHub** y se completa al escribir: el nombre del filtro y después sus valores.
+  Flecha abajo o Ctrl+Espacio lo enseñan todo; las flechas eligen, Tab o Intro ponen el elegido, Esc cierra. Sin nada elegido, Intro
+  busca. Los valores son los de tu repositorio (se leen la primera vez que hacen falta): labels, personas, milestones, tipos, estados,
+  proyectos (piden el permiso `read:project`), equipos y campos de la organización (`field.Priority:High`). Con comas, cualquiera de
+  varios (`label:bug,ui`); con `-` delante, los que no; `OR` y paréntesis también valen, siempre dentro del repositorio. Un filtro a
+  medio escribir no busca nada todavía, y uno que GitHub no tiene se nombra, con un clic para buscarlo como texto.
+- **Los filtros de la lista escriben en la búsqueda** (autor, asignado, label, tipo, estado, milestone, orden y *More*), y
+  enseñan lo que ella dice: da igual por dónde lo pongas. *Group by* junta lo que ya está cargado y no pide nada.
+- **Views** tiene las vistas hechas y las tuyas. *Save This View…* guarda vista, búsqueda y grupos con un nombre, en este proyecto y
+  para ese repositorio; las que se guardan en GitHub no se pueden leer desde fuera. *Copy as GitHub Search* copia la búsqueda entera.
 - **La página de un *issue*** se abre en el editor con doble clic o Intro. *Overview* tiene la descripción, los comentarios y
   lo principal que pasó entre ellos; *Activity*, todo, lo último primero. Al lado: personas, labels, milestone, los PRs que lo
   cierran, a cuál pertenece, sus sub-issues, qué lo bloquea y a cuáles bloquea. Se comenta, se cita, se edita, se cierra
@@ -268,6 +278,7 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Capas de la pila de un PR (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (solo lee) |
 | Checkout de una de esas capas | `git checkout <rama>`, o `gh pr checkout <url>` si la rama no está en local |
 | Lista, página y nombres de los *issues* | `gh api graphql --hostname <host> …` (solo lee; se ve entero al pasar el ratón por *Refresh*) |
+| Valores de los filtros de *issues*: labels, personas, milestones, tipos, estados, campos, proyectos y equipos | `gh api graphql --hostname <host> …` y `gh label list` (solo leen, la primera vez que se usa cada filtro) |
 | Comentar, editar, cerrar o reabrir un *issue* | `gh issue comment <url> --body …`, `gh issue edit <url> --title … [--body …]`, `gh issue close <url> --reason completed` (o `"not planned"`), `gh issue reopen <url>` |
 | Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
 | Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |

@@ -21,6 +21,7 @@ Lo necesario para presentar Upstack: dieciséis diapositivas de 2400×1520 (el d
 | `14-merge-from-the-list.png` | El menú de una tarjeta de *Pull Requests* y su ventana de *Merge* |
 | `15-review-the-changes.png` | La pestaña *Changes* de un PR: archivos, vistos, el diff y un comentario que espera a la revisión |
 | `16-issues-without-the-browser.png` | La pestaña *Issues* y la página de un *issue*, con sus casillas y sus sub-issues |
+| `17-find-any-issue.png` | La búsqueda de *issues* completándose, los grupos y el menú de vistas |
 
 `reddit-post.md` es el post (pensado para r/Jetbrains), con un `[📷 …]` donde va cada imagen.
 

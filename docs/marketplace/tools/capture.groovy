@@ -603,6 +603,8 @@ Thread.start("upstack-shots") {
             edt {
                 def screen = frame.graphicsConfiguration.bounds
                 frame.setSize(1400, (int) Math.min(864, screen.height - 100))
+                // Whole on the screen: a popup that does not fit is moved away from its place.
+                frame.setLocation((int) (screen.x + screen.width - 1420), (int) screen.y + 60)
                 cm.setSelectedContent(cm.contents.find { it.displayName == "Issues" })
             }
             def issueCards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.IssueCards" && it.showing } } }
@@ -613,6 +615,37 @@ Thread.start("upstack-shots") {
             geom("issues-window", toolRect())
             geom("issues-rows", edt { SwingUtilities.convertRectangle(l, l.getCellBounds(0, l.model.size - 1), frame.rootPane) })
             shot("33-issues", frame)
+            // The same list by groups, with what can be written offered under the search; and the menu of the views.
+            def issuesPanel = ancestorNamed(l, "IssuesPanel")
+            def groupOf = { String name -> cls("com.upstack.stack.IssueGroup").declaredConstructors.find { it.parameterCount == 1 }.newInstance(name) }
+            def lookFor = { String text, String group -> edt { method(issuesPanel, "look").invoke(issuesPanel, text, field(issuesPanel, "view"), groupOf(group)) } }
+            lookFor("label:payments", "status")
+            pause(2000)
+            edt { method(issuesPanel, "saveAs").invoke(issuesPanel, "Payments by status") }
+            lookFor("", "status")
+            pause(2000)
+            edt { frame.toFront(); field(issuesPanel, "input").textEditor.requestFocus() }
+            pause(800)
+            edt { method(issuesPanel, "write").invoke(issuesPanel, "label:") }
+            pause(2500)
+            say("offered: ${edt { field(field(issuesPanel, 'suggestions'), 'model').size }}")
+            shot("36-issues-complete", frame)
+            edt { method(field(issuesPanel, "suggestions"), "hide").invoke(field(issuesPanel, "suggestions")) }
+            lookFor("label:payments", "status")
+            pause(2000)
+            def viewsChip = edt { field(field(issuesPanel, "filters"), "views") }
+            // Another window in front closes the menu: it says so, and presses again.
+            def menuOpen = { edt { Window.windows.any { it.showing && it != frame && isOwnedBy(it, frame) && !(it instanceof Dialog) } } }
+            for (int i = 0; i < 4 && !menuOpen(); i++) {
+                def active = edt { frame.active }
+                edt { press(viewsChip, 20, 8, MouseEvent.BUTTON1, false) }
+                pause(2000)
+                say("views menu: ${menuOpen()}, window in front before: $active, after: ${edt { frame.active }}")
+            }
+            shot("37-issues-views", frame)
+            closePopups()
+            lookFor("", "off")
+            pause(1500)
             edt { tw.stretchWidth(-220) }
             def issue = edt { l.model.getElementAt(0) }
             def links = cls("com.upstack.ui.GitHubLinks").getField("INSTANCE").get(null)

@@ -336,18 +336,31 @@ internal class PagePanel(private val top: JComponent, private val side: JCompone
     }
 }
 
-internal class MenuItem(val text: String, val help: Help, val icon: Icon? = null, val run: () -> Unit)
+/** [section]: what starts over it, with its name or with none. With [children] it opens them, and does nothing itself. */
+internal class MenuItem(
+    val text: String, val help: Help, val icon: Icon? = null, val section: String? = null, val children: List<MenuItem> = emptyList(), val run: () -> Unit,
+)
 
 /** The options behind a "…", each with its help on hover. [at]: where the mouse was; null: under [anchor]. */
 internal fun showMenu(anchor: JComponent, items: List<MenuItem>, at: Point? = null) {
-    val group = DefaultActionGroup(items.map { item ->
-        object : UpstackAction(item.icon) {
-            init { templatePresentation.setText(item.text, false) }
-            override fun help(e: AnActionEvent): Help = item.help
-            override fun actionPerformed(e: AnActionEvent) = item.run()
-        }
-    })
+    val group = menuGroup(items)
     JBPopupFactory.getInstance().createActionGroupPopup(
         null, group, DataManager.getInstance().getDataContext(anchor), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true,
     ).apply { if (at == null) showUnderneathOf(anchor) else show(RelativePoint(anchor, at)) }
+}
+
+private fun menuGroup(items: List<MenuItem>): DefaultActionGroup = DefaultActionGroup().apply {
+    for (item in items) {
+        item.section?.let { addSeparator(it.ifEmpty { null }) }
+        if (item.children.isNotEmpty()) add(menuGroup(item.children).apply {
+            isPopup = true
+            templatePresentation.setText(item.text, false)
+            templatePresentation.icon = item.icon
+            templatePresentation.showHelp(item.help)
+        }) else add(object : UpstackAction(item.icon) {
+            init { templatePresentation.setText(item.text, false) }
+            override fun help(e: AnActionEvent): Help = item.help
+            override fun actionPerformed(e: AnActionEvent) = item.run()
+        })
+    }
 }

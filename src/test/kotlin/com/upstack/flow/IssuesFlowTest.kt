@@ -13,17 +13,22 @@ import com.upstack.gh.IssueCommands
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.Extended
 import com.upstack.stack.GhCall
+import com.upstack.stack.IssueGroup
 import com.upstack.stack.IssueReader
+import com.upstack.stack.IssueSearch
 import com.upstack.stack.IssueView
 import com.upstack.stack.Operation
 import com.upstack.stack.Reference
+import com.upstack.ui.FilterChip
 import com.upstack.ui.GitHubLinks
 import com.upstack.ui.IssueDetailPanel
 import com.upstack.ui.IssueEditors
 import com.upstack.ui.IssueTab
 import com.upstack.ui.IssuesPanel
 import com.upstack.ui.MarkdownView
+import com.upstack.ui.MenuItem
 import com.upstack.ui.componentsOf
+import java.awt.event.KeyEvent
 import java.net.URI
 import java.time.Instant
 import javax.swing.AbstractButton
@@ -97,7 +102,7 @@ class IssuesFlowTest : FlowTestCase() {
         click(panel, "Closed 2")
         awaitShown(panel, 3)
         assertEquals(IssueView.CLOSED, onEdt { panel.view })
-        onEdt { panel.view = IssueView.OPEN }
+        click(panel, "Open 5")
         awaitShown(panel, 8)
         awaitQuiet()
     }
@@ -134,6 +139,113 @@ class IssuesFlowTest : FlowTestCase() {
             stdout = """{"data":{"r0":{"issueOrPullRequest":{"__typename":"PullRequest","number":12,"title":"API","url":"${Samples.URL_B}","state":"OPEN","isDraft":false}}}}""")
         onEdt { GitHubLinks.open(project, "https://github.com/acme/shop/issues/12") }
         inItsPage { }
+    }
+
+    private fun chip(panel: IssuesPanel, text: String): FilterChip<*> = componentsOf(panel).filterIsInstance<FilterChip<*>>().first { it.shownText == text }
+    private fun suggested(panel: IssuesPanel) = onEdt { panel.suggestions.shown.map { it.shown } }
+    private fun key(panel: IssuesPanel, code: Int) = onEdt {
+        panel.suggestions.key(KeyEvent(search(panel).textEditor, KeyEvent.KEY_PRESSED, 0, 0, code, KeyEvent.CHAR_UNDEFINED))
+    }
+
+    private fun write(panel: IssuesPanel, text: String) = onEdt { panel.write(text); panel.suggestions.showAll() }
+
+    fun `test a filter is chosen from its values, and it is written in the search`() {
+        gh.respond(list(), stdout = IssueSamples.list(listOf(9, 8), null))
+        gh.respond(list(text = "label:\"good first\""), stdout = IssueSamples.list(listOf(8), null))
+        gh.respond(GhCommands.repoLabels(github), stdout = """[{"name":"bug","color":"ff0000","description":"It fails"},{"name":"good first","color":"00ff00","description":""}]""")
+        val panel = panel()
+        onEdt { panel.read() }
+        awaitShown(panel, 9, 8)
+        assertFalse("nothing is asked until the filter is pressed", GhCommands.repoLabels(github) in gh.calls())
+        val label = onEdt { chip(panel, message("issues.filter.label")) }
+        onEdt { label.press() }
+        waitUntil("the labels of the repository are there") { onEdt { label.itemCount == 4 } }
+        onEdt { label.selectedIndex = 3 }
+        awaitShown(panel, 8)
+        assertEquals("label:\"good first\"" to "good first", onEdt { panel.text to label.shownText })
+        onEdt { label.selectedIndex = 0 }
+        awaitShown(panel, 9, 8)
+        assertEquals("" to message("issues.filter.label"), onEdt { panel.text to label.shownText })
+        onEdt { search(panel).text = "no:label" }
+        assertEquals("what is written by hand is seen too", message("issues.filter.no.label"), onEdt { label.shownText })
+        awaitQuiet()
+    }
+
+    fun `test the search is completed with the names and the values there are`() {
+        gh.respond(list(), stdout = IssueSamples.list(listOf(9), null))
+        gh.respond(GhCommands.assignableUsers(github), stdout = """[{"data":{"repository":{"assignableUsers":{"nodes":[{"login":"bob"},{"login":"ana"}]}}}}]""")
+        val panel = panel().also { it.typingMs = 60_000 }
+        onEdt { panel.read() }
+        awaitShown(panel, 9)
+        write(panel, "slow assi")
+        assertEquals(listOf("assignee:"), suggested(panel))
+        assertTrue("Tab takes it", key(panel, KeyEvent.VK_TAB))
+        waitUntil({ "and then its values: ${suggested(panel)}" }) { suggested(panel) == listOf("@me", "bob", "ana") }
+        key(panel, KeyEvent.VK_DOWN)
+        key(panel, KeyEvent.VK_DOWN)
+        assertTrue("Enter takes the chosen one", key(panel, KeyEvent.VK_ENTER))
+        assertEquals("slow assignee:bob " to emptyList<String>(), onEdt { panel.text } to suggested(panel))
+        assertFalse("with none chosen, Enter is to search", key(panel, KeyEvent.VK_ENTER))
+        write(panel, "blocked-by:9")
+        assertEquals("the issues in sight", listOf("acme/shop#9"), suggested(panel))
+        awaitQuiet()
+    }
+
+    fun `test a filter that does not exist is said, and a half one waits`() {
+        gh.respond(list(), stdout = IssueSamples.list(listOf(9), null))
+        gh.respond(list(text = "\"lable:bug\""), stdout = IssueSamples.list(listOf(5), null))
+        val panel = panel()
+        onEdt { panel.read() }
+        awaitShown(panel, 9)
+        onEdt { search(panel).text = "label:" }
+        Thread.sleep(200)
+        assertEquals("nothing is looked for yet", listOf(9), onEdt { panel.shownIssues })
+        assertNotNull("and the filter still has its name", onEdt { chip(panel, message("issues.filter.label")) })
+        onEdt { search(panel).text = "lable:bug" }
+        waitUntil({ "it says so: ${onEdt { panel.statusText }}" }) { onEdt { panel.statusText == message("issues.unknown", "lable:") } }
+        onEdt { panel.look(IssueSearch.quoted(panel.text)) }
+        awaitShown(panel, 5)
+        awaitQuiet()
+    }
+
+    fun `test a view with a name brings its search and its groups, and it can be deleted`() {
+        val typed = IssueSamples.list(emptyList(), null, found = 3, rows = listOf(IssueSamples.row(9), IssueSamples.row(8, ""","issueType":{"name":"Bug"}"""), IssueSamples.row(7)))
+        gh.respond(list(), stdout = typed)
+        gh.respond(list(IssueView.CLOSED, "slow"), stdout = typed)
+        val panel = panel()
+        onEdt { panel.look("slow", IssueView.CLOSED) }
+        awaitShown(panel, 9, 8, 7)
+        val asked = gh.calls().size
+        onEdt { panel.look("slow", group = IssueGroup.TYPE) }
+        assertEquals("the ones without a type are the last", listOf(8, 9, 7), onEdt { panel.shownIssues })
+        assertEquals(listOf("Bug  1", message("issues.group.none", message("issues.group.type")) + "  2"), onEdt { panel.headings })
+        assertEquals("grouping asks for nothing", asked, gh.calls().size)
+        onEdt { panel.saveAs("Slow ones"); panel.look("", IssueView.OPEN, IssueGroup.OFF) }
+        awaitShown(panel, 9, 8, 7)
+        onEdt { panel.filters.viewItems().single { it.text == "Slow ones" }.run() }
+        awaitShown(panel, 8, 9, 7)
+        assertEquals(Triple("slow", IssueView.CLOSED, IssueGroup.TYPE), onEdt { Triple(panel.text, panel.view, panel.group) })
+        assertNotNull("its name is on the chip", onEdt { chip(panel, "Slow ones") })
+        val other = panel()
+        waitUntil("it is kept in the project") { onEdt { other.saved.map { it.name } == listOf("Slow ones") } }
+        onEdt { panel.filters.viewItems().single { it.text == message("issues.view.forget") }.children.single().run() }
+        assertEquals(emptyList<Any>(), onEdt { panel.saved })
+        onEdt { panel.look("", IssueView.OPEN, IssueGroup.OFF) }
+        awaitShown(panel, 9, 8, 7)
+        awaitQuiet()
+    }
+
+    fun `test every option of the menus says what it does`() {
+        val panel = panel()
+        fun all(items: List<MenuItem>): List<MenuItem> = items.flatMap { listOf(it) + all(it.children) }
+        onEdt {
+            val items = all(panel.filters.moreItems() + panel.filters.viewItems())
+            assertEquals(emptyList<String>(), items.filter { it.help.plain.isBlank() || "!" in it.text || "!" in it.help.plain }.map { it.text })
+            panel.write("")
+            panel.suggestions.showAll()
+            assertEquals("and every filter that is offered", emptyList<String>(), panel.suggestions.shown.filter { it.about.isBlank() || "!" in it.about }.map { it.shown })
+            assertTrue(panel.suggestions.shown.size >= IssueSearch.FILTERS.size)
+        }
     }
 
     // ---------------------------------------------------------------- the page

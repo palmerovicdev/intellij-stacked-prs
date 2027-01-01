@@ -59,6 +59,15 @@ internal class IssueMemory(val scope: CoroutineScope) {
     fun reader(repo: GitHubRepo, run: suspend (List<String>) -> GhResult): IssueReader =
         IssueReader(repo, servers.getOrPut(repo.host) { Extended() }, run)
 
+    private val choices = HashMap<Pair<GitHubRepo, String>, List<FilterValue>>()
+
+    /** The values that filter had the last time they were read. */
+    @Synchronized
+    fun choices(repo: GitHubRepo, filter: String): List<FilterValue>? = choices[repo to filter]
+
+    @Synchronized
+    fun keepChoices(repo: GitHubRepo, filter: String, all: List<FilterValue>) { choices[repo to filter] = all }
+
     /** false once the server said it has no statuses. */
     @Synchronized
     fun hasStatuses(host: String): Boolean = servers[host]?.on != false

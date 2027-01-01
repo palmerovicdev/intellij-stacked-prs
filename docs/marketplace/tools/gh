@@ -290,7 +290,9 @@ if args[:2] == ["api", "graphql"]:
         wanted = re.findall(r"(r\d+): repository\([^)]*\) { issueOrPullRequest\(number: (\d+)\)", query)
         done(json.dumps({"data": {r: {"issueOrPullRequest": named(int(n))} for r, n in wanted}}) + "\n")
     if "... on Issue {" in query and "search(" in query:
-        found = {"issueCount": len(DATA["issues"]), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [issue_row(i) for i in DATA["issues"]]}
+        labels = re.findall(r"label:(\w+)", " ".join(a for a in args if not a.startswith("query=query")))
+        some = [i for i in DATA["issues"] if all(l in i["labels"] for l in labels)]
+        found = {"issueCount": len(some), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [issue_row(i) for i in some]}
         done(json.dumps({"data": {"search": found, "open": {"issueCount": len(DATA["issues"])}, "closed": {"issueCount": 212}}}) + "\n")
     if "issue(number: $number)" in query:
         done(json.dumps(issue_page(asked()) if "viewerCanClose" in query else {"data": {"repository": {"issue": {"updatedAt": "2026-10-20T09:00:00Z"}}}}) + "\n")

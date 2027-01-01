@@ -103,6 +103,15 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.24.0 &mdash; Find any issue</h3>
+            <ul>
+              <li><b>The search completes itself,</b> with every filter GitHub has for issues and the values of your repository: labels with their color, people, milestones, types, statuses, projects, teams, fields, dates and other issues. Press Down to see them all, Tab to take one.</li>
+              <li><b>The common filters are one click away,</b> and <i>More</i> has the rest. What you choose is written in the search, and what you write shows in the filters.</li>
+              <li><b>Your own views:</b> save a search with a name, or copy it as a GitHub search.</li>
+              <li><b>Groups</b> by status, type, assignee, milestone, parent issue or a field of your organization.</li>
+              <li><b>A misspelled filter is named</b> instead of showing an empty list.</li>
+              <li>Fixed: a search with <code>OR</code> brought issues of other repositories.</li>
+            </ul>
             <h3>0.23.0 &mdash; Issues, in the IDE</h3>
             <ul>
               <li><b>A new Issues tab:</b> open and closed with their counts, views such as <i>Assigned to me</i> or <i>Without a pull request</i>, and a search that GitHub runs over all of them. Type <code>#12</code> and press Enter to go there.</li>

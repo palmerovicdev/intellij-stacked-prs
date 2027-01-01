@@ -1,7 +1,9 @@
 package com.upstack.stack
 
+import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
 import com.upstack.gh.IssueCommands
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** What was read, or what gh said instead. */
@@ -62,6 +64,40 @@ class IssueReader(private val repo: GitHubRepo, private val extended: Extended, 
             }
         } while (before == null && list.pages < pages && list.next != null)
         return IssueRead.Success(list)
+    }
+
+    /** The values the filter [name] has in the repository; none for the ones that are the same everywhere. `field.` has the names of its fields. */
+    suspend fun choices(name: String): IssueRead<List<FilterValue>> = when (name) {
+        "label" -> read(GhCommands.repoLabels(repo)) { text -> StackJson.parseRepoLabels(text).map { FilterValue(it.name, it.description, it.color) } }
+        "milestone" -> read(GhCommands.openMilestones(repo)) { RepositoryNames.parse(it, "milestones", "title")?.map(::FilterValue) }
+        in IssueSearch.PEOPLE -> read(GhCommands.assignableUsers(repo)) { RepositoryNames.parse(it, "assignableUsers", "login")?.map(::FilterValue) }
+        "team" -> read(IssueCommands.teams(repo)) { text -> repository(text)?.let { it.obj("owner")?.nodes("teams").orEmpty().mapNotNull(::team) } }
+        "project" -> read(IssueCommands.projects(repo)) { text -> repository(text)?.nodes("projectsV2")?.mapNotNull(::project) }
+        "type" -> setup { all -> all.nodes("issueTypes").mapNotNull { it.string("name") }.map(::FilterValue) }
+        "status" -> setup { all -> all.nodes("planningStatuses").mapNotNull { it.string("name") }.map(::FilterValue) }
+        IssueSearch.FIELD -> setup { all -> all.nodes("issueFields").mapNotNull { it.string("name") }.map(::FilterValue) }
+        else -> if (!name.startsWith(IssueSearch.FIELD)) IssueRead.Success(emptyList()) else setup { all ->
+            val field = all.nodes("issueFields").firstOrNull { it.string("name").equals(name.removePrefix(IssueSearch.FIELD), ignoreCase = true) }
+            (field?.get("options") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.string("name") }.map(::FilterValue)
+        }
+    }
+
+    private fun repository(text: String): JsonObject? = (parseJson(text) as? JsonObject)?.obj("data")?.obj("repository")
+    private fun team(node: JsonObject): FilterValue? = node.string("combinedSlug")?.let { FilterValue(it, node.string("name").orEmpty()) }
+    private fun project(node: JsonObject): FilterValue? =
+        node.obj("owner")?.string("login")?.let { FilterValue("$it/${node.int("number") ?: return null}", node.string("title").orEmpty()) }
+
+    /** Types, statuses and fields are new: where there are none, none is offered. */
+    private suspend fun setup(parse: (JsonObject) -> List<FilterValue>): IssueRead<List<FilterValue>> {
+        if (!extended.on) return IssueRead.Success(emptyList())
+        val result = run(IssueCommands.setup(repo))
+        if (!result.ok && REFUSED.containsMatchIn(result.errorText)) return IssueRead.Success(emptyList())
+        return repository(result.stdout)?.let { IssueRead.Success(parse(it)) } ?: IssueRead.Failure(result.problem)
+    }
+
+    private suspend fun read(args: List<String>, parse: (String) -> List<FilterValue>?): IssueRead<List<FilterValue>> {
+        val result = run(args)
+        return (if (result.ok) parse(result.stdout) else null)?.let { IssueRead.Success(it) } ?: IssueRead.Failure(result.problem)
     }
 
     /** What each of [asked] is. null when GitHub did not answer. */

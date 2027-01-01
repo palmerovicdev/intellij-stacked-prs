@@ -60,6 +60,8 @@ data class IssueRow(
     val comments: Int, val pinned: Boolean, val type: PrLabel?, val children: Pair<Int, Int>, val blocked: Boolean,
     /** The pull requests that close it. */
     val pulls: List<OpenPullRequest>,
+    /** The fields of its organization that it has, and what they say. */
+    val parent: IssueLink? = null, val fields: Map<String, String> = emptyMap(),
 ) {
     companion object {
         internal fun parse(node: JsonObject): IssueRow? = IssueRow(
@@ -71,7 +73,16 @@ data class IssueRow(
             node.obj("subIssuesSummary").let { (it?.int("completed") ?: 0) to (it?.int("total") ?: 0) },
             (node.obj("issueDependenciesSummary")?.int("blockedBy") ?: 0) > 0,
             node.nodes("closedByPullRequestsReferences").mapNotNull { OpenPullRequests.parseNode(it, null) },
+            node.obj("parent")?.let(IssueLink::parse), node.nodes("issueFieldValues").mapNotNull(::field).toMap(),
         )
+
+        /** `Priority` and `High`. */
+        private fun field(node: JsonObject): Pair<String, String>? {
+            val name = node.obj("field")?.string("name") ?: return null
+            val value = (node["text"] as? JsonPrimitive ?: node["number"] as? JsonPrimitive ?: node["date"] as? JsonPrimitive)?.content
+                ?: (node["options"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.string("name") }?.joinToString()
+            return value?.takeIf { it.isNotEmpty() && it != "null" }?.let { name to it }
+        }
 
         internal fun label(node: JsonObject): PrLabel? = node.string("name")?.let { PrLabel(it, node.string("color").orEmpty()) }
     }
@@ -235,12 +246,14 @@ enum class IssueView(val words: String, val needsStatuses: Boolean = false) {
         /** What GitHub is asked for in [view], with the words [text]. */
         fun search(repo: GitHubRepo, view: IssueView, text: String): String {
             // Whoever writes a state wants that one, in any view.
-            val own = if (STATE.containsMatchIn(text)) view.words.replace(Regex("state:(open|closed)"), "") else view.words
-            val order = if ("sort:" in own || Regex("(^|\\s)sort:").containsMatchIn(text)) "" else "sort:created-desc"
-            return listOf(base(repo), own, text, order).joinToString(" ").trim().replace(Regex("\\s+"), " ")
+            val states = IssueSearch.has(text, "state") || IssueSearch.has(text, "reason") || IssueSearch.words(text).any { it.lowercase() in setOf("is:open", "is:closed") }
+            val own = (if (states) view.words.replace(Regex("state:(open|closed)"), "") else view.words)
+                .let { if (IssueSearch.has(text, "sort")) IssueSearch.with(it, "sort", null) else it }
+            val order = if (IssueSearch.has("$own $text", "sort")) "" else "sort:created-desc"
+            return listOf(base(repo), own, IssueSearch.within(text), order).joinToString(" ").trim().replace(Regex("\\s+"), " ")
         }
 
-        private val STATE = Regex("(^|\\s)(state:|is:open|is:closed)", RegexOption.IGNORE_CASE)
+        fun of(name: String?): IssueView? = entries.firstOrNull { it.name == name }
     }
 }
 

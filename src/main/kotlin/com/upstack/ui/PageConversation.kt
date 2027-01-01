@@ -240,7 +240,7 @@ internal class PageConversation(private val page: ConversationHost) {
     private fun menu(entry: Entry, quote: () -> Unit): List<MenuItem> = listOfNotNull(
         MenuItem(message("page.menu.link"), Help(message("help.page.menu.link", entry.url)), AllIcons.Actions.Copy) { copy(entry.url) },
         MenuItem(message("page.menu.markdown"), Help(message("help.page.menu.markdown")), AllIcons.Actions.Copy) { copy(entry.body) },
-        MenuItem(message("page.menu.quote"), Help(message("help.page.menu.quote")), AllIcons.General.Balloon, quote),
+        MenuItem(message("page.menu.quote"), Help(message("help.page.menu.quote")), AllIcons.General.Balloon, run = quote),
         if (entry.canEdit) MenuItem(message("page.menu.edit"), Help(message("help.page.menu.edit"),
             listOf(Help.gh(GhCommands.editComment(page.target.github, entry.kind, entry.id, "BODY")))), AllIcons.Actions.Edit) { page.edits.start(entry.kind, entry.id, entry.body) } else null,
         MenuItem(message("page.open.github"), Help(message("help.page.open", entry.url)), AllIcons.Ide.External_link_arrow) { BrowserUtil.browse(entry.url) },

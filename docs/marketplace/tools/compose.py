@@ -483,6 +483,18 @@ def _():
         shot("33-issues", lx, ly, lw, lh, s=min(1.0, col / lw), left=right, top=330)
 
 
+
+# 17 --------------------------------------------------------------- finding them
+@slide("17-find-any-issue", glow=(PURPLE, GREEN))
+def _():
+    x, y, w, h = island(name="issues-window")
+    s = (W - 2 * M - 40) / 2 / w
+    high = min(h, (H - 210) / s)
+    return header_center("Find any issue", "Every filter GitHub has, completed as you write. Keep your searches as views, and group what they find.") + \
+        shot("36-issues-complete", x, y, w, high, s=s, left=M, top=200) + \
+        shot("37-issues-views", x, y, w, high, s=s, left=M + w * s + 40, top=200)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])
     for name, kw, fn in SLIDES:

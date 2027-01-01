@@ -104,6 +104,11 @@ is approved, why did the rebase stop.
 - The **Issues** tab lists the issues of the repository: open and closed with their counts, the pinned ones first, and views
   such as *Assigned to me*, *Without a pull request* or *Recently updated*. GitHub runs the search, over all of them. Type `#12`
   and press Enter to open that issue or pull request.
+- **The search completes itself** as you write, with every filter GitHub has for issues and the values of your repository:
+  labels, people, milestones, types, statuses, projects, teams, fields, dates, other issues. Down shows them all, Tab takes one.
+  A filter that GitHub does not have is named, instead of an empty list.
+- **Filters, order and groups with a click.** What you choose is written in the search, and what you write shows in the filters.
+  Save the result as a view with a name, or copy it as a GitHub search.
 - Double-click one to open it in its own editor tab: description, comments, everything that happened, the pull requests that
   close it, its parent, its sub-issues and what blocks it. Comment, edit, close or reopen it there.
 - **Tick the checks where you read them**, in issues and pull requests. The text is read again right before and only that check
@@ -111,6 +116,8 @@ is approved, why did the rebase stop.
 - `#12`, `GH-12`, `owner/repo#12` and GitHub addresses open in the IDE. Hover them for their title and state.
 
 ![The Issues tab with seven open issues, their status, labels and sub-issues; next to it, the editor tab of issue #470, Refunds in any currency: in progress, with a list of checks, two of them ticked, and on the right its assignees, labels, sub-issues and the pull requests that close it](docs/marketplace/16-issues-without-the-browser.png)
+
+![The Issues tab grouped by status, with the labels of the repository offered under the search while label: is being written; next to it, the menu of views with the ready-made ones, one saved by the user, Save This View and Copy as GitHub Search](docs/marketplace/17-find-any-issue.png)
 
 ### Start a stack, add layers
 

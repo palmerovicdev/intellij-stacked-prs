@@ -21,6 +21,8 @@ import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import javax.accessibility.AccessibleContext
+import javax.accessibility.AccessibleRole
 import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JComponent
@@ -47,6 +49,9 @@ internal class FilterChip<T : Any>(
     private var selected = -1
     private var popup: JBPopup? = null
     private var closedAt = 0L
+
+    /** What pressing it does, instead of opening its list ([openList]): for values that are read first, or a menu. */
+    var onPress: (() -> Unit)? = null
 
     init {
         isOpaque = false
@@ -88,6 +93,15 @@ internal class FilterChip<T : Any>(
         refreshSize()
     }
 
+    /** Has these items now, with [chosen], and tells nobody. */
+    fun show(all: List<T>, chosen: T) {
+        val before = current()
+        items.clear()
+        items += all
+        selected = items.indexOf(chosen)
+        if (current() != before) refreshSize()
+    }
+
     var selectedIndex: Int
         get() = selected
         set(value) {
@@ -109,6 +123,20 @@ internal class FilterChip<T : Any>(
     fun addActionListener(listener: ActionListener) {
         listeners += listener
     }
+
+    /** What a screen reader says: what the chip shows, and the name of its filter if it was given. */
+    override fun getAccessibleContext(): AccessibleContext {
+        if (accessibleContext == null) accessibleContext = object : AccessibleJComponent() {
+            override fun getAccessibleRole(): AccessibleRole = AccessibleRole.COMBO_BOX
+            override fun getAccessibleName(): String? = listOfNotNull(super.getAccessibleName(), shownText).distinct().joinToString(": ").ifEmpty { null }
+        }
+        return accessibleContext
+    }
+
+    internal val shownText: String? get() = current()?.second
+
+    /** As with the mouse. */
+    internal fun press() = toggle()
 
     private fun current(): Pair<Icon, String>? = selectedItem?.let(shown)
 
@@ -154,6 +182,11 @@ internal class FilterChip<T : Any>(
         if (open != null && open.isVisible) return open.cancel()
         // The press that closed the popup (a click outside it) must not open it again.
         if (System.nanoTime() - closedAt < 250_000_000L) return
+        onPress?.invoke() ?: openList()
+    }
+
+    fun openList() {
+        if (!isShowing) return
         val choices = items.toList()
         val chooser = JBPopupFactory.getInstance().createPopupChooserBuilder(choices)
             .setRenderer(listCellRenderer<T> {

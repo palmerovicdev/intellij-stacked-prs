@@ -11,6 +11,7 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.NamedColorUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.stack.IssueRow
+import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.event.MouseEvent
 import javax.swing.JComponent
@@ -21,9 +22,20 @@ import javax.swing.ListCellRenderer
 /** The cards of the issues, as wide as the window: measured again when it changes. */
 internal class IssueCards(private val rows: CollectionListModel<IssueRow>) : JBList<IssueRow>(rows) {
     private var measuredWidth = -1
+    /** What each group says over its first issue, by the identifier of that one. */
+    var headings: Map<String, String> = emptyMap()
 
     init {
-        cellRenderer = IssueRowRenderer()
+        val renderer = IssueRowRenderer()
+        cellRenderer = ListCellRenderer<IssueRow> { list, row, index, selected, focus ->
+            val card = renderer.getListCellRendererComponent(list, row, index, selected, focus)
+            val heading = headings[row.id] ?: return@ListCellRenderer card
+            JPanel(BorderLayout()).apply {
+                background = RenderingUtil.getBackground(list, false)
+                add(hint(heading).apply { font = JBFont.label().asBold(); border = JBUI.Borders.empty(10, 10, 4, 10) }, BorderLayout.NORTH)
+                add(card, BorderLayout.CENTER)
+            }
+        }
         setExpandableItemsEnabled(false)
         toolTipText = ""
     }
