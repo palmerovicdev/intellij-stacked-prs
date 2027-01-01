@@ -111,6 +111,7 @@ intellijPlatform {
               <li><b>Delete the lists kept on disk</b> in <i>Settings | Version Control | Upstack</i>, which says how much they take.</li>
               <li><b>Each action has one name,</b> and the checks have the same icons everywhere. <i>Open on GitHub</i> is in the page of a pull request too.</li>
               <li><b>An empty list says why</b> in its center, and the repository is only asked for when there are several.</li>
+              <li><b>Show Layer Changes no longer holds the IDE</b> while git starts, and the settings say at once when a refresh is too frequent.</li>
             </ul>
             <h3>0.29.0 &mdash; Review only what is new</h3>
             <ul>

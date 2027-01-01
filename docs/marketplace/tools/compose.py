@@ -267,9 +267,9 @@ def _():
     after = legend((("Drafts", "push every layer, new pull requests as drafts"),
                     ("Ready", "the whole stack ready for review, after a preview"),
                     ("A layer", "publish one layer from its own menu")), M, 400, text_w)
-    return header_side("Publish the stack your way",
+    return header_side("Publish the stack<br>your way",
                        "Choose layer by layer which pull requests are ready for review, and give the new ones "
-                       "a title and a description.", M, text_w, 210, title_lines=1, after=after) + \
+                       "a title and a description.", M, text_w, 190, after=after) + \
         dialog("07-publish", "Publish Stack", s, left, top)
 
 

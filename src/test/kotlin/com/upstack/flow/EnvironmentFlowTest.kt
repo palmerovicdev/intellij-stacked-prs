@@ -1,21 +1,32 @@
 package com.upstack.flow
 
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.ui.ComponentValidator
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.ui.JBIntSpinner
+import com.intellij.util.ui.UIUtil
+import com.upstack.UpstackBundle.message
 import com.upstack.actions.StackFlows
 import com.upstack.gh.EnvironmentReport
 import com.upstack.gh.GhCli
+import com.upstack.gh.GhOutputSink
 import com.upstack.gh.GhResult
 import com.upstack.gh.LoginPrompt
 import com.upstack.gh.StackExtension
 import com.upstack.gh.StacksSupport
 import com.upstack.gh.Tool
 import com.upstack.gh.VersionStatus
+import com.upstack.settings.UpstackConfigurable
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.StackState
 import com.upstack.ui.stack.EnvironmentPanel
 import com.upstack.ui.stack.LoginDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.swing.SwingUtilities
 
 /**
  * P4: lo que el plugin necesita para funcionar (gh, su sesion, gh-stack, pilas en el repositorio),
@@ -63,6 +74,32 @@ class EnvironmentFlowTest : FlowTestCase() {
         assertEquals("github.com", report.loginHost)
         // Solo lee.
         assertEquals(listOf(listOf("--version"), listOf("auth", "status", "--json", "hosts")), gh.writes())
+    }
+
+    fun `test a command never starts on the thread of the interface, whoever asks`() {
+        respondBasics()
+        val onInterface = CopyOnWriteArrayList<Boolean>()
+        val sink = object : GhOutputSink {
+            override fun started(workDir: Path, command: String) { onInterface += SwingUtilities.isEventDispatchThread() }
+            override fun output(text: String) = Unit
+            override fun finished(exitCode: Int) = Unit
+        }
+        val job = service.launch { withContext(Dispatchers.EDT) { GhCli.run(repoDir, listOf("--version"), sink) } }
+        awaitIdle(job)
+        assertEquals(listOf(false), onInterface)
+    }
+
+    fun `test the settings say that a refresh is too frequent while it is written`() {
+        onEdt<Unit> {
+            val panel = UpstackConfigurable(project).createPanel()
+            panel.registerValidators(testRootDisposable)
+            val spinner = UIUtil.findComponentsOfType(panel, JBIntSpinner::class.java).first { it.max == UpstackSettings.MAX_REFRESH_INTERVAL }
+            fun problem() = ComponentValidator.getInstance(spinner).map { it.validationInfo?.message }.orElse(null)
+            spinner.number = 5
+            assertEquals(message("settings.refresh.short", UpstackSettings.MIN_REFRESH_INTERVAL), problem())
+            spinner.number = 0
+            assertNull(problem())
+        }
     }
 
     fun `test a repository where stacks are not enabled says so`() {

@@ -99,7 +99,7 @@ is approved, why did the rebase stop.
 
 ![The Changes tab of pull request #482: its two files with their state and lines, one of them viewed, and the two-column diff of payment-service.ts with a comment under its line that waits for the review, and the banner that says so](docs/marketplace/15-review-the-changes.png)
 
-![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
+![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the issue that closes, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
 
 ### Issues, without the browser
 
@@ -130,7 +130,7 @@ is approved, why did the rebase stop.
   changes, so nobody's edit is lost.
 - `#12`, `GH-12`, `owner/repo#12` and GitHub addresses open in the IDE. Hover them for their title and state.
 
-![The Issues tab with seven open issues, their status, labels and sub-issues; next to it, the editor tab of issue #470, Refunds in any currency: in progress, with a list of checks, two of them ticked, and on the right its assignees, labels, sub-issues and the pull requests that close it](docs/marketplace/16-issues-without-the-browser.png)
+![The Issues tab with seven open issues, their status, labels and sub-issues; next to it, the editor tab of issue #470, Refunds in any currency: in progress, with a list of checks, two of them ticked, and on the right its assignees, labels, sub-issues and the issue it blocks](docs/marketplace/16-issues-without-the-browser.png)
 
 ![The Issues tab grouped by status, with the labels of the repository offered under the search while label: is being written; next to it, the menu of views with the ready-made ones, one saved by the user, Save This View and Copy as GitHub Search](docs/marketplace/17-find-any-issue.png)
 
@@ -138,7 +138,7 @@ is approved, why did the rebase stop.
 
 ![The Work tab of issue #470 with its two pull requests, which are layers of one stack, and which one closes it when it is merged; next to it, the Start Work window with a new layer, the proposed name of its branch, and the gh stack add command](docs/marketplace/19-from-issue-to-stack.png)
 
-![The page of issue #470 with its sub-issues, the issue it blocks and the button to relate it to another one; next to it, the window that makes a stack from its sub-issues, with a layer for each one, its branch and the buttons that move it](docs/marketplace/20-relate-issues.png)
+![The page of issue #470 with its sub-issues and the issue it blocks; next to it, the window that makes a stack from its sub-issues, with a layer for each one, its branch and the buttons that move it](docs/marketplace/20-relate-issues.png)
 
 ![The Issues tab with three issues selected and a bar over the list that says 3 selected, Change, Select All and Select None; next to it, the window of the labels of the repository, each with its color and how many issues and pull requests use it](docs/marketplace/21-several-at-once.png)
 
@@ -160,7 +160,7 @@ is approved, why did the rebase stop.
 
 ### Publish the stack your way
 
-![The Publish Stack dialog: two new pull requests with an editable title and description, refunds/audit-log left as a draft and refunds/refund-dialog checked ready for review, the three existing ones ready, and the gh stack submit, gh pr edit and gh pr ready commands it will run](docs/marketplace/04-publish-your-way.png)
+![The Publish Stack dialog: two new pull requests with an editable title and description, refunds/audit-log left as a draft and refunds/refund-dialog checked ready for review, the issues they close, and the gh stack submit, gh pr edit and gh pr ready commands it will run](docs/marketplace/04-publish-your-way.png)
 
 - **Publish Stack…**: layer by layer, choose which pull requests end up **ready for review**
   and which stay **drafts**, and give the new ones a title (proposed from the branch name)
@@ -250,7 +250,7 @@ is approved, why did the rebase stop.
 
 ### Merge or close the stack
 
-![The Merge Stack dialog merging up to #482: refunds/money-type and refunds/currency-conversion merge and the layers above stay, a note that #484 is a draft, the squash, merge commit and rebase methods and the gh stack merge 482 --yes --squash command; next to it, Close Stack with checkboxes to unstack it on GitHub, close its four pull requests with a comment and delete its remote and local branches, and the commands in order](docs/marketplace/08-merge-or-close-the-stack.png)
+![The Merge Stack dialog merging up to #482: refunds/money-type and refunds/currency-conversion merge and the layers above stay, a note that #484 is a draft and another with the issue that closes, the squash, merge commit and rebase methods and the gh stack merge 482 --yes --squash command; next to it, Close Stack with checkboxes to unstack it on GitHub, close its four pull requests with a comment and delete its remote and local branches, and the commands in order](docs/marketplace/08-merge-or-close-the-stack.png)
 
 - **Merge Stack…** and, from a layer, **Merge Up to Here…** use GitHub's atomic stack merge
   (`gh stack merge`): that pull request and every one below it are merged together, **or
@@ -274,7 +274,7 @@ is approved, why did the rebase stop.
 
 ### Every option says what it runs
 
-![A layer's right-click menu with Check Out Branch, Show Layer Changes, Open Pull Request in Browser, Copy Pull Request Link and Rebase Upstack from Here, whose tooltip explains what it does and shows git checkout refunds/currency-conversion and gh stack rebase --upstack --no-trunk](docs/marketplace/09-every-option-explains-itself.png)
+![A layer's right-click menu with Check Out Branch, Open Pull Request, Show Layer Changes, Show Pull Request Changes, Show Review Threads, Open on GitHub, Show Checks, Copy Pull Request Link and Rebase Upstack from Here, whose tooltip explains what it does and shows git checkout refunds/currency-conversion and gh stack rebase --upstack --no-trunk](docs/marketplace/09-every-option-explains-itself.png)
 
 - **Hover anything** (toolbar buttons, menu items, banner buttons, dialog options) to see
   what it does **and the exact commands**, with your real branch and pull request.

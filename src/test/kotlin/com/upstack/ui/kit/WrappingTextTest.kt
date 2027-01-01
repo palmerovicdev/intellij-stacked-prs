@@ -2,6 +2,7 @@ package com.upstack.ui.kit
 
 import com.intellij.icons.AllIcons
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.ui.components.JBTextArea
 
 /**
  * Antes de que el dialogo reparta el ancho, el area de texto recibe un ancho negativo (el del
@@ -27,5 +28,12 @@ class WrappingTextTest : BasePlatformTestCase() {
         text.doLayout()
         val line = text.getFontMetrics(text.font).height
         assertTrue("asked for ${text.preferredSize.height}px at 200px", text.preferredSize.height >= 3 * line)
+    }
+
+    fun `test notes one under another start their text in the same column, whatever the size of their icon`() {
+        val starts = listOf(AllIcons.General.Information, IssueIcon(StackColors.READY)).map { icon ->
+            WrappingText(note, icon).apply { setSize(300, 60); doLayout() }.components.single { it is JBTextArea }.x
+        }
+        assertEquals(starts.first(), starts.last())
     }
 }

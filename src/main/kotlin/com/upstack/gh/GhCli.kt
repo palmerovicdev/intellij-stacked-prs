@@ -11,6 +11,8 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.SystemInfo
 import com.upstack.settings.UpstackSettings
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.coroutines.cancellation.CancellationException
@@ -127,6 +129,7 @@ object GhCli {
 
     /**
      * Ejecuta `gh args` (o `git args`) en [workDir]. Cancelar la corrutina mata el proceso.
+     * Nunca lo arranca en el hilo de la interfaz, lo llame quien lo llame.
      * [executable]: en vez del de los ajustes o el PATH, para comprobar una ruta sin aplicar.
      *
      * @throws GhNotFoundException si no hay ejecutable.
@@ -137,7 +140,7 @@ object GhCli {
         sink: GhOutputSink? = null,
         tool: Tool = Tool.GH,
         executable: Path? = null,
-    ): GhResult {
+    ): GhResult = withContext(Dispatchers.IO) {
         val binary = executable ?: locate(tool) ?: throw GhNotFoundException(tool)
         val commandLine = GeneralCommandLine(listOf(binary.toString()) + args)
             .withWorkingDirectory(workDir)
@@ -148,7 +151,7 @@ object GhCli {
         val handler = try {
             KillableProcessHandler(commandLine)
         } catch (e: ExecutionException) {
-            return GhResult(args, -1, "", e.message ?: e.toString())
+            return@withContext GhResult(args, -1, "", e.message ?: e.toString())
         }
 
         sink?.started(workDir, GhCommands.display(args, tool))
@@ -178,6 +181,6 @@ object GhCli {
             throw e
         }
         sink?.finished(code)
-        return GhResult(args, code, stdout.toString(), stderr.toString())
+        GhResult(args, code, stdout.toString(), stderr.toString())
     }
 }

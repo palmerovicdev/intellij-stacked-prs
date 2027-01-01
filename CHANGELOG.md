@@ -15,6 +15,8 @@ Cada versión, con lo que trae. La regla de versiones está en
 - **Cada acción se llama igual en todas partes**: *Open on GitHub*, *Mark ready for review*. Los checks tienen los mismos iconos en todas
   las vistas, y los datos de un PR, el mismo orden en la pila y en la lista. *Open on GitHub* está también en la página.
 - **Si no hay repositorio, remoto o PRs que enseñar**, se dice en el centro de la lista. Con un solo repositorio no sale su selector.
+- ***Show Layer Changes* ya no frena el IDE** al arrancar git, y los ajustes avisan mientras escribes si el refresco es demasiado
+  frecuente.
 - **Por dentro**: la interfaz está repartida en paquetes, las dos listas y los dos diálogos de fusionar comparten su código, y el servicio
   de pilas se divide en escrituras, rebase y entorno.
 

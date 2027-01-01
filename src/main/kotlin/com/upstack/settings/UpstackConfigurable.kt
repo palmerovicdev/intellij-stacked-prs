@@ -121,6 +121,8 @@ class UpstackConfigurable(private val project: Project) : BoundConfigurable(mess
                 // De 10 en 10 con las flechas; lo que se escriba entre 1 y 9 no se acepta (0 apaga).
                 spinner(0..UpstackSettings.MAX_REFRESH_INTERVAL, UpstackSettings.MIN_REFRESH_INTERVAL)
                     .bindIntValue(settings::refreshIntervalSeconds)
+                    // A text field says by itself when to check what it has; a spinner does not.
+                    .apply { validationRequestor { check -> component.addChangeListener { check() } } }
                     .validationOnInput { spinner ->
                         if (spinner.number in 1 until UpstackSettings.MIN_REFRESH_INTERVAL) {
                             error(message("settings.refresh.short", UpstackSettings.MIN_REFRESH_INTERVAL))

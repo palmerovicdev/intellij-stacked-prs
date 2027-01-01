@@ -21,7 +21,6 @@ import java.awt.event.ComponentEvent
 import javax.swing.Icon
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 
 /**
@@ -82,7 +81,7 @@ internal open class WrappingText(
                 }
             })
         }
-        icon?.let { add(JLabel(it).apply { verticalAlignment = SwingConstants.TOP }, BorderLayout.WEST) }
+        icon?.let { add(Mark(it), BorderLayout.WEST) }
         add(area, BorderLayout.CENTER)
         // El foco solo llega con el raton, para copiar.
         isFocusTraversalPolicyProvider = true
@@ -98,6 +97,12 @@ internal open class WrappingText(
         if (height > window.height) window.setSize(window.width, height)
     }
 
+    /** El icono, centrado en el ancho de los de la plataforma: el texto de las notas seguidas empieza en la misma columna. */
+    private class Mark(icon: Icon) : JLabel(icon, CENTER) {
+        init { verticalAlignment = TOP }
+        override fun getPreferredSize(): Dimension = super.getPreferredSize().apply { width = maxOf(width, JBUI.scale(ICON_WIDTH)) }
+    }
+
     private object NoTabStops : FocusTraversalPolicy() {
         override fun getComponentAfter(root: Container, component: Component): Component? = null
         override fun getComponentBefore(root: Container, component: Component): Component? = null
@@ -108,6 +113,7 @@ internal open class WrappingText(
 
     private companion object {
         const val MIN_WIDTH = 80
+        const val ICON_WIDTH = 16
     }
 }
 
