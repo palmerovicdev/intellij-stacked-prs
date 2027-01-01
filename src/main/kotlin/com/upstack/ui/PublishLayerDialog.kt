@@ -14,8 +14,10 @@ import com.upstack.stack.GitHubRepo
 import com.upstack.stack.PrFile
 import com.upstack.stack.PrText
 import com.upstack.stack.PublishPlans
+import com.upstack.stack.PublishedLayer
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackSnapshot
+import com.upstack.stack.TiedIssue
 import java.nio.file.Path
 import javax.swing.JComponent
 
@@ -36,17 +38,24 @@ internal class PublishLayerDialog(
     private val checkouts: Checkouts,
     /** La raiz del repositorio, donde esta el md de la capa (`.upstack/<rama>.md`). */
     root: Path? = null,
+    /** Las capas que ya tienen PR, desde abajo, y los issues que se sabe que son de alguna (ver [PublishIssues]). */
+    published: List<PublishedLayer> = emptyList(),
+    known: List<TiedIssue> = emptyList(),
 ) : DialogWrapper(project) {
 
     internal val editor = PrTextEditor(
         project, proposal, layer.branch, proposal.body, root?.let { PrFile.path(it, layer.branch) }, 6,
-        onOpen = { close(OPEN_EXIT_CODE) },
+        onOpen = { close(OPEN_EXIT_CODE) }, issue = { issues?.issueOf(layer.branch) },
     )
+    internal val issues: PublishIssues? = github?.let { own ->
+        val with = published.mapTo(HashSet()) { it.branch } + PublishPlans.unpublishedBelow(snapshot, layer).map { it.branch } + layer.branch
+        PublishIssues(project, own, snapshot.layers.map { it.branch }.filter { it in with }, published, listOf(layer.branch), known, disposable)
+    }
     private val below = PublishPlans.unpublishedBelow(snapshot, layer)
     private val above = PublishPlans.unpublishedAbove(snapshot, layer)
     private val preview = CommandPreview()
 
-    val text: PrText get() = editor.text
+    val text: PrText get() = editor.text.let { it.copy(body = issues?.written(layer.branch, it.body) ?: it.body) }
 
     /** Se cerro con *Open in Editor*: nada se publica y el md se abre en el IDE (ver [openFile]). */
     val openedFile: Boolean get() = exitCode == OPEN_EXIT_CODE
@@ -57,6 +66,7 @@ internal class PublishLayerDialog(
         title = message(if (ready) "publish.layer.title.ready" else "publish.layer.title.draft", layer.branch)
         setOKButtonText(message(if (ready) "publish.layer.ok.ready" else "publish.layer.ok.draft"))
         editor.onChange(::update)
+        issues?.onChange(::update)
         init()
         update()
     }
@@ -76,6 +86,7 @@ internal class PublishLayerDialog(
                     .align(AlignX.FILL).resizableColumn()
             }
         }
+        issues?.let { row(message("publish.issues")) { cell(it.component).align(AlignX.FILL).resizableColumn() }.topGap(TopGap.SMALL) }
         row { cell(preview).align(AlignX.FILL).resizableColumn() }.topGap(TopGap.SMALL)
     }
 
@@ -85,7 +96,7 @@ internal class PublishLayerDialog(
     public override fun doValidate(): ValidationInfo? = editor.problem?.let { ValidationInfo(it, editor.focusTarget) }
 
     private fun update() {
-        preview.showLines(Help.of(PublishPlans.layerPlan(snapshot, layer, text, ready, github, checkouts).calls))
+        preview.showLines(Help.of(PublishPlans.layerPlan(snapshot, layer, text, ready, github, checkouts).calls + issues?.rewrites.orEmpty().map { it.edit("…") }))
     }
 
     private companion object {

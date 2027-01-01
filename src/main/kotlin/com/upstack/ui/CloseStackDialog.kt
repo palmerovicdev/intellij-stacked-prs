@@ -13,7 +13,10 @@ import com.intellij.ui.dsl.builder.panel
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.UIUtil
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.LeftWithout
 import com.upstack.gh.GhCommands
+import com.upstack.gh.IssueChange
+import com.upstack.gh.IssueCommands
 import com.upstack.stack.CloseChoice
 import com.upstack.stack.ClosePlans
 import com.upstack.stack.CloseTargets
@@ -33,6 +36,8 @@ internal class CloseStackDialog(
     project: Project,
     private val stack: String,
     private val targets: CloseTargets,
+    /** The issues whose work goes away with it. */
+    private val left: LeftWithout? = null,
 ) : DialogWrapper(project) {
 
     private val defaults = CloseChoice.defaults(targets)
@@ -43,7 +48,14 @@ internal class CloseStackDialog(
     private val remoteBox = JBCheckBox(message("close.remote", targets.remote.orEmpty(), targets.remoteBranches.size), defaults.deleteRemote)
     private val remoteNote = WrappingText(textColor = UIUtil.getContextHelpForeground())
     private val deleteLocalBox = JBCheckBox(message("close.delete.local", targets.localBranches.size), defaults.deleteLocal)
+    /** Off: others may go on with them. */
+    internal val backBox = JBCheckBox(message("close.issues.back", left?.status?.name.orEmpty()))
+    internal val leaveBox = JBCheckBox(message("close.issues.leave"))
     private val preview = CommandPreview()
+
+    /** What is done with the issues that are left without work. */
+    data class Back(val toBeDone: Boolean, val leave: Boolean)
+    val back: Back get() = Back(backBox.isSelected, leaveBox.isSelected)
 
     val choice: CloseChoice
         get() = CloseChoice(
@@ -66,6 +78,10 @@ internal class CloseStackDialog(
             remoteBox.showHelp(Help(message("help.close.remote", remote), listOf("git push $remote --delete BRANCH…")))
         }
         deleteLocalBox.showHelp(Help(message("help.close.delete.local"), listOfNotNull(targets.leave?.let(Help::git), "git branch -D BRANCH…")))
+        left?.issues?.firstOrNull()?.let { one ->
+            left.status?.let { backBox.showHelp(Help(message("help.close.issues.back"), listOf(Help.gh(IssueCommands.setStatus(left.github, one.id, it.id))))) }
+            leaveBox.showHelp(Help(message("help.close.issues.leave"), listOf(Help.gh(IssueCommands.edit(one.url, IssueChange(removePeople = listOf("@me")))))))
+        }
         listOf(githubBox, closeBox, remoteBox, deleteLocalBox).forEach { it.addActionListener { update() } }
         commentField.document.addDocumentListener(object : DocumentAdapter() {
             override fun textChanged(e: DocumentEvent) = update()
@@ -106,6 +122,13 @@ internal class CloseStackDialog(
                 if (targets.unpushed.isNotEmpty()) {
                     row { note(message("close.unpushed", targets.unpushed.joinToString(", "), targets.remote ?: "—"), AllIcons.General.Warning) }
                 }
+            }
+        }
+        if (left != null) {
+            row { cell(WrappingText(message("close.issues", left.issues.joinToString(", ") { it.named }), IssueIcon(StackColors.READY))).align(AlignX.FILL).resizableColumn() }.topGap(TopGap.SMALL)
+            indent {
+                if (left.status != null) row { cell(backBox) }
+                row { cell(leaveBox) }
             }
         }
         targets.keptCheckedOut?.let { branch ->

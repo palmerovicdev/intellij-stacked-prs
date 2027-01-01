@@ -28,6 +28,8 @@ internal class DeleteLayerDialog(
     private val layerExists: Boolean,
     /** El remoto donde git sabe que esta la rama, o null. */
     private val remote: String?,
+    /** The issues it is for, or null. */
+    private val issues: String? = null,
 ) : DialogWrapper(project) {
 
     private val localBox = JBCheckBox(message("delete.layer.local", layer.branch), true)
@@ -41,6 +43,8 @@ internal class DeleteLayerDialog(
             deleteOn = remote?.takeIf { remoteBox.isSelected },
             layerExists = layerExists,
         )
+
+    val deletesBranch: Boolean get() = layerExists && localBox.isSelected
 
     init {
         title = message("delete.layer.title", layer.branch)
@@ -59,6 +63,7 @@ internal class DeleteLayerDialog(
         if (checkouts.here == layer.branch) {
             row { cell(WrappingText(message("delete.layer.leave", snapshot.parentOf(layer)), AllIcons.General.Information)).align(AlignX.FILL).resizableColumn() }
         }
+        if (issues != null) row { cell(WrappingText(message("delete.layer.issues", issues), IssueIcon(StackColors.READY))).align(AlignX.FILL).resizableColumn() }
         if (layerExists) row { cell(localBox) }.topGap(TopGap.SMALL)
         if (remote != null) row { cell(remoteBox) }
         row { cell(preview).align(AlignX.FILL).resizableColumn() }.topGap(TopGap.SMALL)

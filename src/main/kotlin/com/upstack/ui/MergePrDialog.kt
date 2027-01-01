@@ -5,8 +5,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBRadioButton
-import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
@@ -15,6 +15,7 @@ import com.upstack.stack.ChecksState
 import com.upstack.stack.GhCall
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeSettings
+import com.upstack.stack.OnMerge
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.ReviewDecision
 import java.awt.BorderLayout
@@ -35,6 +36,8 @@ internal class MergePrDialog(
     private val settings: MergeSettings?,
     lastMethod: MergeMethod?,
     private val calls: (Choice) -> List<GhCall>,
+    /** What it does to the issues. */
+    private val onMerge: OnMerge,
 ) : DialogWrapper(project) {
 
     /** [method]: null with a merge queue, which uses its own. */
@@ -76,6 +79,7 @@ internal class MergePrDialog(
         val included = layers.asReversed().map { WrappingText("#${it.number} ${it.title}", AllIcons.Vcs.Merge) }
         val notes = buildList {
             warnings().takeIf { it.isNotEmpty() }?.let { add(WrappingText(it, AllIcons.General.Warning)) }
+            textOf(onMerge).takeIf { it.isNotEmpty() }?.let { add(WrappingText(it, IssueIcon(StackColors.READY))) }
             if (queue) add(WrappingText(message("merge.queue", trunk), AllIcons.General.Information))
             else if (settings == null) add(WrappingText(message("merge.settings.unknown"), AllIcons.General.Information))
         }

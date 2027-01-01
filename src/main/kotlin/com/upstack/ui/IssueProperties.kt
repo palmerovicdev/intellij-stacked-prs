@@ -90,14 +90,14 @@ internal class IssueProperties(private val project: Project, private val repo: G
      * Asks for issues by their words, their number or their address. [except]: the addresses that cannot be. null when none was
      * chosen. [commandOf]: what accepting runs, with the address of each one.
      */
-    suspend fun issues(title: String, single: Boolean, except: Set<String>, commandOf: (List<String>) -> List<String>): List<IssueLink>? {
+    suspend fun issues(title: String, single: Boolean, except: Set<String>, commandOf: ((List<String>) -> List<String>)?): List<IssueLink>? {
         val seen = HashMap<String, IssueLink>()
         fun choice(link: IssueLink): Choice {
             val name = (link.repository?.takeIf { !it.equals("${repo.owner}/${repo.name}", ignoreCase = true) }.orEmpty()) + "#${link.number}"
             seen[name] = link
             return Choice(name, "", "${link.title} · ${link.state.text}")
         }
-        val chosen = show(title, emptyList(), emptySet(), single, { names -> commandOf(names.map { seen[it]?.url ?: it }) }) { text ->
+        val chosen = show(title, emptyList(), emptySet(), single, commandOf?.let { command -> { names -> command(names.map { seen[it]?.url ?: it }) } }) { text ->
             val read = withContext(Dispatchers.IO) { ask { look(text) } }
             if (read is IssueRead.Failure) failed(read.message)
             (read as? IssueRead.Success)?.value.orEmpty().filter { it.url !in except }.map(::choice)

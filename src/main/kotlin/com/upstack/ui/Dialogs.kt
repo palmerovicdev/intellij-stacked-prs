@@ -40,6 +40,8 @@ import com.upstack.gh.LayerCommit
 import com.upstack.gh.Staging
 import com.upstack.stack.AddBranch
 import com.upstack.stack.AddBranchKind
+import com.upstack.stack.GitHubRepo
+import com.upstack.stack.IssueLink
 import com.upstack.stack.LayerPlans
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.Plan
@@ -57,14 +59,13 @@ import java.awt.Dimension
 import java.awt.FocusTraversalPolicy
 import java.awt.Font
 import java.awt.KeyboardFocusManager
+import java.awt.Rectangle
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
-import java.awt.Rectangle
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.JTextField
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
@@ -223,7 +224,11 @@ internal class InitStackDialog(
     private val from: Position = Position(repository.currentBranchName, repository.currentRevision),
     /** Las ramas del proyecto que se autocompletan en el campo de capas (ver [StackPlans.initSuggestions]). */
     internal val suggestions: List<AddBranch> = emptyList(),
+    github: GitHubRepo? = null,
 ) : DialogWrapper(project) {
+
+    internal val pick = IssuePick(project, github, "feat/", disposable) { name -> branchesField.text = name }
+    val issue: IssueLink? get() = pick.issue
 
     private val byName = suggestions.associateBy { it.name }
     private val localBranches = repository.branches.localBranches.map { it.name }.toSet()
@@ -312,6 +317,7 @@ internal class InitStackDialog(
         row(message("init.branches")) {
             cell(branchesField).align(AlignX.FILL).comment(message("init.branches.comment"))
         }
+        row("") { cell(pick.component) }
         // Etiqueta vacia: la vista previa queda en la columna de los campos.
         row("") {
             cell(stackPreview).align(AlignX.FILL)
@@ -373,7 +379,7 @@ internal class InitStackDialog(
     }
 
     /** Icono de rama y, en gris, el remoto de las que solo estan alli o «current». Locales y remotas, separadas. */
-    private class BaseOptionRenderer(
+    internal class BaseOptionRenderer(
         combo: JComponent,
         private val current: String?,
         // Collection y no List: dentro de la clase, List es GroupedElementsRenderer.List.
@@ -401,10 +407,10 @@ internal class InitStackDialog(
         }
     }
 
-    private companion object {
-        val WHITESPACE = Regex("\\s+")
+    internal companion object {
+        private val WHITESPACE = Regex("\\s+")
 
-        fun describe(entry: LocalStackEntry): String = (listOf(entry.stack.trunk) + entry.stack.branches).joinToString(" ← ")
+        private fun describe(entry: LocalStackEntry): String = (listOf(entry.stack.trunk) + entry.stack.branches).joinToString(" ← ")
 
         /**
          * La rama por defecto, luego las locales y despues las que solo estan en un remoto
@@ -476,7 +482,12 @@ internal class AddLayerDialog(
     private val needsTop: Boolean,
     private val topIsEmpty: Boolean,
     private val suggestions: List<AddBranch>,
+    github: GitHubRepo? = null,
 ) : DialogWrapper(project) {
+
+    /** Its name follows the one of the layer under it, as what is proposed in the field. */
+    internal val pick = IssuePick(project, github, prefixOf(top.branch).ifEmpty { "feat/" }, disposable) { name -> branchField.text = name }
+    val issue: IssueLink? get() = pick.issue
 
     private val byName = suggestions.associateBy { it.name }
 
@@ -557,6 +568,7 @@ internal class AddLayerDialog(
         row(message("add.branch")) {
             cell(branchField).align(AlignX.FILL)
         }
+        row("") { cell(pick.component) }
         row { cell(adoptNote).align(AlignX.FILL).resizableColumn() }
         row { cell(commitBox) }
         indent {

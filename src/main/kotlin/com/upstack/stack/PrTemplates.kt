@@ -2,20 +2,29 @@ package com.upstack.stack
 
 import java.nio.file.Path
 
+/** El issue de una capa en una plantilla: `#12`, su titulo y lo que su PR dice de el (`Closes #12`). */
+data class TemplateIssue(val name: String, val title: String, val says: String)
+
 /** Una plantilla de PR de Settings: su nombre y el titulo y la descripcion con que se rellena. */
 data class PrTemplate(val name: String, val title: String, val body: String) {
 
     /**
      * El texto de la plantilla para [branch]: `{branch}` es el nombre de la rama y `{commits}`
-     * lo que se propone de sus commits ([commits], vacio si no se sabe). Lo demas va tal cual.
+     * lo que se propone de sus commits ([commits], vacio si no se sabe); `{issue}`, `{issue_title}` y
+     * `{closes}`, lo de su issue ([issue]), vacios si no es para ninguno. Lo demas va tal cual.
      */
-    fun render(branch: String, commits: String = ""): PrText = PrText(fill(title, branch, commits).trim(), fill(body, branch, commits).trim())
+    fun render(branch: String, commits: String = "", issue: TemplateIssue? = null): PrText =
+        PrText(fill(title, branch, commits, issue).trim(), fill(body, branch, commits, issue).trim())
 
-    private fun fill(text: String, branch: String, commits: String) = text.replace(BRANCH, branch).replace(COMMITS, commits)
+    private fun fill(text: String, branch: String, commits: String, issue: TemplateIssue?) = text.replace(BRANCH, branch).replace(COMMITS, commits)
+        .replace(ISSUE, issue?.name.orEmpty()).replace(ISSUE_TITLE, issue?.title.orEmpty()).replace(CLOSES, issue?.says.orEmpty())
 
     companion object {
         const val BRANCH = "{branch}"
         const val COMMITS = "{commits}"
+        const val ISSUE = "{issue}"
+        const val ISSUE_TITLE = "{issue_title}"
+        const val CLOSES = "{closes}"
     }
 }
 

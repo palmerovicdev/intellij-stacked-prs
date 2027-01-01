@@ -35,8 +35,10 @@ import com.intellij.util.ui.StatusText
 import com.intellij.util.ui.UIUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.LayerSelection
-import com.upstack.actions.StackDataKeys
+import com.upstack.actions.LeftOpen
+import com.upstack.actions.LeftOpenIssues
 import com.upstack.actions.PrFlows
+import com.upstack.actions.StackDataKeys
 import com.upstack.actions.StackFlows
 import com.upstack.gh.GhCommands
 import com.upstack.settings.UpstackConfigurable
@@ -49,11 +51,6 @@ import com.upstack.stack.rebaseStopShown
 import com.upstack.stack.repo
 import com.upstack.stack.stackBannersWait
 import git4idea.repo.GitRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
@@ -71,6 +68,11 @@ import javax.swing.KeyStroke
 import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
 import javax.swing.ToolTipManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** La pestana Stack: selector de repositorio, resumen, avisos y la pila. */
 internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(true, true), UiDataProvider, Disposable {
@@ -79,7 +81,8 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
 
     private val model = CollectionListModel<StackRow>()
-    private val list = StackList(model, ::openChecks, ::checksHelp)
+    internal val list = StackList(model, ::openChecks, ::checksHelp) { layer, event -> showIssues(project, layer.details?.issues.orEmpty(), event) }
+    private val leftOpen = LeftOpenIssues.getInstance(project)
 
     private val repositories = ComboBox<GitRepository>()
     private var fillingRepositories = false
@@ -144,7 +147,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
             override fun onDoubleClick(event: MouseEvent): Boolean {
                 // Dos clics seguidos sobre el chevron son desplegar, no un checkout; sobre la
                 // pastilla de checks, abrir los checks.
-                if (list.toggleAt(event.point) != null || list.checksAt(event.point) != null) return false
+                if (list.toggleAt(event.point) != null || list.checksAt(event.point) != null || list.issuesAt(event.point) != null) return false
                 activateSelection()
                 return true
             }
@@ -171,6 +174,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         scope.launch { service.pushPending.collect { renderBanners() } }
         scope.launch { service.conflicts.collect { renderBanners() } }
         scope.launch { service.removals.collect { renderBanners() } }
+        scope.launch { leftOpen.all.collect { renderBanners() } }
         scope.launch {
             service.running.collect {
                 running = it
@@ -180,6 +184,12 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
                 renderBanners()
             }
         }
+    }
+
+    /** Chooses the layer of [branch], over the list of stacks if that is what is shown. */
+    fun select(branch: String) {
+        if ((state as? StackState.Loaded)?.listShown == true) service.openStack()
+        model.items.firstOrNull { it is StackRow.Layer && it.layer.branch == branch }?.let { list.setSelectedValue(it, true) }
     }
 
     override fun dispose() {
@@ -336,6 +346,8 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         val stillStopped = current.repo?.let { service.repositoryFor(it) }?.let { service.stackRebaseInProgress(it) } == true
         val waiting = current.stackBannersWait(stillStopped)
         current.rebaseStopShown(stillStopped)?.let(::renderRebaseStop)
+        // Lo que falta tras un merge, tambien cuando de la pila ya no queda nada.
+        current.repo?.let { repo -> leftOpen.all.value.filter { it.root == repo.root.path }.forEach(::renderLeftOpen) }
         // Con la lista de pilas delante, lo de una pila no: hay que abrirla.
         if (current is StackState.Loaded && !current.listShown) {
             current.detailsError?.let { error ->
@@ -550,6 +562,15 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
         text.appendLink(message("link.checkout.stack"), Helps.checkoutStack().commands.single()) { StackFlows.checkoutStackByInput(project) }
     }
 
+    /** An issue that a merge was to close and is still open. */
+    private fun renderLeftOpen(one: LeftOpen) {
+        banners.add(
+            banner(message("merge.issues.left", one.issue.named), EditorNotificationPanel.Status.Info)
+                .withAction(message("merge.issues.close", one.issue.number.toString()), Help(message("help.merge.issues.close"), listOf(Help.gh(leftOpen.command(one))))) { leftOpen.close(one) }
+                .withAction(message("action.dismiss"), Help(message("help.merge.issues.dismiss"))) { leftOpen.forget(one) }
+        )
+    }
+
     private fun banner(text: String, status: EditorNotificationPanel.Status): InlineBanner =
         InlineBanner(text, status).showCloseButton(false).apply { alignmentX = Component.LEFT_ALIGNMENT }
 
@@ -621,12 +642,14 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
  * que filas estan desplegadas y atiende el chevron que las despliega ([ExpandToggle]) y la
  * pastilla de checks de cada capa ([Chip.CHECKS]), que abre sus checks.
  */
-private class StackList(
+internal class StackList(
     private val rows: CollectionListModel<StackRow>,
     /** Se pulso la pastilla de checks de esta capa. */
     private val openChecks: (StackRow.Layer, MouseEvent) -> Unit,
     /** El tooltip de esa pastilla, o null si no hay que ensenar ninguno. */
     private val checksHelp: (StackRow.Layer) -> String?,
+    /** The issues of that layer were clicked. */
+    private val openIssues: (StackRow.Layer, MouseEvent) -> Unit,
 ) : JBList<StackRow>(rows) {
 
     /** Las filas desplegadas, por [StackRow.key]. */
@@ -649,6 +672,11 @@ private class StackList(
                     openChecks(layer, e)
                     return
                 }
+                issuesAt(e.point)?.let { layer ->
+                    e.consume()
+                    openIssues(layer, e)
+                    return
+                }
                 val row = toggleAt(e.point) ?: return
                 if (!expanded.remove(row.key)) expanded += row.key
                 rows.allContentsChanged()
@@ -657,7 +685,7 @@ private class StackList(
 
             override fun mouseMoved(e: MouseEvent) {
                 val under = hit(e.point)?.second
-                val hand = under is ExpandToggle || (under != null && Chip.isChecks(under))
+                val hand = under is ExpandToggle || (under != null && Chip.isChecks(under)) || Chip.isIssues(under)
                 if (hand != (cursor.type == Cursor.HAND_CURSOR)) {
                     cursor = if (hand) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else null
                 }
@@ -702,6 +730,7 @@ private class StackList(
     override fun getToolTipText(event: MouseEvent): String? {
         toggleAt(event.point)?.let { return message(if (it.key in expanded) "tooltip.collapse" else "tooltip.expand") }
         checksAt(event.point)?.let { layer -> checksHelp(layer)?.let { return it } }
+        issuesAt(event.point)?.let { return issuesHelp(it.details?.issues.orEmpty()).html }
         val index = locationToIndex(event.point)
         if (index < 0 || getCellBounds(index, index)?.contains(event.point) != true) return null
         return model.getElementAt(index).tooltip()
@@ -713,6 +742,9 @@ private class StackList(
     /** La capa cuya pastilla de checks esta bajo [point], o null. */
     fun checksAt(point: Point): StackRow.Layer? =
         hit(point)?.takeIf { (_, under) -> under != null && Chip.isChecks(under) }?.first as? StackRow.Layer
+
+    /** The layer whose issues are under [point], or null. */
+    fun issuesAt(point: Point): StackRow.Layer? = hit(point)?.takeIf { Chip.isIssues(it.second) }?.first as? StackRow.Layer
 
     /**
      * La fila bajo [point] y el componente de su dibujo que queda debajo. Se prepara la fila como

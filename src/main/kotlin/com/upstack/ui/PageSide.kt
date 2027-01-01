@@ -7,6 +7,8 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.NamedColorUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
+import com.upstack.gh.IssueCommands
+import com.upstack.stack.IssueLink
 import com.upstack.stack.PrDeployment
 import com.upstack.stack.PrLink
 import com.upstack.stack.PullRequestOverview
@@ -48,7 +50,9 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
             message(if (data.projects == null && data.projectsRead) "page.projects.scope" else "page.side.none")))
         content.add(sideSection(message("page.side.milestone"), if (pr.canEdit) edit("milestone", GhCommands.editMilestone(pr.url, "MILESTONE")) { page.editMilestone() } else null,
             listOfNotNull(pr.milestone?.let { webLink(it.title, it.url) }), message("page.milestone.none")))
-        content.add(sideSection(message("page.side.development"), onGitHub("development", pr), pr.issues.map { pageLink(it.title, it.url) }, message("page.side.none")))
+        content.add(sideSection(message("page.side.development"),
+            if (pr.canEdit) gear(message("page.side.development"), Help(message("help.page.issue.link"), listOf(Help.gh(IssueCommands.tie(page.target.github, "ISSUE", pr.id, true))))) { page.linkIssue() } else null,
+            pr.issues.map { issue(it, pr) }, message("page.side.none")))
         if (pr.deployments.isNotEmpty()) content.add(sideSection(message("page.side.deployments"), null, pr.deployments.map(::deployment), ""))
         content.add(sideSection(if (pr.participantCount == 1) message("page.side.participant") else message("page.side.participants", pr.participantCount.toString()), null,
             listOf(WrapRow(*pr.participants.map { login -> textLabel("", page.avatar(login)).apply { toolTipText = Help(login).html; accessibleContext.accessibleName = login } }.toTypedArray())), ""))
@@ -112,6 +116,10 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
         }
         return list
     }
+
+    private fun issue(one: IssueLink, pr: PullRequestOverview): JComponent = ends(issueLink(one, with(page.target.github) { "$owner/$name" }),
+        if (pr.canEdit) iconLink(AllIcons.Actions.Close, message("page.issue.unlink", one.number.toString()),
+            Help(message("help.page.issue.unlink"), listOf(Help.gh(IssueCommands.tie(page.target.github, one.id, pr.id, false))))) { page.unlinkIssue(one) } else null)
 
     private fun edit(key: String, command: List<String>, action: () -> Unit): JComponent =
         gear(message("page.side.$key"), Help(message("help.page.edit.$key"), listOf(Help.gh(command)))) { action() }

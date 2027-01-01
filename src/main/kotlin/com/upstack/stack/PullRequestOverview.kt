@@ -74,7 +74,7 @@ data class PullRequestOverview(
     val comments: List<PrComment>,
     /** Older comments and reviews than the hundred of each that are read. */
     val olderComments: Int,
-    val issues: List<PrLink>, val participants: List<String>, val participantCount: Int,
+    val issues: List<IssueLink>, val participants: List<String>, val participantCount: Int,
     val readyAt: Instant?, val reviewRequestedAt: List<Instant>,
     val deployments: List<PrDeployment>,
     val stack: StackPosition?,
@@ -142,9 +142,7 @@ data class PullRequestOverview(
                 reviewers = asked + answered.filter { answer -> answer.name != author && asked.none { it.name == answer.name } },
                 comments = (comments + reviews).sortedBy { it.createdAt ?: Instant.MAX },
                 olderComments = pr.older("comments") + pr.older("reviews"),
-                issues = pr.nodes("closingIssuesReferences").mapNotNull { issue ->
-                    link(issue)?.let { it.copy(title = "#${issue.int("number")} ${it.title}") }
-                },
+                issues = pr.nodes("closingIssuesReferences").mapNotNull(IssueLink::parse),
                 participants = pr.nodes("participants").mapNotNull { it.string("login") },
                 participantCount = pr.obj("participants")?.int("totalCount") ?: 0,
                 readyAt = pr.nodes("ready").lastOrNull()?.instant("createdAt"),

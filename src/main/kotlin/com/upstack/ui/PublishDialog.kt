@@ -3,13 +3,10 @@ package com.upstack.ui
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.ValidationInfo
-import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
-import com.intellij.ui.components.JBTextArea
-import com.intellij.ui.components.JBTextField
 import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.ui.dsl.builder.Align
 import com.intellij.ui.dsl.builder.AlignX
@@ -21,20 +18,20 @@ import com.intellij.util.ui.NamedColorUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
-import com.upstack.stack.PrRef
 import com.upstack.stack.PrFile
+import com.upstack.stack.PrRef
 import com.upstack.stack.PrText
 import com.upstack.stack.PublishLayer
 import com.upstack.stack.PublishPlans
+import com.upstack.stack.PublishedLayer
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackState
+import com.upstack.stack.TemplateIssue
+import com.upstack.stack.TiedIssue
 import java.awt.BorderLayout
 import java.nio.file.Path
 import javax.swing.JComponent
-import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.event.DocumentEvent
-import javax.swing.text.JTextComponent
 
 /**
  * *Publish Stack…*: lo que hace el editor interactivo de `gh stack submit`, que el plugin no
@@ -54,6 +51,8 @@ internal class PublishDialog(
     focus: String?,
     /** La raiz del repositorio, donde estan los md de las capas (`.upstack/<rama>.md`). */
     root: Path? = null,
+    /** Los issues que ya se sabe que son de alguna capa (ver [PublishIssues]). */
+    known: List<TiedIssue> = emptyList(),
 ) : DialogWrapper(project) {
 
     private val snapshot = state.snapshot
@@ -63,8 +62,17 @@ internal class PublishDialog(
         val details = state.detailsOf(layer)
         LayerRow(
             layer, LayerStatus.of(layer, details), details?.title, layer.pr?.let(::urlOf), proposals[layer.branch],
-            project, root, onOpen = { close(OPEN_EXIT_CODE) },
+            project, root, onOpen = { close(OPEN_EXIT_CODE) }, issue = { issues?.issueOf(layer.branch) },
         )
+    }
+
+    /** Sin repositorio de GitHub conocido no hay issues que nombrar. */
+    internal val issues: PublishIssues? = github?.takeIf { rows.isNotEmpty() }?.let { own ->
+        val published = rows.mapNotNull { row ->
+            val details = state.detailsOf(row.layer)
+            row.prUrl?.let { PublishedLayer(row.layer.branch, row.layer.pr?.number ?: return@mapNotNull null, it, details?.issues.orEmpty().map { issue -> issue.url }) }
+        }
+        PublishIssues(project, own, rows.map { it.layer.branch }, published, rows.filter { it.isNew }.map { it.layer.branch }, known, disposable)
     }
     private val focused = rows.firstOrNull { it.layer.branch == focus }
     private val preview = CommandPreview()
@@ -74,6 +82,7 @@ internal class PublishDialog(
         setOKButtonText(message("publish.ok"))
         rows.forEach { it.onChange(::update) }
         rows.forEach { it.readyBox.showHelp(readyHelp(it)) }
+        issues?.onChange(::update)
         init()
         update()
     }
@@ -84,7 +93,9 @@ internal class PublishDialog(
     fun openFile() = rows.firstNotNullOfOrNull { it.openRequested() }
 
     /** Lo elegido, de abajo arriba. */
-    fun layers(): List<PublishLayer> = rows.map(LayerRow::choice)
+    fun layers(): List<PublishLayer> = rows.map(LayerRow::choice).map { layer ->
+        layer.copy(text = layer.text?.let { it.copy(body = issues?.written(layer.branch, it.body) ?: it.body) })
+    }
 
     override fun createCenterPanel(): JComponent = panel {
         row { cell(WrappingText(message("publish.intro"))).align(AlignX.FILL).resizableColumn() }
@@ -101,6 +112,7 @@ internal class PublishDialog(
             }
             cell(ScrollPaneFactory.createScrollPane(graph, true)).align(Align.FILL)
         }.resizableRow().topGap(TopGap.SMALL)
+        issues?.let { row(message("publish.issues")) { cell(it.component).align(AlignX.FILL).resizableColumn() }.topGap(TopGap.SMALL) }
         row { cell(preview).align(AlignX.FILL).resizableColumn() }.topGap(TopGap.SMALL)
     }
 
@@ -128,7 +140,7 @@ internal class PublishDialog(
 
     private fun update() {
         rows.forEach(LayerRow::updateChange)
-        preview.show(PublishPlans.calls(layers(), github).map { shorten(it.args) })
+        preview.show((PublishPlans.calls(layers(), github) + issues?.rewrites.orEmpty().map { it.edit("…") }).map { shorten(it.args) })
     }
 
     /**
@@ -144,6 +156,7 @@ internal class PublishDialog(
         project: Project,
         root: Path?,
         onOpen: () -> Unit,
+        issue: () -> TemplateIssue?,
     ) {
 
         val isNew: Boolean = layer.pr == null
@@ -154,7 +167,7 @@ internal class PublishDialog(
         val editor: PrTextEditor? = if (isNew) {
             PrTextEditor(
                 project, PrText(proposal?.title ?: layer.branch, proposal?.body.orEmpty()), layer.branch, proposal?.body.orEmpty(),
-                root?.let { PrFile.path(it, layer.branch) }, 4, onOpen,
+                root?.let { PrFile.path(it, layer.branch) }, 4, onOpen, issue = issue,
             )
         } else null
         private val change = JBLabel().apply { font = JBFont.small() }

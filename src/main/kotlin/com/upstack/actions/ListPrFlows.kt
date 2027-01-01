@@ -12,16 +12,18 @@ import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.settings.UpstackSettings
-import com.upstack.stack.GitHubRepo
 import com.upstack.stack.GhCall
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.MergeOutcome
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeSettings
 import com.upstack.stack.NotesRead
 import com.upstack.stack.NumberCheck
+import com.upstack.stack.OnMerge
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.Operation
 import com.upstack.stack.OverviewRead
+import com.upstack.stack.PrState
 import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.PullRequestOverview
@@ -90,9 +92,10 @@ internal object ListPrFlows {
                 if (stack == null) listOf(GhCall(GhCommands.mergePr(target.url, choice.method, choice.auto)))
                 else labelCalls + GhCall(GhCommands.merge(pr.number, choice.method))
             }
+            val onMerge = OnMerge.of((stack?.layers ?: layers).mapNotNull { one -> one.details?.copy(state = PrState.parse(one.state.name)) }, layers.mapTo(HashSet()) { it.number })
             val remembered = UpstackProjectSettings.getInstance(project)
             val choice = withContext(Dispatchers.EDT) {
-                val dialog = MergePrDialog(project, pr.number, trunk, layers, stack != null, settings, remembered.mergeMethod, calls)
+                val dialog = MergePrDialog(project, pr.number, trunk, layers, stack != null, settings, remembered.mergeMethod, calls, onMerge)
                 dialog.show()
                 if (dialog.isOK) dialog.choice else null
             } ?: return@launch
@@ -119,7 +122,9 @@ internal object ListPrFlows {
                 else -> message("op.list.merge.done", prs, trunk)
             }
             if (stack == null) {
-                PrFlows.executeOnPr(project, target, message("op.merge", prs), calls(choice), done)
+                PrFlows.executeOnPr(project, target, message("op.merge", prs), calls(choice), done, onDone = {
+                    if (!choice.auto && !queue && repository != null) LeftOpenIssues.getInstance(project).after(repository, onMerge.closes)
+                })
                 return@launch
             }
 
@@ -151,6 +156,7 @@ internal object ListPrFlows {
                             },
                         )
                         PullRequestChanges.tell(project, target.url)
+                        if (!queue && MergePlans.outcome(result) != MergeOutcome.QUEUED && repository != null) LeftOpenIssues.getInstance(project).after(repository, onMerge.closes)
                     },
                     onFailure = { result ->
                         // gh-stack exits with 3 when GitHub found conflicts: it is not a local rebase.

@@ -96,7 +96,7 @@ internal class StackRowRenderer(private val isExpanded: (StackRow) -> Boolean) :
             row.detailsLoading -> message("layer.loading")
             else -> ""
         }
-        val second = description(title, JBFont.small(), colors.secondary, row.details?.let(::badges).orEmpty(), width, expanded)
+        val second = description(title, JBFont.small(), colors.secondary, row.details?.let { badges(it, colors.secondary) }.orEmpty(), width, expanded)
 
         return graphRow(
             first, second, colors.background,
@@ -106,8 +106,9 @@ internal class StackRowRenderer(private val isExpanded: (StackRow) -> Boolean) :
         )
     }
 
-    private fun badges(details: PrDetails): List<JComponent> {
+    private fun badges(details: PrDetails, color: Color): List<JComponent> {
         val badges = mutableListOf<JComponent>()
+        if (details.issues.isNotEmpty()) badges += Chip.issues(details.issues, color)
         details.size?.let { badges += size(it) }
         val visible = details.labels.take(MAX_LABELS)
         visible.forEach { badges += Chip.label(it.name, it.color) }

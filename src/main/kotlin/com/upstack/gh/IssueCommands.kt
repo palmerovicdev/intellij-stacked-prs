@@ -24,6 +24,9 @@ object IssueCommands {
     private const val STATUS = "status { id name category { key } }"
     private const val PULL = "number title url state isDraft headRefName baseRefName"
 
+    /** With its stack, where the server has them. */
+    private fun pull(extended: Boolean): String = if (extended) "$PULL ${GhCommands.STACK_POSITION_FIELDS}" else PULL
+
     private val VALUES = "issueFieldValues(first: 25) { nodes { " + listOf("SingleSelect" to "text: value", "MultiSelect" to "options { name }",
         "Text" to "text: value", "Number" to "number: value", "Date" to "date: value").joinToString(" ") { (type, value) ->
         "... on IssueField${type}Value { $value field { ... on IssueField$type { name } } }" } + " } }"
@@ -75,7 +78,7 @@ object IssueCommands {
     fun issue(repo: GitHubRepo, number: Int, extended: Boolean = true): List<String> {
         val related = "nodes { $LINK repository { nameWithOwner } $STATUS }"
         val new = "$STATUS isPinned issueType { name color } parent { $LINK repository { nameWithOwner } $STATUS } " +
-            "subIssuesSummary { total completed } subIssues(first: 100) { $related } blockedBy(first: 50) { $related } blocking(first: 50) { $related } " +
+            "subIssuesSummary { total completed } subIssues(first: 100) { $related } blockedBy(first: 50) { nodes { $LINK repository { nameWithOwner } $STATUS closedByPullRequestsReferences(first: 5) { nodes { number state } } } } blocking(first: 50) { $related } " +
             "relatesTo(first: 50) { $related } duplicateOf { $LINK repository { nameWithOwner } $STATUS } pinnedIssueComment { issueComment { id } } " +
             "assignedActors(first: 20) { nodes { ... on User { login } ... on Bot { login } } } $VALUES viewerSubscription " +
             listOf("Label", "Assign", "SetMilestone", "SetStatus", "Type", "SetFields", "Delete").joinToString("") { "viewerCan$it " }
@@ -83,7 +86,7 @@ object IssueCommands {
             "author { __typename login } editor { login } $REACTIONS labels(first: 100) { nodes { name color } } " +
             "assignees(first: 20) { nodes { login } } milestone { title url } comments { totalCount } " +
             "participants(first: 50) { totalCount nodes { login } } viewerCanUpdate viewerCanClose viewerCanReopen " + (if (extended) new else "") +
-            "closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { $PULL } } " +
+            "closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { ${pull(extended)} } } linkedBranches(first: 20) { nodes { ref { name } } } " +
             "timelineItems(last: 100) { ${events(extended)} }", if (extended) FIELD_NAME else "")
     }
 
@@ -101,7 +104,7 @@ object IssueCommands {
             "comments(last: 100) { totalCount nodes { id updatedAt isMinimized reactionGroups { reactors { totalCount } } } } timelineItems(last: 1) { totalCount } " +
             "closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { number title state isDraft } }" +
             if (extended) " isPinned status { id } parent { number title state } subIssues(first: 100) { $few } blockedBy(first: 50) { $few } blocking(first: 50) { $few } " +
-                "relatesTo(first: 50) { $few } viewerSubscription pinnedIssueComment { issueComment { id } }" else "")
+                "relatesTo(first: 50) { $few } linkedBranches(first: 20) { nodes { id } } viewerSubscription pinnedIssueComment { issueComment { id } }" else "")
     }
 
     private fun onIssue(repo: GitHubRepo, number: Int, more: String, fields: String, fragment: String = "", before: String? = null): List<String> {
@@ -114,6 +117,7 @@ object IssueCommands {
 
     private fun events(extended: Boolean): String {
         fun on(type: String, more: String = "") = "... on $type { createdAt actor { login } $more} "
+        fun named(whole: Boolean) = "{ ... on Issue { number title url } ... on PullRequest { ${pull(whole)} } } "
         val named = "{ ... on Issue { number title url } ... on PullRequest { number title url } } "
         val person = "assignee { ... on User { login } ... on Bot { login } } "
         return "totalCount pageInfo { hasPreviousPage startCursor } nodes { __typename ... on Node { id } " +
@@ -123,9 +127,9 @@ object IssueCommands {
             on("ClosedEvent", "stateReason closer { __typename ... on PullRequest { number title url } ... on Commit { abbreviatedOid messageHeadline url } } ") +
             on("ReopenedEvent") + on("RenamedTitleEvent", "previousTitle currentTitle ") +
             on("MilestonedEvent", "milestoneTitle ") + on("DemilestonedEvent", "milestoneTitle ") +
-            on("CrossReferencedEvent", "willCloseTarget source $named") +
+            on("CrossReferencedEvent", "willCloseTarget source ${named(extended)}") +
             on("ReferencedEvent", "commit { abbreviatedOid messageHeadline url } ") +
-            on("ConnectedEvent", "source $named") + on("DisconnectedEvent", "source $named") +
+            on("ConnectedEvent", "source ${named(extended)}") + on("DisconnectedEvent", "source $named") +
             on("MarkedAsDuplicateEvent", "canonical $named") + on("UnmarkedAsDuplicateEvent") +
             on("LockedEvent") + on("UnlockedEvent") + on("PinnedEvent") + on("UnpinnedEvent") +
             on("TransferredEvent", "fromRepository { nameWithOwner } ") + (if (extended) newEvents(::on) else "") + "}"
@@ -182,6 +186,24 @@ object IssueCommands {
     /** [of]: the id of the one it was a duplicate of. */
     fun unmarkDuplicate(repo: GitHubRepo, id: String, of: String): List<String> = write(repo, listOf("id" to id, "of" to of),
         "mutation(\$id: ID!, \$of: ID!) { unmarkIssueAsDuplicate(input: {duplicateId: \$id, canonicalId: \$of}) { clientMutationId } }")
+
+    /** Ties the issue [id] to the pull request [pull], which closes it when it gets in, or unties it. Its description stays as it is. */
+    fun tie(repo: GitHubRepo, id: String, pull: String, add: Boolean): List<String> = write(repo, listOf("id" to id, "pull" to pull),
+        "mutation(\$id: ID!, \$pull: ID!) { ${if (add) "add" else "remove"}CloseIssueReferences(input: {issueId: \$id, pullRequestIds: [\$pull]}) { clientMutationId } }")
+
+    /** A branch on GitHub, tied to the issue, and here, where it is checked out. */
+    fun develop(url: String, branch: String, base: String?): List<String> =
+        listOf("issue", "develop", url, "--name", branch) + (if (base == null) emptyList() else listOf("--base", base)) + "--checkout"
+
+    /** What has happened in the issues that are of whoever is logged in: the ones they opened, have, were named in or commented. Only reads. */
+    fun watched(repo: GitHubRepo, extended: Boolean = true): List<String> {
+        val events = "timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT, CLOSED_EVENT${if (extended) ", BLOCKED_BY_REMOVED_EVENT" else ""}]) { nodes { __typename " +
+            "... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } } ... on ClosedEvent { createdAt actor { login } } " +
+            (if (extended) "... on BlockedByRemovedEvent { createdAt actor { login } } " else "") + "} } " + if (extended) "blockedBy(first: 20) { nodes { url state } } " else ""
+        return listOf("api", "graphql", "--hostname", repo.host, "-f", "search=repo:${repo.owner}/${repo.name} is:issue involves:@me sort:updated-desc",
+            "-f", "query=query(\$search: String!) { viewer { login } search(type: ISSUE, first: 50, query: \$search) { nodes { ... on Issue { $LINK " +
+                "comments(last: 10) { nodes { viewerDidAuthor createdAt bodyText author { __typename login } } } $events} } } }")
+    }
 
     fun setStatus(repo: GitHubRepo, id: String, status: String): List<String> = write(repo, listOf("id" to id, "status" to status),
         "mutation(\$id: ID!, \$status: ID!) { setIssueStatus(input: {issueId: \$id, statusId: \$status}) { clientMutationId } }")

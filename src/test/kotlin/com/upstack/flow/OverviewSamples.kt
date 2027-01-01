@@ -42,7 +42,7 @@ internal object OverviewSamples {
         "latestReviews":{"nodes":[{"state":"COMMENTED","author":{"login":"bob"}},{"state":"COMMENTED","author":{"login":"carol"}}]},
         "comments":{"totalCount":${comments.size + olderComments},"nodes":[${comments.joinToString(",")}]},
         "reviews":{"totalCount":${reviews.size},"nodes":[${reviews.joinToString(",")}]},
-        "closingIssuesReferences":{"nodes":[{"number":5,"title":"Slow API","url":"https://github.com/acme/shop/issues/5"}]},
+        "closingIssuesReferences":{"nodes":[{"id":"I_5","number":5,"title":"Slow API","url":"https://github.com/acme/shop/issues/5"}]},
         "participants":{"totalCount":2,"nodes":[{"login":"carol"},{"login":"bob"}]},
         "ready":{"nodes":[{"createdAt":"2026-12-21T10:30:00Z"}]},"requests":{"nodes":[{"createdAt":"2026-12-21T10:31:00Z"},{"createdAt":"2026-12-21T09:01:00Z"}]},
         "deployed":{"nodes":[

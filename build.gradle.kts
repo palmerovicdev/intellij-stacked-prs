@@ -103,6 +103,16 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.26.0 &mdash; From an issue to its stack, and back</h3>
+            <ul>
+              <li><b>Start Work&hellip;</b> makes the branch of an issue: a layer over your stack, a new stack or a loose branch, with its name proposed. The issue can go to <i>In progress</i> and be yours. <i>New Stack</i> and <i>Add Layer</i> can be for an issue too.</li>
+              <li><b>The Work tab of an issue</b> has its branches and its pull requests, the ones of a stack together, and says which one closes it.</li>
+              <li><b>Publish says what closes each issue:</b> the whole stack, one layer or nothing. It is written in the descriptions, and moved if you add layers on top later.</li>
+              <li><b>Merging says which issues close and which stay open.</b> If GitHub leaves one open that should have closed, you can close it from the banner.</li>
+              <li><b>Closing a stack</b> names the issues left without work, and can put them back to be done.</li>
+              <li><b>Each layer and each pull request show the issues they close.</b> Link and unlink them from the page of the pull request.</li>
+              <li><b>News of your issues:</b> answers, mentions, assignments, closings and what no longer blocks one. Only while you use the IDE, and you can turn it off.</li>
+            </ul>
             <h3>0.25.0 &mdash; Write and organize issues</h3>
             <ul>
               <li><b>New Issue:</b> with the templates of your repository, its people, labels, type and milestone. The window does not block the code, keeps what you wrote if you close it, and stays until GitHub has it. <i>Create more</i> leaves it ready for the next one.</li>

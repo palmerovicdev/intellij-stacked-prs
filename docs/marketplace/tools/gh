@@ -96,6 +96,7 @@ def node(branch, pr, base):
         "mergeStateStatus": pr.get("mergeStateStatus", "CLEAN"),
         "labels": {"nodes": [{"name": n, "color": DATA["labels"][n]["color"]} for n in pr.get("labels", [])]},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": pr["checks"]} if pr.get("checks") else None}}]},
+        "closingIssuesReferences": {"nodes": [issue_link(i["number"], i["title"], "OPEN") for i in DATA["issues"] if pr["number"] in i.get("pulls", [])]},
     }
 
 
@@ -229,7 +230,7 @@ def issue_page(number):
     who = {"login": "noa-lin"}
     events = [dict(page_comment(f"issuecomment-{i}", c), __typename="IssueComment") for i, c in enumerate(extra["comments"])]
     events.insert(1, {"__typename": "CrossReferencedEvent", "id": "X1", "createdAt": ago(60), "actor": {"login": "sam-rivera"}, "willCloseTarget": True,
-                      "source": {"number": 482, "title": "Convert refunds to the currency of the order", "url": f"https://github.com/{REPO}/pull/482"}})
+                      "source": next((dict(node(b, pr, base)) for b, pr, base in published() if pr["number"] == 482), None)})
     events.insert(0, {"__typename": "AssignedEvent", "id": "A1", "createdAt": ago(189), "actor": who, "assignee": {"login": "sam-rivera"}})
     row.update(body=extra["body"], lastEditedAt=None, editor=None, locked=False, reactionGroups=[{"content": "THUMBS_UP", "viewerHasReacted": True, "reactors": {"totalCount": 3}}],
                viewerCanUpdate=True, viewerCanClose=True, viewerCanReopen=True, viewerSubscription="SUBSCRIBED", parent=None,

@@ -3,6 +3,22 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.26.0 — De un *issue* a su pila, y vuelta
+
+- **Start Work…** crea la rama de un *issue*: una capa sobre tu pila, una pila nueva o una rama suelta, con su nombre ya propuesto.
+  Si quieres, el *issue* pasa a *In progress* y queda a tu nombre. *New Stack* y *Add Layer* también pueden ser para un *issue*.
+- **La pestaña *Work* de un *issue***: sus ramas y sus PRs, los de una pila juntos, y cuál de ellos lo cierra. Desde ahí vas a la
+  rama, a su capa o publicas.
+- **Publish dice qué cierra cada *issue***: la pila entera, una capa o ninguna. Se escribe en las descripciones, también en las de los
+  PRs que ya estaban. Con la pila entera lo cierra la última capa; si luego pones otra encima, *Publish* lo pasa a ella.
+- **Fusionar avisa de qué *issues* se cierran y cuáles siguen abiertos**. Si GitHub deja abierto uno que debía cerrarse, sale un
+  aviso con *Close*.
+- **Cerrar una pila** dice qué *issues* se quedan sin trabajo y puede devolverlos a por hacer o quitarte de ellos.
+- **Cada capa y cada PR enseñan los *issues* que cierran**; un clic los abre. Y desde la página de un PR se enlazan y se desenlazan.
+- **Te avisa de lo que pasa en tus *issues***: respuestas, menciones, asignaciones, cierres y cuando uno deja de estar bloqueado. Solo
+  mientras usas el IDE; se apaga en *Settings*.
+- Las plantillas de PR aceptan `{issue}`, `{issue_title}` y `{closes}`.
+
 ## 0.25.0 — Escribir y organizar *issues*
 
 - **Crear un *issue* sin salir del IDE**: *New Issue…* en la pestaña, o desde *Find Action*. Con las plantillas de tu repositorio, y

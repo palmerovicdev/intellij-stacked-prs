@@ -55,7 +55,7 @@ object OpenPullRequests {
         return Page(result, nextCursor)
     }
 
-    private fun position(pr: JsonObject): StackPosition? {
+    internal fun position(pr: JsonObject): StackPosition? {
         val stack = pr["stack"] as? JsonObject ?: return null
         val entry = pr["stackEntry"] as? JsonObject ?: return null
         return StackPosition(

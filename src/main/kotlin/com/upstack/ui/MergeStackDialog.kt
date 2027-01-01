@@ -28,6 +28,7 @@ import com.upstack.stack.MergeChoice
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeSettings
 import com.upstack.stack.MergeTargets
+import com.upstack.stack.OnMerge
 import com.upstack.stack.PrState
 import com.upstack.stack.ReviewDecision
 import com.upstack.stack.StackLayer
@@ -35,7 +36,6 @@ import com.upstack.stack.StackState
 import java.awt.BorderLayout
 import javax.swing.Icon
 import javax.swing.JComponent
-import javax.swing.JLabel
 import javax.swing.JPanel
 
 /**
@@ -73,12 +73,16 @@ internal class MergeStackDialog(
         .filter { !it.isMerged && state.detailsOf(it)?.state != PrState.MERGED }
         .map(::LayerRow)
     private val warning = WrappingText(icon = AllIcons.General.Warning)
+    private val issues = WrappingText(icon = IssueIcon(StackColors.READY))
     private val preview = CommandPreview()
 
     val choice: MergeChoice
         get() = MergeChoice(target, if (queue) null else methods.entries.first { it.value.isSelected }.key)
 
     private val target: MergeCandidate get() = upTo.item ?: initial
+
+    /** What it does to the issues of the stack. */
+    val onMerge: OnMerge get() = OnMerge.of(state.snapshot.layers.mapNotNull(state::detailsOf), targets.upTo(target).mapTo(HashSet()) { it.number })
 
     init {
         title = message("merge.title")
@@ -103,6 +107,7 @@ internal class MergeStackDialog(
             row { note(message("merge.blocked", describe(blocker.layer), mergeBlockText(blocker.reason)), AllIcons.General.Information) }
         }
         row { cell(warning).align(AlignX.FILL).resizableColumn() }
+        row { cell(issues).align(AlignX.FILL).resizableColumn() }
         when {
             queue -> row { note(message("merge.queue", trunk), AllIcons.General.Information) }.topGap(TopGap.SMALL)
             else -> {
@@ -128,6 +133,8 @@ internal class MergeStackDialog(
 
         warning.text = warnings(included)
         warning.isVisible = warning.text.isNotEmpty()
+        issues.text = textOf(onMerge)
+        issues.isVisible = issues.text.isNotEmpty()
         setOKButtonText(message(if (queue) "merge.ok.queue" else "merge.ok", included.size))
 
         val calls = plan(choice)

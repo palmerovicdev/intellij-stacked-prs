@@ -34,6 +34,8 @@ internal class RenameBranchDialog(
     private val remote: RemoteRename?,
     /** Ramas que ya existen, en local o en el remoto: el nombre nuevo no puede ser ninguna. */
     private val taken: Set<String>,
+    /** The issues it is for, or null. */
+    private val issues: String? = null,
 ) : DialogWrapper(project) {
 
     private val nameField = JBTextField(layer.branch, 32)
@@ -55,6 +57,7 @@ internal class RenameBranchDialog(
     override fun createCenterPanel(): JComponent = panel {
         row(message("rename.name")) { cell(nameField).align(AlignX.FILL) }
         row { cell(WrappingText(message("rename.text"), AllIcons.General.Information)).align(AlignX.FILL).resizableColumn() }
+        if (issues != null) row { cell(WrappingText(message("rename.issues", issues), IssueIcon(StackColors.READY))).align(AlignX.FILL).resizableColumn() }
         remote?.let {
             row { cell(WrappingText(message("rename.remote", it.remote, it.github.cliName), AllIcons.General.Information)).align(AlignX.FILL).resizableColumn() }
         }

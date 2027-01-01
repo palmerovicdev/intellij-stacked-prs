@@ -55,6 +55,11 @@ Here's everything it does. It's a long list, sorry 😅
 
 [📷 18-write-and-organize.png]
 
+- **Start Work…** on an issue makes its branch: a layer, a new stack or a loose one. Its page shows the layers that are for it and which one closes it.
+- **Publish** writes what closes each issue, even in pull requests that were already there. **Merge** tells you which ones will close.
+
+[📷 19-from-issue-to-stack.png]
+
 ## Starting a stack
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before anything runs. The base can be **any branch**, local or remote only, even a layer of another stack.

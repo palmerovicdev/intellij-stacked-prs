@@ -663,6 +663,17 @@ Thread.start("upstack-shots") {
             geom("issue-page", edt { rectIn(shownPage, frame.rootPane) })
             shot("34-issue-page", frame)
             edt { field(shownPage, "tabs").selectedIndex = 1 }
+            pause(1500)
+            shot("39-issue-work", frame)
+            def workFlows = field(shownPage, "flows")
+            later { def m = workFlows.getClass().declaredMethods.find { it.name == "startWork" }; m.accessible = true; m.invoke(workFlows, field(shownPage, "target"), issue) }
+            def starting = dialogTitled("Start Work on #470")
+            if (starting != null) {
+                pause(1500)
+                shot("40-start-work", starting)
+                closeDialog(starting)
+            }
+            edt { field(shownPage, "tabs").selectedIndex = 2 }
             pause(800)
             shot("35-issue-activity", frame)
             edt { field(shownPage, "tabs").selectedIndex = 0 }

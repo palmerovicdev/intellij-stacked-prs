@@ -20,6 +20,8 @@ import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.IssueFlows
+import com.upstack.actions.IssueNewsWatcher
 import com.upstack.actions.StackFlows
 import com.upstack.actions.Subject
 import com.upstack.gh.Environment
@@ -28,30 +30,22 @@ import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
 import com.upstack.settings.UpstackSettings
-import com.upstack.stack.GitHubRepo
 import com.upstack.stack.Completion
 import com.upstack.stack.FilterValue
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.IssueGroup
 import com.upstack.stack.IssueList
-import com.upstack.stack.IssueSearch
-import com.upstack.stack.SavedView
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.IssueRead
 import com.upstack.stack.IssueReader
 import com.upstack.stack.IssueRow
+import com.upstack.stack.IssueSearch
 import com.upstack.stack.IssueView
 import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.References
+import com.upstack.stack.SavedView
 import com.upstack.stack.StackService
 import git4idea.repo.GitRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Point
@@ -68,6 +62,14 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.KeyStroke
 import javax.swing.event.DocumentEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The issues of the repository the window shows. GitHub searches them, so a view or a word finds all of them and not
@@ -180,6 +182,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
         }
         scope.launch { service.state.collect { updateRepositories(); if (isShowing && asked != wanted()) read() } }
         scope.launch { refreshPeriodically() }
+        IssueNewsWatcher.getInstance(project).start()
     }
 
     override fun dispose() = scope.cancel()
@@ -313,13 +316,17 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
     }
 
     private fun open(issue: IssueRow) {
-        IssueEditors.show(project, Subject(issue.url, issue.number, References.parse(issue.url)?.repo ?: return))
+        IssueEditors.show(project, subject(issue) ?: return)
     }
+
+    private val flows = IssueFlows(project)
+    private fun subject(issue: IssueRow): Subject? = References.parse(issue.url)?.let { Subject(issue.url, issue.number, it.repo) }
 
     private fun startNew() { github()?.let { NewIssue.start(project, it, newIssue) } }
 
-    private fun menu(issue: IssueRow): List<MenuItem> = listOf(
+    private fun menu(issue: IssueRow): List<MenuItem> = listOfNotNull(
         MenuItem(message("issues.menu.open"), Help(message("help.issues.open")), AllIcons.Actions.Edit) { open(issue) },
+        if (!issue.state.open) null else MenuItem(message("issue.start"), flows.startHelp(issue.url), AllIcons.General.Add) { subject(issue)?.let { flows.startWork(it, issue) } },
         MenuItem(message("page.open.github"), Help(message("help.page.open", issue.url)), AllIcons.Ide.External_link_arrow) { BrowserUtil.browse(issue.url) },
         MenuItem(message("page.menu.link"), Help(message("help.page.menu.link", issue.url)), AllIcons.Actions.Copy) { copy(issue.url) },
         MenuItem(message("issues.menu.copy"), Help(message("help.issues.menu.copy")), AllIcons.Actions.Copy) { copy("#${issue.number} ${issue.title}") },

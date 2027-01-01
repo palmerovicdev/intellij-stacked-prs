@@ -506,6 +506,18 @@ def _():
         shot("34-issue-page", x, y, w, h, s=s, left=M, top=(H - h * s) / 2) + \
         dialog("38-new-issue", "New Issue", d, right, H - dh * d - 28 - 44)
 
+# 19 --------------------------------------------------------------- and working on them
+@slide("19-from-issue-to-stack", glow=(GREEN, PURPLE))
+def _():
+    x, y, w, h = island(name="issue-page")
+    s = min((H - 2 * 40) / h, 560 / w)
+    dw, dh = size("40-start-work")
+    right = M + w * s + 40
+    d = min(1.0, (W - M - right) / dw)
+    return header_side("From an issue<br>to its stack", "Start work and its branch is made, as a layer or a new stack. The issue knows its pull requests, and which one closes it.", right, W - M - right, 84) + \
+        shot("39-issue-work", x, y, w, h, s=s, left=M, top=(H - h * s) / 2) + \
+        dialog("40-start-work", "Start Work on #470", d, right, H - dh * d - 28 - 44)
+
 
 if __name__ == "__main__":
     only = set(sys.argv[1:])

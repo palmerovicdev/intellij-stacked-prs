@@ -42,6 +42,9 @@ class IssueReader(private val repo: GitHubRepo, private val extended: Extended, 
     suspend fun earlier(number: Int, before: String): IssueRead<IssueEvents> =
         ask({ IssueCommands.earlier(repo, number, before, it) }, IssueEvents::parse)
 
+    /** What has happened in the issues of whoever is logged in. */
+    suspend fun watched(): IssueRead<List<WatchedIssue>> = ask({ IssueCommands.watched(repo, it) }, WatchedIssue::parse)
+
     /** Two equal ones mean that nothing changed. null when there is no answer. */
     suspend fun pulse(number: Int): String? = (ask({ IssueCommands.pulse(repo, number, it) }) { text ->
         (parseJson(text) as? JsonObject)?.obj("data")?.obj("repository")?.obj("issue")?.toString()

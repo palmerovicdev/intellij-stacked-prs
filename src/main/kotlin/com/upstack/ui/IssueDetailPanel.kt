@@ -7,6 +7,7 @@ import com.intellij.ui.components.JBTabbedPane
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
+import com.upstack.actions.IssueFlows
 import com.upstack.actions.Subject
 import com.upstack.gh.CloseReason
 import com.upstack.gh.CommentKind
@@ -24,18 +25,26 @@ import com.upstack.stack.IssueRead
 import com.upstack.stack.IssueSetup
 import com.upstack.stack.IssueState
 import com.upstack.stack.IssueStatus
-import kotlinx.coroutines.launch
+import com.upstack.stack.IssueWork
+import com.upstack.stack.StackService
+import com.upstack.stack.StartedIssues
+import com.upstack.stack.WorkHere
 import java.awt.Color
 import java.time.Instant
 import javax.swing.JComponent
 import javax.swing.JPanel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The tabs of the page of an issue, in order. */
-internal enum class IssueTab { OVERVIEW, ACTIVITY }
+internal enum class IssueTab { OVERVIEW, WORK, ACTIVITY }
 
 /**
  * The page of an issue, in its editor tab, as the one of a pull request ([GitHubPage]): its description, its comments with
- * the main things that happened between them, and who and what it is linked to. *Activity* has everything that happened.
+ * the main things that happened between them, and who and what it is linked to. *Work* has its branches and its pull requests
+ * ([IssueWorkTab]), and *Activity* everything that happened.
  */
 internal class IssueDetailPanel(
     project: Project, override val target: Subject, refreshMillis: Long = REFRESH_MILLIS, timeoutMillis: Long = TIMEOUT_MILLIS,
@@ -49,6 +58,12 @@ internal class IssueDetailPanel(
     /** What is shown: what GitHub said, with what was changed here. */
     internal val current: Issue? get() = issue?.let { changes.values.fold(it) { now, change -> change(now) } }
     internal val properties = IssueProperties(project, target.github) { showProblem(message("page.write.failed", operation("read"), it)) }
+    internal val flows = IssueFlows(project)
+    private val work = IssueWorkTab(this, flows)
+    /** What of this project may be for it. */
+    private var here: WorkHere? = null
+    private var hereJob: Job? = null
+    private val workSlot = Slot()
     private val side = IssueSide(this, ::fold)
     private var readingEarlier = false
     private var folded = PropertiesComponent.getInstance(project).getBoolean(FOLDED)
@@ -75,12 +90,19 @@ internal class IssueDetailPanel(
             add(activity)
         }
         tabs.tabComponentInsets = JBUI.emptyInsets()
-        for ((tab, view) in listOf(IssueTab.OVERVIEW to scrolled(), IssueTab.ACTIVITY to scroll(everything))) {
+        val pieces = Column().apply {
+            border = JBUI.Borders.empty(12)
+            add(workSlot)
+        }
+        for ((tab, view) in listOf(IssueTab.OVERVIEW to scrolled(), IssueTab.WORK to scroll(pieces), IssueTab.ACTIVITY to scroll(everything))) {
             tabs.addTab(message("issue.tab.${tab.name.lowercase()}"), null, view, Help(message("help.issue.tab.${tab.name.lowercase()}"), reads).html)
         }
         lay(tabs, reads)
         memory.page(target.url)?.let { issue = it.issue; readAt = it.readAt; render() }
         start()
+        // A branch, a stack or what was started for it: they change here, not on GitHub.
+        scope.launch { StackService.getInstance(project).state.collect { readHere() } }
+        scope.launch { StartedIssues.getInstance(project).version.collect { readHere() } }
         // Its menus open at once with what the repository offers.
         scope.launch { if (properties.setup(quiet = true) != null) render() }
     }
@@ -98,6 +120,16 @@ internal class IssueDetailPanel(
     }
 
     override fun remember(at: Instant) { issue?.let { memory.keep(target.url, IssueMemory.Page(it, at)) } }
+
+    private fun readHere() {
+        hereJob?.cancel(null)
+        hereJob = scope.launch {
+            val now = withContext(Dispatchers.IO) { flows.here(target) }
+            if (now == here) return@launch
+            here = now
+            render()
+        }
+    }
 
     private fun readEarlier() {
         val now = issue ?: return
@@ -129,13 +161,21 @@ internal class IssueDetailPanel(
         headSlot.show(row.comments) { textLabel(message("page.tile.comments")).apply { font = JBFont.h4().asBold() } }
         for (slot in earlierSlots) slot.show(listOf(read.events.before, read.events.total - read.events.all.size, readingEarlier)) { earlier(read) }
         list.show(read.events.all.filter { it.main && it.id !in guesses.gone }.sortedBy { it.id != read.pinnedComment }.map { event -> card(event, read) })
+        val current = flows.currentBranch(target)
+        workSlot.show(listOf(row, read.branches, read.blockedBy, read.events.all.mapNotNull { it.pull }, here, current)) { work.build(read, here, current) }
+        val pieces = IssueWork.of(read, here).sumOf { it.pieces.size }
+        title(IssueTab.WORK, if (pieces == 0) "" else " $pieces")
         // The newest first: what one looks for is what has just happened.
         activity.show(read.events.all.asReversed().map { CardList.Card(it.id, it.at, it) { line(it) } })
-        val title = message("issue.tab.activity").let { if (read.events.total == 0) it else "$it ${read.events.total}" }
-        if (tabs.getTitleAt(IssueTab.ACTIVITY.ordinal) != title) tabs.setTitleAt(IssueTab.ACTIVITY.ordinal, title)
+        title(IssueTab.ACTIVITY, if (read.events.total == 0) "" else " ${read.events.total}")
         updateComments()
         page.isVisible = true
         refreshAges()
+    }
+
+    private fun title(tab: IssueTab, more: String) {
+        val title = message("issue.tab.${tab.name.lowercase()}") + more
+        if (tabs.getTitleAt(tab.ordinal) != title) tabs.setTitleAt(tab.ordinal, title)
     }
 
     private fun card(event: IssueEvent, read: Issue): CardList.Card {

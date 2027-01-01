@@ -10,6 +10,7 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
 import com.upstack.stack.ChecksState
+import com.upstack.stack.IssueLink
 import com.upstack.stack.PrDetails
 import com.upstack.stack.PrState
 import com.upstack.stack.ReviewDecision
@@ -150,6 +151,19 @@ internal class Chip(text: String, fg: Color, private val fill: Color, private va
         val REVIEW_COMMENTS: Key<Boolean> = Key.create("upstack.review.comments")
 
         fun isReviewComments(component: Component?): Boolean = (component as? JComponent)?.getClientProperty(REVIEW_COMMENTS) == true
+
+        /** The issues that a pull request closes: the first one, and how many more. Carries [ISSUES]: a click on it opens them. */
+        fun issues(all: List<IssueLink>, color: Color): JLabel = textLabel("#${all.first().number}" + if (all.size > 1) " +${all.size - 1}" else "", IssueIcon(all.first().state.color)).apply {
+            font = JBFont.small()
+            foreground = color
+            iconTextGap = JBUI.scale(3)
+            putClientProperty(ISSUES, true)
+        }
+
+        /** Marks the issues of a row, which the list finds under the mouse. */
+        val ISSUES: Key<Boolean> = Key.create("upstack.issues")
+
+        fun isIssues(component: Component?): Boolean = (component as? JComponent)?.getClientProperty(ISSUES) == true
 
         /** Where a pull request is in its stack, as on GitHub (`1/4`). Carries [STACK]: a click on it lists the layers. */
         fun stack(position: StackPosition): Chip = status("${position.position}/${position.size}", StackColors.DRAFT).apply {

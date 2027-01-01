@@ -115,6 +115,11 @@ is approved, why did the rebase stop.
   kept until GitHub has it.
 - **Status, assignees, labels, type, milestone and fields** change beside the page, at once. Close as a duplicate, hide or delete
   a comment, or pin one to the top.
+- **Start Work…** turns an issue into a branch: a layer over your stack, a new stack or a loose branch. Its **Work** tab then shows
+  its branches and pull requests, and which one closes it.
+- **Publish** writes what closes each issue: the whole stack, one layer or nothing. **Merge** says which ones close, and offers to
+  close the ones GitHub left open.
+- **News of your issues**: answers, mentions, assignments and what no longer blocks one, while you use the IDE.
 - **Tick the checks where you read them**, in issues and pull requests. The text is read again right before and only that check
   changes, so nobody's edit is lost.
 - `#12`, `GH-12`, `owner/repo#12` and GitHub addresses open in the IDE. Hover them for their title and state.
@@ -124,6 +129,8 @@ is approved, why did the rebase stop.
 ![The Issues tab grouped by status, with the labels of the repository offered under the search while label: is being written; next to it, the menu of views with the ready-made ones, one saved by the user, Save This View and Copy as GitHub Search](docs/marketplace/17-find-any-issue.png)
 
 ![The page of issue #470 with its status, assignees, labels and type, each with the button that changes it; next to it, the New Issue window with a title, a text with two checks, its assignee, label and type, and the gh issue create command](docs/marketplace/18-write-and-organize.png)
+
+![The Work tab of issue #470 with its two pull requests, which are layers of one stack, and which one closes it when it is merged; next to it, the Start Work window with a new layer, the proposed name of its branch, and the gh stack add command](docs/marketplace/19-from-issue-to-stack.png)
 
 ### Start a stack, add layers
 

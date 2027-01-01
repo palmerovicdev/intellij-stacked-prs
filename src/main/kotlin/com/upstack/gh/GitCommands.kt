@@ -1,5 +1,6 @@
 package com.upstack.gh
 
+
 /**
  * Los pocos comandos de git que ejecuta el plugin: los que escriben, siempre dentro de un
  * plan que los explica (ver StackPlans y ClosePlans) o de la pregunta de rerere (ver Rerere);
@@ -22,6 +23,9 @@ object GitCommands {
 
     /** Crea la rama local [name] desde [remoteBranch] (`origin/feat/a`), con seguimiento, sin cambiar a ella. */
     fun branchTracking(name: String, remoteBranch: String): List<String> = listOf("branch", "--track", name, remoteBranch)
+
+    /** Crea la rama [name] desde [startPoint], sin seguimiento, y cambia a ella con lo que haya sin commitear. */
+    fun switchNew(name: String, startPoint: String): List<String> = listOf("switch", "--no-track", "-c", name, startPoint)
 
     fun switch(branch: String): List<String> = listOf("switch", branch)
 

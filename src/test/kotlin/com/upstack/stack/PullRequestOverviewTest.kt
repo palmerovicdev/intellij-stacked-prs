@@ -23,7 +23,7 @@ class PullRequestOverviewTest {
         assertEquals("API changes", pr.title)
         assertEquals("me", pr.viewer)
         assertEquals(StackPosition(3, 4, 1), pr.stack)
-        assertEquals(listOf(PrLink("#5 Slow API", "https://github.com/acme/shop/issues/5")), pr.issues)
+        assertEquals(listOf("#5 Slow API" to "https://github.com/acme/shop/issues/5"), pr.issues.map { it.named to it.url })
         assertEquals(listOf(Reaction("HEART", 2, true)), pr.reactions)
         assertEquals("only the last deployment of an environment", listOf("slack" to "SUCCESS"), pr.deployments.map { it.environment to it.state })
     }

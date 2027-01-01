@@ -10,62 +10,63 @@ import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCli
-import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
-import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhExit
-import com.upstack.settings.UpstackProjectSettings
-import com.upstack.stack.MergeChoice
-import com.upstack.stack.MergeOutcome
-import com.upstack.stack.MergePlans
-import com.upstack.stack.MergeTargets
-import com.upstack.stack.NumberCheck
-import com.upstack.ui.MergeStackDialog
-import com.upstack.ui.mergeBlockText
+import com.upstack.gh.GhNotFoundException
+import com.upstack.gh.GhReads
 import com.upstack.gh.GitCommands
 import com.upstack.gh.Tool
+import com.upstack.settings.UpstackProjectSettings
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.Checkouts
 import com.upstack.stack.ClosePlans
 import com.upstack.stack.CloseTargets
 import com.upstack.stack.GhCall
 import com.upstack.stack.GitHubRepo
-import com.upstack.stack.LocalStack
 import com.upstack.stack.LayerPlans
+import com.upstack.stack.LocalStack
 import com.upstack.stack.LocalStackEntry
-import com.upstack.stack.RemoteRename
-import com.upstack.stack.RenameBlock
+import com.upstack.stack.MergeChoice
+import com.upstack.stack.MergeOutcome
+import com.upstack.stack.MergePlans
+import com.upstack.stack.MergeTargets
 import com.upstack.stack.MissingBranch
+import com.upstack.stack.NumberCheck
 import com.upstack.stack.Operation
 import com.upstack.stack.Plan
 import com.upstack.stack.Position
 import com.upstack.stack.PublishPlans
+import com.upstack.stack.RemoteRename
+import com.upstack.stack.RenameBlock
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
 import com.upstack.stack.StackService
 import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
+import com.upstack.stack.StartedIssues
 import com.upstack.stack.repo
 import com.upstack.ui.AddLayerDialog
 import com.upstack.ui.CloseStackDialog
 import com.upstack.ui.DeleteLayerDialog
-import com.upstack.ui.RenameBranchDialog
 import com.upstack.ui.Help
 import com.upstack.ui.Helps
 import com.upstack.ui.InitStackDialog
 import com.upstack.ui.LoginDialog
+import com.upstack.ui.MergeStackDialog
 import com.upstack.ui.PublishDialog
 import com.upstack.ui.PublishLayerDialog
+import com.upstack.ui.RenameBranchDialog
 import com.upstack.ui.StackToolWindow
+import com.upstack.ui.mergeBlockText
 import git4idea.repo.GitRepository
+import java.awt.datatransfer.StringSelection
+import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.awt.datatransfer.StringSelection
-import java.nio.file.Path
 
 /**
  * Lo que hace cada accion, separado de las clases AnAction para poder lanzarlo tambien
@@ -92,13 +93,7 @@ internal object StackFlows {
         val repository = state.repo?.let(service::repositoryFor) ?: service.repository() ?: return
         val current = repository.currentBranchName
 
-        // gh-stack no inicia una pila desde una capa de otra, aunque tambien sea la base de
-        // alguna: antes se vuelve a su trunk.
-        val leaveLayerFor = when (state) {
-            is StackState.Loaded -> state.snapshot.trunk.takeIf { current != null && current != it && state.snapshot.layers.any { l -> l.branch == current } }
-            is StackState.InSeveralStacks -> state.layerOf?.stack?.trunk?.takeIf { state.branch == current }
-            else -> null
-        }
+        val leaveLayerFor = leaveLayerFor(state, current)
         // En una rama suelta con trabajo, lo normal es convertirla en la primera capa (base: la
         // rama por defecto). En cualquier otro caso, la base propuesta es la rama actual.
         val adopt = current?.takeIf { state is StackState.NotInStack && it !in TRUNK_NAMES }
@@ -115,7 +110,7 @@ internal object StackFlows {
         val suggestions = StackPlans.initSuggestions(
             repository.branches.localBranches.map { it.name }, remoteBranches(repository, preferred = "origin"), tracked,
         )
-        val dialog = InitStackDialog(project, repository, layers, base, leaveLayerFor, tracked, from, suggestions)
+        val dialog = InitStackDialog(project, repository, layers, base, leaveLayerFor, tracked, from, suggestions, githubFor(service, repository))
         // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
         dialog.show()
         if (!dialog.isOK) return
@@ -125,17 +120,33 @@ internal object StackFlows {
             calls = plan.calls,
             repository = repository,
             successMessage = message("op.init.done", dialog.branches.last(), dialog.base ?: message("init.base.default.short")),
+            onSuccess = { dialog.issue?.let { one -> dialog.branches.forEach { StartedIssues.getInstance(project).start(repository.root.path, one.url, one.title, it) } } },
             cleanup = plan.cleanup,
         )
-        if (leaveLayerFor == null) {
-            service.execute(init)
-        } else {
-            service.checkout(repository, leaveLayerFor) {
-                if (repository.currentBranchName == leaveLayerFor) service.execute(init)
-                else Notifier.warning(project, message("op.init"), message("init.leave.layer.failed", leaveLayerFor))
-            }
+        if (leaveLayerFor == null) service.execute(init) else fromTrunk(project, repository, leaveLayerFor, init)
+    }
+
+    /**
+     * gh-stack no inicia una pila desde una capa de otra, aunque tambien sea la base de alguna:
+     * antes se vuelve a su trunk, que es lo que devuelve. null: no hace falta.
+     */
+    fun leaveLayerFor(state: StackState?, current: String?): String? = when (state) {
+        is StackState.Loaded -> state.snapshot.trunk.takeIf { current != null && current != it && state.snapshot.layers.any { l -> l.branch == current } }
+        is StackState.InSeveralStacks -> state.layerOf?.stack?.trunk?.takeIf { state.branch == current }
+        else -> null
+    }
+
+    /** Pasa a [trunk] y, ya en el, ejecuta [init]. */
+    fun fromTrunk(project: Project, repository: GitRepository, trunk: String, init: Operation) {
+        val service = StackService.getInstance(project)
+        service.checkout(repository, trunk) {
+            if (repository.currentBranchName == trunk) service.execute(init)
+            else Notifier.warning(project, init.title, message("init.leave.layer.failed", trunk))
         }
     }
+
+    /** Donde estan los issues de [repository]. Un alias de ~/.ssh/config no es un host que gh entienda. */
+    private fun githubFor(service: StackService, repository: GitRepository): GitHubRepo? = service.githubOf(repository)?.takeUnless { it.isSshAlias }
 
     /**
      * Una pila cuyas ramas ya no existen: gh-stack la sigue registrando, no se puede sacar y
@@ -225,12 +236,16 @@ internal object StackFlows {
         service.launch {
             val remoteHeads = withBackgroundProgress(project, message("close.reading")) { readRemoteHeads(service, repository, snapshot) }
             val targets = closeTargets(service, repository, state, remoteHeads)
-            val choice = withContext(Dispatchers.EDT) {
-                val dialog = CloseStackDialog(project, name, targets)
+            val flows = IssueFlows(project)
+            val github = githubOf(state)
+            val left = if (github == null) null else flows.leftWithoutWork(repository, state, github)
+            val confirmed = withContext(Dispatchers.EDT) {
+                val dialog = CloseStackDialog(project, name, targets, left)
                 // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
                 dialog.show()
-                if (dialog.isOK) dialog.choice else null
+                if (dialog.isOK) dialog.choice to dialog.back else null
             } ?: return@launch
+            val (choice, back) = confirmed
 
             var unstacked = false
             service.execute(
@@ -249,13 +264,21 @@ internal object StackFlows {
                 return@launch
             }
             val rest = ClosePlans.afterUnstack(choice, targets)
-            if (rest.isEmpty()) return@launch Notifier.info(project, message("op.close.done.unstacked", name))
+            fun issues() {
+                if (choice.deleteLocal) targets.localBranches.forEach { StartedIssues.getInstance(project).rename(repository.root.path, it, null) }
+                if (github != null && left != null) flows.putBack(github, left.issues, left.status?.id?.takeIf { back.toBeDone }, back.leave)
+            }
+            if (rest.isEmpty()) {
+                issues()
+                return@launch Notifier.info(project, message("op.close.done.unstacked", name))
+            }
             service.execute(
                 Operation(
                     title = message("op.close"),
                     calls = rest,
                     repository = repository,
                     successMessage = message("op.close.done", name),
+                    onSuccess = { issues() },
                 )
             )
         }
@@ -393,11 +416,12 @@ internal object StackFlows {
             } catch (_: GhNotFoundException) {
                 return@launch Notifier.error(project, message("merge.title"), message("state.gh.missing"))
             }
-            val choice = withContext(Dispatchers.EDT) {
+            val confirmed = withContext(Dispatchers.EDT) {
                 val dialog = MergeStackDialog(project, state, targets, settings, remembered.mergeMethod, initial, plan)
                 dialog.show()
-                if (dialog.isOK) dialog.choice else null
+                if (dialog.isOK) dialog.choice to dialog.onMerge else null
             } ?: return@launch
+            val (choice, onMerge) = confirmed
             choice.method?.let { remembered.mergeMethod = it }
 
             val number = choice.target.number
@@ -424,10 +448,13 @@ internal object StackFlows {
                     onOutput = { result ->
                         val outcome = MergePlans.outcome(result) ?: if (settings?.usesMergeQueue == true) MergeOutcome.QUEUED else MergeOutcome.MERGED
                         when (outcome) {
-                            MergeOutcome.MERGED -> Notifier.info(
-                                project, message("op.merge.done", prs, targets.trunk),
-                                Notifier.action(message("action.sync.prune")) { syncAndPrune(project) },
-                            )
+                            MergeOutcome.MERGED -> {
+                                Notifier.info(
+                                    project, message("op.merge.done", prs, targets.trunk),
+                                    Notifier.action(message("action.sync.prune")) { syncAndPrune(project) },
+                                )
+                                LeftOpenIssues.getInstance(project).after(repository, onMerge.closes)
+                            }
                             MergeOutcome.QUEUED -> Notifier.info(project, message("op.merge.queued", prs, targets.trunk))
                             MergeOutcome.ALREADY_MERGED -> Notifier.info(project, message("op.merge.already", prs))
                         }
@@ -509,7 +536,7 @@ internal object StackFlows {
             branches.localBranches.map { it.name }, remote, snapshot, service.localStacks(repository).map { it.stack },
         )
 
-        val dialog = AddLayerDialog(project, state, top, needsTop, topIsEmpty = topHash != null && topHash == parentHash, suggestions)
+        val dialog = AddLayerDialog(project, state, top, needsTop, topIsEmpty = topHash != null && topHash == parentHash, suggestions, githubFor(service, repository))
         // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
         dialog.show()
         if (!dialog.isOK) return
@@ -520,6 +547,7 @@ internal object StackFlows {
                 calls = plan.calls,
                 repository = repository,
                 successMessage = message("op.add.done", dialog.branch),
+                onSuccess = { dialog.issue?.let { StartedIssues.getInstance(project).start(repository.root.path, it.url, it.title, dialog.branch) } },
                 cleanup = plan.cleanup,
             )
         )
@@ -552,21 +580,26 @@ internal object StackFlows {
             } catch (_: GhNotFoundException) {
                 emptyMap()
             }
-            val layers = withContext(Dispatchers.EDT) {
-                val dialog = PublishDialog(project, state, proposals, github, focus, repository.root.toNioPath())
+            val flows = IssueFlows(project)
+            val chosen = withContext(Dispatchers.EDT) {
+                val dialog = PublishDialog(project, state, proposals, github, focus, repository.root.toNioPath(), flows.known(repository, state))
                 dialog.show()
                 if (dialog.openedFile) {
                     dialog.openFile()
                     Notifier.info(project, message("pr.file.opened"))
                 }
-                if (dialog.isOK) dialog.layers() else null
+                if (dialog.isOK) dialog.layers() to dialog.issues else null
             } ?: return@launch
+            val (layers, issues) = chosen
+            // Lo que ya dicen los PRs que cambian, leido justo antes de cambiarlo.
+            val rewrites = if (github == null) emptyList() else flows.calls(github, repository, issues?.rewrites.orEmpty()) ?: return@launch
             service.execute(
                 Operation(
                     title = message("op.publish"),
-                    calls = PublishPlans.calls(layers, github),
+                    calls = PublishPlans.calls(layers, github) + rewrites,
                     repository = repository,
                     successMessage = message("op.publish.done"),
+                    onSuccess = { flows.remember(repository.root.path, issues?.all.orEmpty()) },
                 )
             )
         }
@@ -594,16 +627,21 @@ internal object StackFlows {
             } catch (_: GhNotFoundException) {
                 PublishPlans.proposal(layer.branch, emptyList())
             }
-            val text = withContext(Dispatchers.EDT) {
-                val dialog = PublishLayerDialog(project, snapshot, layer, proposal, ready, github, checkouts, repository.root.toNioPath())
+            val flows = IssueFlows(project)
+            val chosen = withContext(Dispatchers.EDT) {
+                val dialog = PublishLayerDialog(
+                    project, snapshot, layer, proposal, ready, github, checkouts, repository.root.toNioPath(), flows.published(state, github), flows.known(repository, state),
+                )
                 // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
                 dialog.show()
                 if (dialog.openedFile) {
                     dialog.openFile()
                     Notifier.info(project, message("pr.file.opened"))
                 }
-                if (dialog.isOK) dialog.text else null
+                if (dialog.isOK) dialog.text to dialog.issues else null
             } ?: return@launch
+            val (text, issues) = chosen
+            val rewrites = if (github == null) emptyList() else flows.calls(github, repository, issues?.rewrites.orEmpty()) ?: return@launch
             val plan = PublishPlans.layerPlan(snapshot, layer, text, ready, github, checkouts)
             service.execute(
                 Operation(
@@ -611,7 +649,10 @@ internal object StackFlows {
                     calls = plan.calls,
                     repository = repository,
                     successMessage = message(if (ready) "op.publish.layer.ready" else "op.publish.layer.draft", layer.branch),
+                    onSuccess = { flows.remember(repository.root.path, issues?.all.orEmpty()) },
                     cleanup = plan.cleanup,
+                    // Con la pila ya como estaba: si una se corta, no hay nada que deshacer.
+                    then = { rewrites },
                 )
             )
         }
@@ -780,7 +821,8 @@ internal object StackFlows {
         val remote = service.stackRemote(repository, snapshot)?.takeIf { name ->
             branches.remoteBranches.any { it.remote.name == name && it.nameForRemoteOperations == layer.branch }
         }
-        val dialog = DeleteLayerDialog(project, snapshot, layer, Checkouts.of(repository.root.toNioPath(), repository.currentBranchName), exists, remote)
+        val dialog = DeleteLayerDialog(project, snapshot, layer, Checkouts.of(repository.root.toNioPath(), repository.currentBranchName), exists, remote,
+            IssueFlows(project).namesOf(repository, layer.branch))
         // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
         dialog.show()
         if (!dialog.isOK) return
@@ -791,6 +833,7 @@ internal object StackFlows {
                 calls = plan.calls,
                 repository = repository,
                 successMessage = message("op.delete.layer.done", layer.branch, snapshot.parentOf(layer)),
+                onSuccess = { if (dialog.deletesBranch) StartedIssues.getInstance(project).rename(repository.root.path, layer.branch, null) },
                 cleanup = plan.cleanup,
             )
         )
@@ -829,7 +872,8 @@ internal object StackFlows {
         val branches = repository.branches
         val taken = branches.localBranches.mapTo(HashSet()) { it.name } +
             branches.remoteBranches.filter { it.remote.name == target.remoteName }.map { it.nameForRemoteOperations }
-        val dialog = RenameBranchDialog(project, snapshot, layer, Checkouts.of(repository.root.toNioPath(), repository.currentBranchName), target.remote, taken)
+        val dialog = RenameBranchDialog(project, snapshot, layer, Checkouts.of(repository.root.toNioPath(), repository.currentBranchName), target.remote, taken,
+            IssueFlows(project).namesOf(repository, layer.branch))
         // show() y no showAndGet(): lo mismo en un dialogo modal, y lo que interceptan los tests.
         dialog.show()
         if (!dialog.isOK) return
@@ -840,6 +884,7 @@ internal object StackFlows {
                 calls = plan.calls,
                 repository = repository,
                 successMessage = message("op.rename.done", layer.branch, dialog.newName),
+                onSuccess = { StartedIssues.getInstance(project).rename(repository.root.path, layer.branch, dialog.newName) },
                 cleanup = plan.cleanup,
             )
         )

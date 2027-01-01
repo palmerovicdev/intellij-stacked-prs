@@ -18,4 +18,13 @@ class BundleKeysTest {
         }
         assertEquals(emptyList<String>(), keys.groupBy { it }.filterValues { it.size > 1 }.keys.toList())
     }
+
+    /** The keys that the code makes with a value inside are not seen here. */
+    @Test
+    fun `every key that the code names is in the bundle`() {
+        val bundle = java.util.Properties().apply { requireNotNull(BundleKeysTest::class.java.getResourceAsStream("/messages/UpstackBundle.properties")).reader().use(::load) }
+        val named = Regex("\\bmessage\\((?:if \\([^\"]*\\) )?\"([\\w.-]*\\w)\"")
+        val missing = java.io.File("src/main/kotlin").walk().filter { it.extension == "kt" }.flatMap { file -> named.findAll(file.readText()).map { it.groupValues[1] } }.toSet() - bundle.stringPropertyNames()
+        assertEquals(emptySet<String>(), missing)
+    }
 }

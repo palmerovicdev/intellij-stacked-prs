@@ -535,6 +535,24 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         awaitQuiet()
     }
 
+    fun `test an issue is unlinked, and taken out of the description when it says it`() {
+        gh.answerPage()
+        fun body(text: String) = """{"data":{"repository":{"pr12":{"id":"PR_1","body":"$text"}}}}"""
+        gh.respond(GhCommands.prBodies(github, listOf(12)), stdout = body("No word of it"), times = 1)
+        gh.respond(GhCommands.prBodies(github, listOf(12)), stdout = body("Faster.\\n\\nFixes #5"))
+        val unlink = com.upstack.gh.IssueCommands.tie(github, "I_5", "PR_1", false)
+        val edit = GhCommands.editBody(Samples.URL_B, "Faster.")
+        listOf(unlink, edit).forEach { gh.respond(it) }
+        val panel = loaded()
+        val issue = onEdt { panel.issuesShown.single() }
+        onEdt { panel.unlinkIssue(issue) }
+        waitUntil("by hand") { gh.writes() == listOf(unlink) }
+        awaitQuiet()
+        onEdt { panel.unlinkIssue(issue) }
+        waitUntil("its text") { gh.writes() == listOf(unlink, edit) }
+        awaitQuiet()
+    }
+
     fun `test taking back the review asked of a team names it as gh does`() {
         gh.answerPage()
         val command = GhCommands.editReviewers(Samples.URL_B, emptyList(), listOf("acme/maintainers"))

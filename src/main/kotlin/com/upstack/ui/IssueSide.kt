@@ -9,6 +9,7 @@ import com.upstack.stack.Issue
 import com.upstack.stack.IssueLink
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestState
+import javax.swing.Icon
 import javax.swing.JComponent
 
 /** The right side of the page of an issue: how it is, who and what it is linked to, and what can be done with it. What can be changed has a gear. */
@@ -84,16 +85,13 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
     }
 
     private fun pull(pr: OpenPullRequest): JComponent = pageLink("#${pr.number} ${pr.title}", pr.url).apply {
-        icon = DotsIcon(when (pr.state) {
-            PullRequestState.MERGED -> StackColors.MERGED
-            PullRequestState.CLOSED -> StackColors.CLOSED
-            PullRequestState.OPEN -> if (pr.draft) StackColors.DRAFT else StackColors.READY
-        })
+        icon = pr.icon
     }
 
     private fun actions(read: Issue, free: Boolean): JComponent {
         val list = column(gap = 8)
         fun action(text: String, help: Help, icon: javax.swing.Icon, run: () -> Unit) = list.add(textLink(text, help, icon, run).apply { isEnabled = free })
+        if (read.row.state.open) action(message("issue.start"), page.flows.startHelp(url), AllIcons.General.Add) { page.flows.startWork(page.target, read.row) }
         if (read.row.state.open && read.can.close) {
             for (reason in CloseReason.entries) {
                 val key = reason.name.lowercase()
@@ -112,3 +110,10 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
         return list
     }
 }
+
+/** The state of a pull request, in its colour. */
+internal val OpenPullRequest.icon: Icon get() = DotsIcon(when (state) {
+    PullRequestState.MERGED -> StackColors.MERGED
+    PullRequestState.CLOSED -> StackColors.CLOSED
+    PullRequestState.OPEN -> if (draft) StackColors.DRAFT else StackColors.READY
+})

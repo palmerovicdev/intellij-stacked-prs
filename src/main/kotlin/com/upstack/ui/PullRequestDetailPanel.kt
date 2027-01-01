@@ -18,14 +18,17 @@ import com.intellij.util.ui.JBUI
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.ListPrFlows
+import com.upstack.actions.PrFlows
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
-import com.upstack.actions.PrFlows
+import com.upstack.actions.StackFlows
 import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
-import com.upstack.actions.StackFlows
-import com.upstack.stack.StackState
+import com.upstack.gh.GhNotFoundException
+import com.upstack.gh.IssueCommands
 import com.upstack.stack.CheckStatus
+import com.upstack.stack.IssueLink
+import com.upstack.stack.IssueTies
 import com.upstack.stack.NextStep
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.OverviewCheck
@@ -37,18 +40,17 @@ import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.PullRequestOverviewReader
 import com.upstack.stack.PullRequestProjects
 import com.upstack.stack.PullRequestState
+import com.upstack.stack.References
 import com.upstack.stack.ReviewMarkdown
-import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewNotes
+import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreadRead
 import com.upstack.stack.ReviewThreadReader
+import com.upstack.stack.Rewrite
 import com.upstack.stack.StackService
+import com.upstack.stack.StackState
 import com.upstack.stack.pulseOf
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Rectangle
@@ -58,6 +60,10 @@ import javax.swing.ButtonGroup
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** The tabs of the page of a pull request, in order. */
 internal enum class PageTab { OVERVIEW, CHANGES, CHECKS, THREADS }
@@ -73,6 +79,9 @@ internal interface PrPage : ConversationHost {
     fun assignSelf()
     fun editLabels()
     fun editMilestone()
+    /** Chooses an issue that it closes when it gets in. */
+    fun linkIssue()
+    fun unlinkIssue(issue: IssueLink)
     fun setDraft(draft: Boolean)
     /** The step to merge it, and what it runs. */
     fun take(step: NextStep)
@@ -544,6 +553,33 @@ internal class PullRequestDetailPanel(
     }
 
     override fun editLabels() = PrFlows.editLabels(project, target)
+
+    internal val issuesShown: List<IssueLink> get() = overview?.issues.orEmpty()
+
+    override fun linkIssue() {
+        val read = overview ?: return
+        scope.launch {
+            val title = message("page.issue.link")
+            val properties = IssueProperties(project, openedWith.github) { showProblem(message("page.write.failed", title, it)) }
+            val one = properties.issues(title, single = true, except = read.issues.mapTo(HashSet()) { it.url }, commandOf = null)?.singleOrNull() ?: return@launch
+            write("issues", title, IssueCommands.tie(openedWith.github, one.id, read.id, true))
+        }
+    }
+
+    /** When its description says it, it has to go from there: otherwise GitHub ties it again. */
+    override fun unlinkIssue(issue: IssueLink) {
+        val read = overview ?: return
+        val title = message("page.issue.unlink", issue.number.toString())
+        scope.launch {
+            val answer = try { runGh(GhCommands.prBodies(openedWith.github, listOf(read.number))) } catch (_: GhNotFoundException) { null }
+            val body = answer?.let { Rewrite.bodies(it.stdout, listOf(read.number)) }?.getValue(read.number)?.second
+                ?: return@launch showProblem(message("page.write.failed", title, answer?.problem ?: message("state.gh.missing")))
+            val ties = IssueTies(openedWith.github)
+            val reference = References.parse(issue.url)
+            write("issues", title, if (reference != null && ties.closes(body, reference)) GhCommands.editBody(read.url, ties.tied(body, reference, null))
+                else IssueCommands.tie(openedWith.github, issue.id, read.id, false))
+        }
+    }
 
     override fun setDraft(draft: Boolean) = PrFlows.setDraft(project, target, draft)
 

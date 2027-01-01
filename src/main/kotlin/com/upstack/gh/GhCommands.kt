@@ -172,6 +172,16 @@ object GhCommands {
     fun editPr(pr: String, repo: GitHubRepo?, title: String, body: String): List<String> =
         listOf("pr", "edit") + prSelector(pr, repo) + listOf("--title", title, "--body", body)
 
+    /** Only its description. */
+    fun editBody(prUrl: String, body: String): List<String> = listOf("pr", "edit", prUrl, "--body", body)
+
+    /** The id and the description of each of [numbers], as `pr12`. Only reads. */
+    fun prBodies(repo: GitHubRepo, numbers: Collection<Int>): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}",
+        "-f", "query=query(\$owner: String!, \$name: String!) { repository(owner: \$owner, name: \$name) { " +
+            numbers.distinct().joinToString(" ") { "pr$it: pullRequest(number: $it) { id body }" } + " } }",
+    )
+
     /**
      * Cierra el PR. Sin `--delete-branch`, que borra a la vez la rama local y la remota: al
      * cerrar una pila cada borrado es una casilla aparte (ver ClosePlans).
@@ -301,7 +311,10 @@ object GhCommands {
         addAll(listOf("-f", "query=${if (stacks) query.replace("nodes { number title", "nodes { $STACK_POSITION_FIELDS number title") else query}"))
     }
 
-    private const val STACK_POSITION_FIELDS = "stack { number size } stackEntry { position }"
+    /** The issues it closes when it gets in. */
+    private const val CLOSES = "closingIssuesReferences(first: 10) { nodes { id number title url state stateReason } } "
+
+    internal const val STACK_POSITION_FIELDS = "stack { number size } stackEntry { position }"
 
     /** The stack pull request [number] belongs to, with every layer as the Pull Requests list reads it. Only reads. */
     fun pullRequestStack(repo: GitHubRepo, number: Int): List<String> {
@@ -317,7 +330,7 @@ object GhCommands {
             "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { stack { number size baseRefName " +
             "entries(first: 100) { nodes { position pullRequest { " +
             "number title url state headRefName baseRefName isDraft author { login } createdAt " +
-            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } $CLOSES" +
             "labels(first: 100) { nodes { name color } } " +
             "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } } } } }"
 
@@ -332,7 +345,7 @@ object GhCommands {
         "query(\$owner: String!, \$name: String!, \$endCursor: String) { " +
             "repository(owner: \$owner, name: \$name) { pullRequests(states: OPEN, first: 100, after: \$endCursor) { " +
             "nodes { number title url state headRefName baseRefName isDraft author { login } createdAt " +
-            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } viewerLatestReviewRequest { id } " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } viewerLatestReviewRequest { id } $CLOSES" +
             "labels(first: 100) { nodes { name color } labelPageInfo: pageInfo { hasNextPage endCursor } } " +
             "assignees(first: 100) { nodes { login } assigneePageInfo: pageInfo { hasNextPage endCursor } } " +
             "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } " +
@@ -528,7 +541,7 @@ object GhCommands {
             "opinions: latestOpinionatedReviews(first: 100) { nodes { state author { login } } } " +
             "comments(last: 100) { totalCount nodes { $COMMENT_FIELDS createdAt } } " +
             "reviews(last: 100) { totalCount nodes { $COMMENT_FIELDS state submittedAt } } " +
-            "closingIssuesReferences(first: 20) { nodes { number title url } } " +
+            "closingIssuesReferences(first: 20) { nodes { id number title url state stateReason } } " +
             "participants(first: 50) { totalCount nodes { login } } " +
             "ready: timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } } " +
             "requests: timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } } " +
@@ -678,7 +691,7 @@ object GhCommands {
         append(" } } ")
         append(
             "fragment Layer on PullRequest { number title url state isDraft reviewDecision baseRefName " +
-                "additions deletions changedFiles mergeable mergeStateStatus " +
+                "additions deletions changedFiles mergeable mergeStateStatus $CLOSES" +
                 "labels(first: 30) { nodes { name color } } " +
                 "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }"
         )

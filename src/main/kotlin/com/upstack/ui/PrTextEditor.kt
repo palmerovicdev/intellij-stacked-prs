@@ -11,11 +11,11 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBRadioButton
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.ui.dsl.builder.Align
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
-import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
@@ -24,6 +24,7 @@ import com.upstack.settings.UpstackSettings
 import com.upstack.stack.PrFile
 import com.upstack.stack.PrTemplate
 import com.upstack.stack.PrText
+import com.upstack.stack.TemplateIssue
 import java.awt.CardLayout
 import java.io.IOException
 import java.nio.file.Files
@@ -56,6 +57,8 @@ internal class PrTextEditor(
     startInFile: Boolean = UpstackSettings.getInstance().prTextInFile,
     /** Pregunta antes de pisar un md con otro contenido: la ruta que se ensena. Los tests la sustituyen. */
     private val confirmOverwrite: (String) -> Boolean = ::askOverwrite,
+    /** El issue de la rama, para las plantillas que lo nombran. */
+    private val issue: () -> TemplateIssue? = { null },
 ) {
 
     /** Una opcion del desplegable: vacio (sin plantilla) o una plantilla. */
@@ -186,7 +189,7 @@ internal class PrTextEditor(
 
     private fun applyTemplate() {
         val template = (templateBox.selectedItem as? Choice)?.template
-        val applied = template?.render(branch, commits) ?: PrText("", "")
+        val applied = template?.render(branch, commits, issue()) ?: PrText("", "")
         if (inFileMode) {
             val existing = readFile()?.takeIf { it.isNotBlank() }
             if (existing != null && PrFile.parse(existing) != applied && !confirmOverwrite(PrFile.display(branch))) return

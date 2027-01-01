@@ -55,6 +55,7 @@ class UpstackSettings : SimplePersistentStateComponent<UpstackSettings.Options>(
         var prTemplates by list<TemplateState>()
         var prTextInFile by property(false)
         var pullRequestsPageSize by property(DEFAULT_PAGE_SIZE)
+        var issueNews by property(true)
     }
 
     /** Las plantillas de titulo y descripcion de PR, en el orden de Settings. Las que no tienen nombre no se guardan. */
@@ -92,6 +93,13 @@ class UpstackSettings : SimplePersistentStateComponent<UpstackSettings.Options>(
         get() = pageSize(state.pullRequestsPageSize)
         set(value) {
             state.pullRequestsPageSize = pageSize(value)
+        }
+
+    /** Avisar de lo que hacen otros en los issues de quien tiene la sesion (ver IssueNewsWatcher). */
+    var issueNews: Boolean
+        get() = state.issueNews
+        set(value) {
+            state.issueNews = value
         }
 
     var restackAfterCommit: RestackMode

@@ -44,11 +44,18 @@ data class IssueState(val open: Boolean, val reason: String?, val status: String
 }
 
 /** Another issue, as its line in this one says it. [repository]: `owner/name`, when it was asked. */
-data class IssueLink(val number: Int, val title: String, val url: String, val repository: String?, val state: IssueState, val id: String = "") {
+data class IssueLink(val number: Int, val title: String, val url: String, val repository: String?, val state: IssueState, val id: String = "",
+    /** The open pull requests that close it, when they were asked. */
+    val pulls: List<Int> = emptyList(),
+) {
+    /** `#12 The title`. */
+    val named: String get() = "#$number $title"
+
     companion object {
         internal fun parse(node: JsonObject): IssueLink? = IssueLink(
             node.int("number") ?: return null, node.string("title") ?: return null, node.string("url") ?: return null,
             node.obj("repository")?.string("nameWithOwner"), IssueState.parse(node), node.string("id").orEmpty(),
+            node.nodes("closedByPullRequestsReferences").filter { it.string("state") == "OPEN" }.mapNotNull { it.int("number") },
         )
     }
 }
@@ -73,9 +80,11 @@ data class IssueRow(
             node.obj("comments")?.int("totalCount") ?: 0, node.bool("isPinned") == true, node.obj("issueType")?.let(::label),
             node.obj("subIssuesSummary").let { (it?.int("completed") ?: 0) to (it?.int("total") ?: 0) },
             (node.obj("issueDependenciesSummary")?.int("blockedBy") ?: 0) > 0,
-            node.nodes("closedByPullRequestsReferences").mapNotNull { OpenPullRequests.parseNode(it, null) },
+            node.nodes("closedByPullRequestsReferences").mapNotNull(::pull),
             node.obj("parent")?.let(IssueLink::parse), node.nodes("issueFieldValues").mapNotNull(::field).toMap(),
         )
+
+        internal fun pull(node: JsonObject): OpenPullRequest? = OpenPullRequests.parseNode(node, OpenPullRequests.position(node))
 
         /** `Priority` and `High`. */
         private fun field(node: JsonObject): Pair<String, String>? {
@@ -118,6 +127,8 @@ data class Issue(
     /** The comment that is over the others. */
     val pinnedComment: String?,
     val events: IssueEvents,
+    /** The ones GitHub has tied to it, before there is a pull request. */
+    val branches: List<String> = emptyList(),
 ) {
     val comments: List<PrComment> get() = events.all.mapNotNull { it.comment }
 
@@ -139,6 +150,7 @@ data class Issue(
                 links("relatesTo"), issue.obj("duplicateOf")?.let(IssueLink::parse), issue.string("viewerSubscription"),
                 issue.obj("pinnedIssueComment")?.obj("issueComment")?.string("id"),
                 issue.obj("timelineItems")?.let(IssueEvents::parse) ?: return null,
+                issue.nodes("linkedBranches").mapNotNull { it.obj("ref")?.string("name") },
             )
         }
     }
@@ -154,6 +166,8 @@ data class EventLink(val text: String, val url: String)
 data class IssueEvent(
     val id: String, val at: Instant?, val who: String?, val text: String, val main: Boolean,
     val label: PrLabel? = null, val link: EventLink? = null, val comment: PrComment? = null,
+    /** The pull request that names it or is linked to it. */
+    val pull: OpenPullRequest? = null,
 )
 
 /** The oldest first. [total]: also the ones that are not here; [before]: where those are. */
@@ -192,8 +206,8 @@ data class IssueEvents(val all: List<IssueEvent>, val total: Int, val before: St
             }
             val who = node.login("actor")
             fun named(of: String) = node.obj(of)?.string("name").orEmpty()
-            fun event(text: String, main: Boolean = false, label: PrLabel? = null, link: EventLink? = null) =
-                IssueEvent(node.string("id").orEmpty(), node.instant("createdAt"), who, text, main, label, link)
+            fun event(text: String, main: Boolean = false, label: PrLabel? = null, link: EventLink? = null, pull: OpenPullRequest? = null) =
+                IssueEvent(node.string("id").orEmpty(), node.instant("createdAt"), who, text, main, label, link, null, pull)
             val other = link(node.obj("other"))
             return when (type) {
                 "Labeled" -> event(message("issue.event.labeled"), label = node.obj("label")?.let(IssueRow::label))
@@ -218,10 +232,10 @@ data class IssueEvents(val all: List<IssueEvent>, val total: Int, val before: St
                 "Demilestoned" -> event(message("issue.event.milestone.out", node.string("milestoneTitle").orEmpty()))
                 "CrossReferenced" -> {
                     val closes = node.bool("willCloseTarget") == true
-                    event(message(if (closes) "issue.event.will.close" else "issue.event.mentioned"), closes, link = link(node.obj("source")))
+                    event(message(if (closes) "issue.event.will.close" else "issue.event.mentioned"), closes, link = link(node.obj("source")), pull = node.obj("source")?.let(IssueRow::pull))
                 }
                 "Referenced" -> event(message("issue.event.commit"), link = commit(node.obj("commit")) ?: return null)
-                "Connected" -> event(message("issue.event.linked"), main = true, link = link(node.obj("source")))
+                "Connected" -> event(message("issue.event.linked"), main = true, link = link(node.obj("source")), pull = node.obj("source")?.let(IssueRow::pull))
                 "Disconnected" -> event(message("issue.event.unlinked"), link = link(node.obj("source")))
                 "MarkedAsDuplicate" -> event(message("issue.event.duplicate"), main = true, link = link(node.obj("canonical")))
                 "UnmarkedAsDuplicate" -> event(message("issue.event.duplicate.not"))

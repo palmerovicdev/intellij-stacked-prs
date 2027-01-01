@@ -84,6 +84,7 @@ object StackJson {
             hasConflicts = pr.string("mergeable") == "CONFLICTING",
             isBehind = pr.string("mergeStateStatus") == "BEHIND",
             reviewThreads = pr.obj("reviewThreads")?.int("totalCount"),
+            issues = ((pr.obj("closingIssuesReferences")?.get("nodes")) as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(IssueLink::parse) },
         )
     }
 

@@ -76,6 +76,22 @@ object StackToolWindow {
         ToolWindowManager.getInstance(project).getToolWindow(ID)?.activate(null)
     }
 
+    /** The stack on screen, with the layer of [branch] chosen. */
+    internal fun showLayer(project: Project, branch: String) {
+        val window = ToolWindowManager.getInstance(project).getToolWindow(ID) ?: return
+        window.activate {
+            val contents = window.contentManager
+            val stack = contents.contents.firstOrNull { it.component is StackPanel } ?: return@activate
+            contents.setSelectedContent(stack)
+            (stack.component as StackPanel).select(branch)
+        }
+    }
+
+    internal fun showIssues(project: Project) {
+        val window = ToolWindowManager.getInstance(project).getToolWindow(ID) ?: return
+        window.activate { window.contentManager.run { contents.firstOrNull { it.component is IssuesPanel }?.let(::setSelectedContent) } }
+    }
+
     fun showLog(project: Project) {
         val window = ToolWindowManager.getInstance(project).getToolWindow(ID) ?: return
         window.activate {

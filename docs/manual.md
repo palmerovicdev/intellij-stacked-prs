@@ -113,7 +113,7 @@ cualquier momento.
   Mientras se ve, pregunta a GitHub cada 30 segundos si cambió algo, y solo entonces lee lo demás (y
   entera cada cinco minutos, o con *Refresh*, abajo, que también relee la pestaña abierta). Oculta, o con la IDE sin el foco, no pregunta nada. Lo que
   se está escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
-  como enlaces, no se pueden subir archivos, y los proyectos y los issues enlazados se cambian en
+  como enlaces, no se pueden subir archivos, y los proyectos se cambian en
   GitHub. Para ver los proyectos, `gh` necesita permiso: `gh auth refresh -s read:project`.
 - **La pila de un PR, como en GitHub**: un PR apilado enseña su posición (**1/4**, contando desde
   la base) en su tarjeta. Al pulsarla salen todas las capas, la de arriba primero
@@ -143,6 +143,19 @@ cualquier momento.
   (como hecho, como no previsto o como duplicado de otro) y se reabre. El engranaje de cada propiedad la cambia ahí mismo; solo se
   escribe la diferencia, se ve al momento y vuelve atrás si GitHub no la acepta. Un estado de los que cierran cierra el *issue*.
   Las relaciones todavía se cambian en GitHub.
+- ***Work*** junta lo que hay para un *issue*: los PRs que lo cierran o lo nombran, las ramas enlazadas en GitHub, las que se
+  empezaron aquí para él y las que llevan su número en el nombre (*by its name*). Las de una pila van juntas, con cuál lo cierra.
+  *It Is for This Issue* y *It Is Not for This Issue* lo corrigen; solo lo sabe este ordenador.
+- ***Start Work…*** está en esa pestaña, al lado de la página y en el menú de la lista. Crea una capa sobre la pila que se ve, una
+  pila nueva o una rama suelta (que también puede crearse en GitHub, enlazada). Después cambia el estado y la asigna; si GitHub
+  rechaza algo de eso, la rama se queda y se avisa. *For an issue…*, en *New Stack* y *Add Layer*, hace lo mismo con el nombre.
+- **En *Publish***, *Issues* dice qué cierra cada uno: *with the whole stack* (lo cierra la última capa y las demás lo nombran con
+  `Part of #N`), una capa, *part of it* o nada. Cambia también las descripciones de los PRs que ya existían, leyéndolas antes;
+  si no se pueden leer, no se publica nada. La elección se recuerda para la próxima vez.
+- **Un merge cierra *issues* solo cuando llega a la rama por defecto.** La ventana dice cuáles y cuáles esperan a otro PR; si unos
+  segundos después sigue abierto alguno, sale un aviso sobre la pila con *Close #N*.
+- **Las novedades** de tus *issues* (los que abriste, son tuyos, comentaste o te nombran) se leen cada dos minutos, solo con el
+  IDE en primer plano. Nunca avisa de lo que haces tú ni de lo que escriben los bots. Se apaga en *Settings → Upstack*.
 - ***New Issue…*** está junto a *Refresh* en la pestaña. Con plantillas en el repositorio, primero se elige una; las que son
   formularios se abren en GitHub. Intro en el título pasa al texto y ⌘↩ lo crea. Lo escrito se guarda por repositorio: cerrar la
   ventana no lo pierde, *Discard* sí. El estado y los campos se ponen después, en su página.
@@ -290,6 +303,10 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Valores de los filtros de *issues*: labels, personas, milestones, tipos, estados, campos, proyectos y equipos | `gh api graphql --hostname <host> …` y `gh label list` (solo leen, la primera vez que se usa cada filtro) |
 | Crear un *issue* | `gh issue create --repo OWNER/REPO --title … --body … [--label …] [--assignee …] [--milestone …] [--type …]` |
 | Personas, labels, tipo y milestone de un *issue* | `gh issue edit <url> --add-label … --remove-label … --add-assignee … --milestone … --type …` (solo lo que cambia) |
+| Empezar un *issue* | `gh stack add <rama>`, `gh stack init <rama>`, `git switch --no-track -c <rama> <base>` o `gh issue develop <url> --name <rama> [--base <base>] --checkout`; después, su estado y `gh issue edit <url> --add-assignee @me` |
+| Lo que dicen de un *issue* los PRs que ya existen | `gh api graphql …` (lee sus descripciones) y `gh pr edit <url> --body …` en los que cambian |
+| Enlazar y desenlazar un *issue* de un PR | `gh api graphql --hostname <host> -f id=<issue> -f pull=<pr> -f query=…` con `addCloseIssueReferences` o `removeCloseIssueReferences`; `gh pr edit <url> --body …` si lo dice la descripción |
+| Novedades de tus *issues* | `gh api graphql --hostname <host> -f search='repo:OWNER/REPO is:issue involves:@me …' …` (solo lee, cada dos minutos) |
 | Cerrar como duplicado | `gh issue close <url> --duplicate-of <url>` |
 | Estado, campos y avisos de un *issue*; fijar un comentario; quitar un duplicado | `gh api graphql --hostname <host> -f id=<issue> … -f query=…` con `setIssueStatus`, `setIssueFieldValue`, `updateSubscription`, `pinIssueComment` o `unmarkIssueAsDuplicate` |
 | Borrar u ocultar un comentario | `gh api graphql --hostname <host> -f id=<comentario> -f query=…` con `deleteIssueComment`, `deletePullRequestReviewComment`, `minimizeComment` o `unminimizeComment` |

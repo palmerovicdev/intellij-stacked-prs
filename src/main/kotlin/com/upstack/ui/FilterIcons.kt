@@ -43,3 +43,24 @@ internal class DotsIcon(private val colors: List<Color>) : Icon {
         )
     }
 }
+
+/** An issue, as GitHub draws it: a dot in a circle. */
+internal class IssueIcon(private val color: Color) : Icon {
+    override fun getIconWidth(): Int = JBUI.scale(12)
+    override fun getIconHeight(): Int = JBUI.scale(12)
+
+    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+        val g2 = g.create() as Graphics2D
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = color
+            val size = JBUI.scale(10)
+            val dot = JBUI.scale(4)
+            val edge = JBUI.scale(1)
+            g2.drawOval(x + edge, y + edge, size, size)
+            g2.fillOval(x + edge + (size - dot) / 2 + 1, y + edge + (size - dot) / 2 + 1, dot, dot)
+        } finally {
+            g2.dispose()
+        }
+    }
+}

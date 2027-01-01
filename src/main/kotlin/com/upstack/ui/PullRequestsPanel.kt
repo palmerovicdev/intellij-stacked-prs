@@ -195,6 +195,12 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                     event.consume()
                     return
                 }
+                list.issuesAt(event.point)?.let { pr ->
+                    list.setSelectedValue(pr, false)
+                    showIssues(project, pr.details?.issues.orEmpty(), event)
+                    event.consume()
+                    return
+                }
                 list.stackAt(event.point)?.let { pr ->
                     list.setSelectedValue(pr, false)
                     showStack(pr, event.point)
@@ -211,7 +217,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         object : DoubleClickListener() {
             override fun onDoubleClick(event: MouseEvent): Boolean {
                 if (list.checksAt(event.point) != null || list.reviewCommentsAt(event.point) != null ||
-                    list.stackAt(event.point) != null) return false
+                    list.stackAt(event.point) != null || list.issuesAt(event.point) != null) return false
                 val index = list.locationToIndex(event.point)
                 if (index < 0 || list.getCellBounds(index, index)?.contains(event.point) != true) return false
                 return open(list.model.getElementAt(index))

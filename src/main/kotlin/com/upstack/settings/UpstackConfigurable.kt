@@ -20,6 +20,7 @@ import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
+import com.upstack.gh.IssueCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.PullRequestState
 import com.upstack.ui.EnvironmentPanel
@@ -131,6 +132,12 @@ class UpstackConfigurable(private val project: Project) : BoundConfigurable(mess
                     .bindIntValue(settings::pullRequestsPageSize)
                     .applyToComponent { showHelp(pageSizeHelp()) }
             }.rowComment(message("settings.page.size.comment", UpstackSettings.MAX_PAGE_SIZE))
+            row {
+                checkBox(message("settings.issue.news"))
+                    .bindSelected(settings::issueNews)
+                    .applyToComponent { showHelp(Help(message("help.issue.news"), listOf(Help.gh(IssueCommands.watched(GitHubRepo("github.com", "OWNER", "REPO")))))) }
+                    .comment(message("settings.issue.news.comment"))
+            }
             group(message("settings.environment")) {
                 row {
                     button(message("settings.environment.check")) { environment.check() }
