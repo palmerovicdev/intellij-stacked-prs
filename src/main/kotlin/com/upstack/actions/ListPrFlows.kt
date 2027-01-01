@@ -9,6 +9,7 @@ import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhExit
 import com.upstack.gh.GhNotFoundException
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.settings.UpstackSettings
@@ -247,7 +248,9 @@ internal object ListPrFlows {
         val operation = operation(key, target)
         service.launch {
             val result = try {
-                withBackgroundProgress(project, operation) { runner(service, target)(GhCommands.assignableUsers(target.github)) }
+                withBackgroundProgress(project, operation) {
+                    GhReads.getInstance(project).readKept(StackFlows.workDirFor(service, target), GhCommands.assignableUsers(target.github))
+                }
             } catch (_: GhNotFoundException) {
                 return@launch Notifier.error(project, operation, message("state.gh.missing"))
             }

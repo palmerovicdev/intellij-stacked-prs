@@ -569,7 +569,10 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                     for (call in operation.calls) {
                         val result = run(repository, workDir, call)
                         // What is read from now on has this; a read that had started may not.
-                        GhReads.getInstance(project).written()
+                        GhReads.getInstance(project).run {
+                            written()
+                            if (call.args.firstOrNull() == "label") forgetKept()
+                        }
                         if (!result.ok) return@withBackgroundProgress result
                         last = result
                         leftBehind = leftBehind || result.leftStackBehind

@@ -929,7 +929,7 @@ internal object StackFlows {
             val (all, applied) = try {
                 withBackgroundProgress(project, message("labels.loading", target.number)) {
                     coroutineScope {
-                        val all = async { GhCli.run(workDir, GhCommands.repoLabels(target.github)) }
+                        val all = async { GhReads.getInstance(project).readKept(workDir, GhCommands.repoLabels(target.github)) }
                         val applied = async { GhCli.run(workDir, GhCommands.prLabels(target.url)) }
                         all.await() to applied.await()
                     }

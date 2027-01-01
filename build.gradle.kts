@@ -103,6 +103,12 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.19.1 &mdash; The pull request list as soon as the project opens</h3>
+            <ul>
+              <li><b>Pull Requests</b> shows the last list while it reads GitHub, and says so until the new one arrives. It is
+                kept in the system folder of the IDE, on your computer.</li>
+              <li>The labels, people and milestones to choose from are read once every two minutes, not in each dialog.</li>
+            </ul>
             <h3>0.19.0 &mdash; Less waiting, and fewer requests</h3>
             <ul>
               <li>An open pull request page asks one short question every 30 seconds, and reads the rest only when

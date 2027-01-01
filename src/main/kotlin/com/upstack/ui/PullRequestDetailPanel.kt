@@ -141,6 +141,10 @@ internal class PullRequestDetailPanel(
     private val runGh: suspend (List<String>) -> GhResult = { args ->
         GhReads.getInstance(project).read(StackFlows.workDirFor(service, openedWith), args)
     }
+    /** As [runGh], for what there is to choose from in the repository. */
+    private suspend fun runKept(args: List<String>): GhResult =
+        GhReads.getInstance(project).readKept(StackFlows.workDirFor(service, openedWith), args)
+
     private val reader = PullRequestOverviewReader(openedWith.github, openedWith.number, runGh)
     private val avatars = AvatarCache(PageConversation.AVATAR) { repaint() }
     private val conversation = PageConversation(this)
@@ -779,7 +783,7 @@ internal class PullRequestDetailPanel(
         // Not two dialogs for a double click: the second one would start from what there was before the first.
         if (key in busy || !picking.add(key)) return
         scope.launch {
-            val result = try { runGh(read) } catch (_: GhNotFoundException) { return@launch showProblem(message("prs.no.gh")) }
+            val result = try { runKept(read) } catch (_: GhNotFoundException) { return@launch showProblem(message("prs.no.gh")) }
             val names = RepositoryNames.parse(result.stdout, connection, field)
                 ?: return@launch showProblem(message("page.write.failed", operation(key), result.errorText))
             val dialog = PickDialog(project, operation(key), names.filter { it != except }, before, single, commandOf)

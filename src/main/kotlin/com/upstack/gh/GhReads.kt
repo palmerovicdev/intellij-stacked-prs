@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 /**
  * What the screens read from GitHub: at most [MOST] `gh` at once, and two screens that ask for the same at the same time
@@ -31,6 +32,8 @@ internal class GhReads(scope: CoroutineScope) {
     private val flights = HashMap<Key, Flight>()
     private var epoch = 0
     internal var limitMs = LIMIT_MS
+    private val kept = HashMap<List<String>, Pair<GhResult, Long>>()
+    internal var keptMs = KEPT_MS
 
     /**
      * The answer of `gh args`. When nobody waits for it any more, it is stopped.
@@ -55,6 +58,15 @@ internal class GhReads(scope: CoroutineScope) {
         }
     }
 
+    /** As [read], for what hardly changes (the labels, people and milestones of a repository): an answer serves for two minutes. */
+    suspend fun readKept(workDir: Path, args: List<String>): GhResult {
+        synchronized(kept) { kept[args]?.takeIf { System.nanoTime() - it.second < TimeUnit.MILLISECONDS.toNanos(keptMs) } }?.let { return it.first }
+        return read(workDir, args).also { if (it.ok) synchronized(kept) { kept[args] = it to System.nanoTime() } }
+    }
+
+    /** The labels of a repository were changed from here. */
+    fun forgetKept() = synchronized(kept) { kept.clear() }
+
     /** Something was written: a read that started before may not have it, so nobody else joins it. */
     fun written() = synchronized(flights) { epoch++; Unit }
 
@@ -71,6 +83,7 @@ internal class GhReads(scope: CoroutineScope) {
     companion object {
         const val MOST = 4
         private const val LIMIT_MS = 60_000L
+        private const val KEPT_MS = 120_000L
 
         fun getInstance(project: Project): GhReads = project.service()
     }

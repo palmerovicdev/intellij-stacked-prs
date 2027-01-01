@@ -34,8 +34,10 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.actions.StackFlows
+import com.upstack.gh.GhAnswers
 import com.upstack.gh.GhCli
 import com.upstack.gh.GhReads
+import com.upstack.gh.GhResult
 import com.upstack.gh.GhNotFoundException
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.OpenPullRequest
@@ -123,6 +125,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     internal var periodicVisible: () -> Boolean = { isShowing && ApplicationManager.getApplication().isActive }
     /** How long a list is recent: coming back to it in that time asks nothing. */
     internal var recentMs = 30_000L
+    /** Not in the tests, which would see the lists of one another. */
+    internal var answersOnDisk: GhAnswers? = if (ApplicationManager.getApplication().isUnitTestMode) null else GhAnswers.getInstance()
     private val loadMoreButton = JButton(message("prs.load.more"), AllIcons.General.ArrowDown).apply {
         isVisible = false
         addActionListener { loadMore() }
@@ -522,6 +526,9 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val filter = statusFilter.selectedItem as? StatusFilter ?: StatusFilter.OPEN
         val pageSize = UpstackSettings.getInstance().pullRequestsPageSize
         load = scope.launch {
+            val page = PullRequestPage(after, pageSize)
+            if (after == null && allPrs.isEmpty()) showKept(github, filter, page)
+            val answers = mutableListOf<GhResult>()
             val (result, pagesRead) = try {
                 withContext(Dispatchers.IO) {
                     var cursor = after
@@ -533,6 +540,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                     do {
                         val page = OpenPullRequestReader.read(github, filter.states, PullRequestPage(cursor, pageSize)) { args ->
                             GhReads.getInstance(project).read(repository.root.toNioPath(), args)
+                                .also { if (after == null && count == 0) answers += it }
                         }
                         if (page is OpenPullRequestRead.Failure) { failure = page; break }
                         page as OpenPullRequestRead.Success
@@ -546,6 +554,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                             break
                         }
                     } while (cursor != null && count < pages)
+                    if (after == null && count > 0) answersOnDisk?.keep(answers)
                     (failure ?: OpenPullRequestRead.Success(prs, assignees, cursor)) to count
                 }
             } catch (_: GhNotFoundException) {
@@ -584,6 +593,22 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 else -> message(filter.countKey, allPrs.size)
             }
         }
+    }
+
+    /** What the first page said the last time, while it is read again: the first list of a project takes seconds. */
+    private suspend fun showKept(github: GitHubRepo, filter: StatusFilter, page: PullRequestPage) {
+        val disk = answersOnDisk ?: return
+        val last = withContext(Dispatchers.IO) {
+            OpenPullRequestReader.read(github, filter.states, page) { args -> disk.last(args) ?: GhResult(args, -1, "", "") }
+        } as? OpenPullRequestRead.Success ?: return
+        if (last.pullRequests.isEmpty()) return
+        allPrs = last.pullRequests
+        assigneesByPr = last.assignees
+        updateAuthors()
+        updateLabels()
+        updateAssignees()
+        filterRows()
+        status.text = message("prs.loading.kept")
     }
 
     private fun updateLoadMore() {

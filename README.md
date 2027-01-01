@@ -355,9 +355,10 @@ The full table, with *Delete Layer…* and *Rename Branch…*, is in the
 | The project's `workspace.xml` | The repository and remote to use, and the last merge method | No |
 | The repository's git config | Your `git rerere` answer, in the same keys `gh stack` uses | No |
 | `upstack/avatars`, in the IDE system folder | The profile pictures of GitHub users, for a week | No |
+| `upstack/answers`, in the same folder | The first page of the last pull request list of each repository, for a month, to show it while GitHub is read | No |
 
 The stacks themselves are `gh stack`'s: Upstack reads them with `gh stack view --json` and
-stores nothing about them.
+stores nothing else about them.
 
 ## Building from source
 

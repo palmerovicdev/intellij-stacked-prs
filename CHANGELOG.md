@@ -3,6 +3,12 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.19.1 — La lista de PRs, al abrir el proyecto
+
+- **Pull Requests enseña la última lista en cuanto se abre el proyecto**, mientras lee GitHub. Lo dice
+  abajo hasta que llega la nueva. Se guarda en la carpeta de sistema de la IDE, en tu equipo.
+- **Las labels, personas y milestones para elegir** se leen una vez cada dos minutos, y no en cada diálogo.
+
 ## 0.19.0 — Menos esperas y menos peticiones
 
 - **La página de un PR abierta pregunta mucho menos.** Cada 30 segundos hace una sola pregunta corta; si

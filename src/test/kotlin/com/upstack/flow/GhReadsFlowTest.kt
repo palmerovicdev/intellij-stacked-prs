@@ -55,6 +55,22 @@ class GhReadsFlowTest : FlowTestCase() {
         assertEquals("before", runBlocking { before.await().stdout })
     }
 
+    fun `test what hardly changes serves for a while, but not a failure nor after its time`() {
+        fun kept() = runBlocking { reads.readKept(repoDir, listOf("api", "labels")) }
+        gh.respond(listOf("api", "labels"), exit = 1, stderr = "no", times = 1)
+        gh.respond(listOf("api", "labels"), stdout = "bug")
+        assertFalse(kept().ok)
+        assertEquals("bug", kept().stdout)
+        assertEquals("bug", kept().stdout)
+        assertEquals(2, started("api"))
+        reads.forgetKept()
+        kept()
+        assertEquals("a label was made from here", 3, started("api"))
+        reads.keptMs = 0
+        try { kept() } finally { reads.keptMs = 120_000 }
+        assertEquals(4, started("api"))
+    }
+
     fun `test one that nobody waits for is stopped, and one that takes too long says so`() {
         gh.respond(listOf("api", "slow"), stdout = "late", hold = true)
         val waiting = listOf(read("api", "slow"), read("api", "slow"))
