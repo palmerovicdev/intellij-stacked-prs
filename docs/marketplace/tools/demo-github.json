@@ -80,6 +80,29 @@
       {"workflow": "CI", "name": "build", "seconds": 74, "required": false}
     ]
   },
+  "checksWindow": {
+    "number": 483,
+    "jobs": [
+      {"run": 7001, "id": 9001, "workflow": "CI", "name": "test", "state": "FAILURE", "steps": [
+        {"name": "Set up job", "seconds": 2}, {"name": "Run actions/checkout@v4", "seconds": 3}, {"name": "Run npm ci", "seconds": 21},
+        {"name": "Run tests", "seconds": 48, "failed": true, "log": [
+          "##[group]Run npm test", "npm test", "##[endgroup]",
+          " PASS  src/payments/money.test.ts",
+          " FAIL  src/api/refunds.test.ts",
+          "  POST /orders/:id/refunds › refuses more than what was paid",
+          "    expected status 422, got 200",
+          "Tests: 1 failed, 37 passed, 38 total",
+          "##[error]Process completed with exit code 1."]},
+        {"name": "Complete job", "seconds": 1}]},
+      {"run": 7001, "id": 9002, "workflow": "CI", "name": "lint", "state": "SUCCESS", "steps": [
+        {"name": "Set up job", "seconds": 2}, {"name": "Run npm run lint", "seconds": 29}]},
+      {"run": 7001, "id": 9003, "workflow": "CI", "name": "build", "state": "SUCCESS", "steps": [
+        {"name": "Set up job", "seconds": 2}, {"name": "Run npm run build", "seconds": 72}]},
+      {"run": 7002, "id": 9004, "workflow": "Preview", "name": "deploy", "state": "IN_PROGRESS", "steps": [
+        {"name": "Set up job", "seconds": 2}, {"name": "Build the preview", "seconds": 64}, {"name": "Wait for the health check"}]},
+      {"run": 7002, "id": 9005, "workflow": "Preview", "name": "e2e", "state": "QUEUED", "steps": []}
+    ]
+  },
   "scenarios": {
     "default": {},
     "publish": {

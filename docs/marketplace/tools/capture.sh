@@ -71,5 +71,5 @@ sed "s#@@ROOT@@#$ROOT#g" "$TOOLS/capture.groovy" > "$STARTUP/upstack-capture.gro
 
 cat <<EOF
 round ready. Run (in the background):
-  cd $ROOT && ./gradlew runIde "-PlocalIdePath=$IDE" "-Porg.gradle.java.installations.paths=$IDE/Contents/jbr/Contents/Home" "-PrunIdeProject=$W/storefront" > $W/runide.log 2>&1
+  cd $ROOT && ./gradlew runIde --offline "-PlocalIdePath=$IDE" "-Porg.gradle.java.installations.paths=$IDE/Contents/jbr/Contents/Home" "-PrunIdeProject=$W/storefront" > $W/runide.log 2>&1
 EOF

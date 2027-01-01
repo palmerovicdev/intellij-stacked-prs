@@ -408,9 +408,49 @@ def _():
     after = caption("Reply and resolve on the code", right, 380) + \
         shot("20-pull-request-thread", tx, ty, tw, th, s=ts, left=right, top=406, radius=8)
     return header_side("The whole pull<br>request, without<br>the browser",
-                       "What it needs to merge, checks, description and every comment. Comment, review or close it "
+                       "What it needs to merge, checks, description and every comment. Comment, review or merge it "
                        "from here. It refreshes every 30 seconds.", right, col, 96, title_lines=3, after=after) + \
         shot("19-pull-request-page", x, y, w, h, s=s, left=M, top=top)
+
+
+# 13 --------------------------------------------------------------- checks
+@slide("13-fix-a-failed-check", glow=(ORANGE, GREEN))
+def _():
+    dw, dh = size("21-checks")
+    # Below the logo.
+    s = min(760 / dw, (H - 84 - 36) / (dh + 28))
+    left, top = M, 84
+    right = M + dw * s + 44
+    col = W - M - right
+    x, y, w, h = GEOM["checks-detail"]
+    h = min(h, 190)
+    ts = col / min(w, 420)
+    after = caption("While a run goes on", right, 440) + \
+        shot("22-checks-running", x, y, min(w, 420), h, s=ts, left=right, top=466, radius=8)
+    return header_side("Fix a failed<br>check here", "The step that failed, with its log and its errors. Copy it, run one job "
+                       "again or stop the run.", right, col, 120, after=after) + \
+        dialog("21-checks", "Checks of #483", s, left, top)
+
+
+# 14 --------------------------------------------------------------- the menu of a card
+@slide("14-merge-from-the-list", glow=(GREEN, PURPLE))
+def _():
+    x, y, w, h = island(name="menu-window")
+    pops = POPUPS["23-card-menu"]
+    x0 = min([x] + [p[0] for p in pops])
+    x1 = max([x + w] + [p[0] + p[2] for p in pops])
+    s = min((H - 2 * 50) / h, 690 / (x1 - x0))
+    left, top = M, (H - h * s) / 2
+    pieces = shot("23-card-menu", x, y, w, h, s=s, left=left + (x - x0) * s, top=top)
+    for px, py, pw, ph in pops:
+        pieces += shot("23-card-menu", px, py, pw, ph, s=s, left=left + (px - x0) * s, top=top + (py - y) * s, radius=10)
+    right = M + (x1 - x0) * s + 44
+    col = W - M - right
+    dw, dh = size("24-merge-pr")
+    ds = min(1.0, col / dw)
+    return header_side("Merge from<br>the list", "Right-click a pull request to review, edit, check out or merge it. In a stack, "
+                       "the ones below go with it.", right, col, 96) + pieces + \
+        dialog("24-merge-pr", "Merge #482", ds, right, 350)
 
 
 if __name__ == "__main__":

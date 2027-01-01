@@ -325,6 +325,26 @@ Thread.start("upstack-shots") {
             pause(600)
         }
 
+        def method = { Object o, String name -> def m = (o.getClass().methods + o.getClass().declaredMethods).find { it.name.startsWith(name) }; m.accessible = true; m }
+        def fn = java.lang.reflect.Proxy.newProxyInstance(CL, [cls("kotlin.jvm.functions.Function0")] as Class[], { p, m, a -> null } as java.lang.reflect.InvocationHandler)
+        def targetOf = { Object pr ->
+            def targets = cls("com.upstack.actions.PrTarget").getField("Companion").get(null)
+            method(targets, "fromPullRequest").invoke(targets, pr, fn)
+        }
+        def cards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+        // The *Pull Requests* tab, once its cards are there.
+        def showCards = {
+            def cm = tw.contentManager
+            edt { cm.setSelectedContent(cm.contents.find { it.displayName == "Pull Requests" }) }
+            for (int i = 0; i < 40 && !(edt { cards()?.model?.size }); i++) pause(500)
+            cards()
+        }
+        def showStack = {
+            def cm = tw.contentManager
+            edt { cm.setSelectedContent(cm.contents.find { it.displayName == "Stack" }) }
+            pause(1000)
+        }
+
         step("layout") {
             edt {
                 settings.ghPath = "$TOOLS/gh"
@@ -451,45 +471,108 @@ Thread.start("upstack-shots") {
                 def screen = frame.graphicsConfiguration.bounds
                 frame.setSize(1280, (int) Math.min(864, screen.height - 100))
                 cm.setSelectedContent(cm.contents.find { it.displayName == "Pull Requests" })
-                tw.stretchWidth(300)
+                // The page is in the editor: the tool window leaves it the room.
+                tw.stretchWidth(-220)
             }
             def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
             for (int i = 0; i < 40 && !(edt { prs()?.model?.size }); i++) pause(500)
             def l = prs()
             def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 482 } }
-            def method = { Object o, String name -> def m = (o.getClass().methods + o.getClass().declaredMethods).find { it.name.startsWith(name) }; m.accessible = true; m }
-            def fn = java.lang.reflect.Proxy.newProxyInstance(CL, [cls("kotlin.jvm.functions.Function0")] as Class[], { p, m, a -> null } as java.lang.reflect.InvocationHandler)
-            def targets = cls("com.upstack.actions.PrTarget").getField("Companion").get(null)
-            def target = method(targets, "fromPullRequest").invoke(targets, pr, fn)
-            def opener = cls("com.upstack.ui.StackToolWindow").getField("INSTANCE").get(null)
-            def page = { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" } }
-            edt {
-                method(opener, "showPullRequest").invoke(opener, project, pr, target)
+            def target = targetOf(pr)
+            def opener = cls("com.upstack.ui.PullRequestEditors").getField("INSTANCE").get(null)
+            def setIcons = { p ->
                 // Initials, not the pictures of whoever has these logins on GitHub: set before anything asks for one.
-                def icons = field(field(page(), "avatars"), "icons")
+                def icons = field(field(p, "avatars"), "icons")
                 def make = cls("com.upstack.ui.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
                 make.accessible = true
                 ["sam-rivera", "noa-lin", "teo-marsh"].each { icons[it] = make.newInstance(it, null, 20, fn) }
             }
-            for (int i = 0; i < 40 && !(edt { field(page(), "page").visible }); i++) pause(500)
+            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" } }
+            edt {
+                method(opener, "show").invoke(opener, project, pr, target)
+                def p = page()
+                if (p != null) setIcons(p)
+            }
+            def shownPage = null
+            for (int i = 0; i < 40 && shownPage == null; i++) {
+                shownPage = edt { page() }
+                if (shownPage == null) pause(500)
+            }
+            if (shownPage != null && edt { field(field(shownPage, "avatars"), "icons").isEmpty() }) edt { setIcons(shownPage) }
+            for (int i = 0; i < 40 && shownPage != null && !(edt { field(shownPage, "page").visible }); i++) pause(500)
             pause(1000)
-            say("page opens at ${edt { all(page()).find { it instanceof JViewport }.viewPosition.y }}")
-            say("page: ${edt { field(page(), 'status').text }}")
-            def tile = edt { all(page()).find { it.getClass().simpleName == "Tile" && it.part.name() == "CHECKS" } }
+            say("page opens at ${edt { all(shownPage).find { it instanceof JViewport }.viewPosition.y }}")
+            say("page: ${edt { field(shownPage, 'status').text }}")
+            def tile = edt { all(shownPage).find { it.getClass().simpleName == "Tile" && it.part.name() == "CHECKS" } }
             edt { method(tile, "toggle").invoke(tile) }
             pause(1500)
-            geom("page-window", toolRect())
+            geom("page-window", edt { rectIn(shownPage, frame.rootPane) })
             shot("19-pull-request-page", frame)
-            def slot = edt { field(page(), "items")["T1"] }
+            def slot = edt { field(shownPage, "items")["T1"] }
             edt { slot.scrollRectToVisible(new Rectangle(0, 0, slot.width, slot.height)) }
             pause(1000)
             geom("page-thread", edt { rectIn(slot, frame.rootPane) })
             shot("20-pull-request-thread", frame)
             edt {
-                cm.removeContent(cm.contents.find { it.displayName == "#482" }, true)
+                def file = fem.openFiles.find { it.name == "#482" }
+                if (file != null) fem.closeFile(file)
                 cm.setSelectedContent(cm.contents.find { it.displayName == "Stack" })
             }
             mainLayout()
+        }
+
+        step("checks window") {
+            def l = showCards()
+            def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 483 } }
+            def target = targetOf(pr)
+            later { flows.showChecks(project, target) }
+            def d = dialogTitled("Checks")
+            if (d != null) {
+                edt { d.setSize(860, 560); d.validate() }
+                pause(5000)
+                shot("21-checks", d)
+                // A job of a run that goes on: what it offers.
+                def names = edt { all(d).find { it instanceof JList } }
+                def at = edt { (0..<names.model.size).find { names.model.getElementAt(it).name == "deploy" } }
+                say("checks: ${edt { (0..<names.model.size).collect { names.model.getElementAt(it).title } }}")
+                edt { names.selectedIndex = at }
+                pause(3000)
+                geom("checks-detail", edt { def view = all(d).findAll { it instanceof JViewport && it.showing }.max { it.width * it.height }; rectIn(view, d.rootPane) })
+                shot("22-checks-running", d)
+                closeDialog(d)
+            }
+            showStack()
+        }
+
+        step("card menu") {
+            edt { tw.stretchWidth(160) }
+            def l = showCards()
+            def row = edt { (0..<l.model.size).find { l.model.getElementAt(it).number == 482 } }
+            def b = edt { l.selectedIndex = row; l.getCellBounds(row, row) }
+            pause(1000)
+            geom("menu-window", toolRect())
+            press(l, (int) b.x + 330, (int) b.y + 20, MouseEvent.BUTTON3, true)
+            pause(1500)
+            def pl = popupList()
+            say("card menu: ${pl == null ? null : edt { (0..<pl.model.size).collect { pl.model.getElementAt(it).text } }}")
+            def i = itemIndex(pl, "Merge")
+            edt { pl.selectedIndex = i }
+            def ib = edt { pl.getCellBounds(i, i) }
+            edt { hover(pl, (int) ib.x + 60, (int) (ib.y + ib.height - 2)) }
+            pause(2500)
+            edt { pl.selectedIndex = i }
+            shot("23-card-menu", frame)
+            edt { com.intellij.openapi.ui.popup.util.PopupUtil.getPopupContainerFor(pl).handleSelect(true) }
+            def d = dialogTitled("Merge")
+            if (d != null) {
+                pause(1500)
+                dumpTree("merge from the list", d)
+                shot("24-merge-pr", d)
+                closeDialog(d)
+            }
+            closePopups()
+            showStack()
+            edt { tw.stretchWidth(-160) }
         }
 
         step("toolbar tooltip") {
