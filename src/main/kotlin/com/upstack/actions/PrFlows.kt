@@ -5,44 +5,42 @@ import com.intellij.openapi.project.Project
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
-import com.upstack.gh.GhCli
-import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
-import com.upstack.stack.FinalLabelPlans
-import com.upstack.stack.OpenPullRequest
-import com.upstack.stack.PullRequestChanges
-import com.upstack.stack.PullRequestMemory
-import com.upstack.ui.Choice
-import com.upstack.ui.PickDialog
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
-import com.upstack.gh.GitCommands
-import com.upstack.gh.Tool
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.ActionsRun
 import com.upstack.stack.ChecksRead
+import com.upstack.stack.FinalLabelPlans
 import com.upstack.stack.GhCall
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.Operation
 import com.upstack.stack.PrCheck
+import com.upstack.stack.PullRequestChanges
+import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackService
 import com.upstack.stack.WriteOutcome
 import com.upstack.stack.repo
-import com.upstack.ui.PageTab
-import com.upstack.ui.PullRequestEditors
+import com.upstack.ui.Choice
 import com.upstack.ui.EditPrDialog
 import com.upstack.ui.Help
-import git4idea.branch.GitBrancher
+import com.upstack.ui.LayerChangesPanel
+import com.upstack.ui.LayerEditors
+import com.upstack.ui.PageTab
+import com.upstack.ui.PickDialog
+import com.upstack.ui.PullRequestEditors
 import git4idea.repo.GitRepository
+import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import java.nio.file.Path
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * What is done with one pull request, be it of a layer or of the list, and what is read of it. What moves a whole stack
@@ -240,26 +238,12 @@ internal object PrFlows {
         )
     }
 
-    /**
-     * Lo que anade la capa sobre la de debajo, como lo ensena su PR, en el diff del IDE. Si la
-     * de debajo avanzo despues (la capa necesita rebase), desde su ultimo commit comun: si no,
-     * lo nuevo de abajo saldria como si esta capa lo quitara.
-     */
+    /** What the layer adds over the one below since it left it, as its pull request would show it. */
     fun showLayerChanges(project: Project, selection: LayerSelection) {
-        val service = StackService.getInstance(project)
-        val repository = service.repositoryFor(selection.state.repo) ?: return
-        val layer = selection.layer
-        val branch = StackFlows.gitRef(repository, layer.branch)
-        val parent = StackFlows.gitRef(repository, selection.state.snapshot.parentOf(layer))
-        service.launch {
-            val base = if (!layer.needsRebase) parent else try {
-                GhCli.run(repository.root.toNioPath(), GitCommands.mergeBase(parent, branch), tool = Tool.GIT)
-                    .takeIf { it.ok }?.stdout?.trim()?.takeIf { it.isNotEmpty() }?.take(SHORT_HASH)
-            } catch (_: GhNotFoundException) {
-                null
-            } ?: parent
-            withContext(Dispatchers.EDT) { GitBrancher.getInstance(project).showDiff(base, branch, listOf(repository)) }
-        }
+        val repository = StackService.getInstance(project).repositoryFor(selection.state.repo) ?: return
+        val parent = selection.state.snapshot.parentOf(selection.layer)
+        LayerEditors.show(project, repository, LayerChangesPanel.LocalLayer(selection.layer.branch, parent,
+            StackFlows.gitRef(repository, selection.layer.branch), StackFlows.gitRef(repository, parent)))
     }
 
     // ------------------------------------------------------------------ checks

@@ -204,17 +204,20 @@ data class ViewedFiles(
     val viewed: Set<String>,
     /** Marked, but changed since: GitHub takes the mark away. */
     val changed: Set<String>,
+    val lastReview: LastReview? = null,
 ) {
     companion object {
         /** null when some page is missing: a file without its mark would look as not viewed. */
         fun parse(text: String): ViewedFiles? {
             val pages = parseJson(text) as? JsonArray ?: return null
             var id: String? = null
+            var review: LastReview? = null
             val viewed = mutableSetOf<String>()
             val changed = mutableSetOf<String>()
             pages.forEachIndexed { index, page ->
                 val pull = (page as? JsonObject)?.pullRequest ?: return null
                 id = id ?: (pull["id"] as? JsonPrimitive)?.content
+                review = review ?: LastReview.of(pull)
                 val files = pull.obj("files")?.takeIf { it.isPage(index, pages.lastIndex) } ?: return null
                 (files["nodes"] as? JsonArray ?: return null).forEach { node ->
                     val file = node as? JsonObject ?: return null
@@ -225,7 +228,7 @@ data class ViewedFiles(
                     }
                 }
             }
-            return id?.let { ViewedFiles(it, viewed, changed) }
+            return id?.let { ViewedFiles(it, viewed, changed, review) }
         }
     }
 }

@@ -508,7 +508,7 @@ Thread.start("upstack-shots") {
             pause(1500)
             geom("page-window", edt { rectIn(shownPage, frame.rootPane) })
             shot("19-pull-request-page", frame)
-            def slot = edt { field(shownPage, "items")["T1"] }
+            def slot = edt { field(field(shownPage, "list"), "slots")["T1"] }
             edt { slot.scrollRectToVisible(new Rectangle(0, 0, slot.width, slot.height)) }
             pause(1000)
             geom("page-thread", edt { rectIn(slot, frame.rootPane) })
@@ -580,7 +580,7 @@ Thread.start("upstack-shots") {
                 } else say("the conversation is not in the changes")
                 edt { def notes = field(changes, "notes"); notes.forget(pr.url, notes.of(pr.url).collect { it.id }) }
             } else say("no two columns in the changes")
-            edt { ask(shownPage, "editDescription") }
+            edt { method(shownPage, "editDescription").invoke(shownPage) }
             pause(1500)
             shot("31-page-edit", frame)
             edt { def e = field(shownPage, "descriptionEditor"); all(e).find { it instanceof javax.swing.JButton && it.text == "Cancel" }.doClick() }
@@ -910,34 +910,13 @@ Thread.start("upstack-shots") {
                 pause(4000)
                 edt { tw.hide(); frame.setSize(1440, 780); frame.setLocation((int) (frame.graphicsConfiguration.bounds.x + frame.graphicsConfiguration.bounds.width - 1440), (int) frame.y) }
                 pause(1500)
-                def tree = edt { all(frame.rootPane).find { it instanceof JTree && it.showing && it.getClass().name.contains("Changes") } }
-                say("changes tree: ${tree?.getClass()?.name}")
-                if (tree != null) {
-                    def row = edt { (0..<tree.rowCount).find { tree.getPathForRow(it).lastPathComponent.toString().contains("payment-service.ts") } }
-                    say("payment-service row: $row")
-                    if (row != null) {
-                        edt {
-                            try {
-                                def ds = com.intellij.diff.impl.DiffSettingsHolder.DiffSettings.getSettings()
-                                ds.diffToolsOrder = ["com.intellij.diff.tools.fragmented.UnifiedDiffTool", "com.intellij.diff.tools.simple.SimpleDiffTool"]
-                            } catch (Throwable t) { say("unified: $t") }
-                            // Unchanged lines folded, as in a pull request's Files changed.
-                            def holder = com.intellij.diff.tools.util.base.TextDiffSettingsHolder.TextDiffSettings
-                            ([holder.getSettings()] + [null, "Default", "ChangesView", "VcsLogChanges", "Commit"].collect { holder.getSettings(it) }).each {
-                                it.expandByDefault = false
-                                it.contextRange = 2
-                            }
-                            tree.selectionRow = row
-                            def browser = tree.parent
-                            while (browser != null && !browser.metaClass.respondsTo(browser, "getSelectedChanges")) browser = browser.parent
-                            def changes = browser.selectedChanges
-                            say("selected changes: ${changes.size()}")
-                            com.intellij.openapi.vcs.changes.actions.diff.ShowDiffAction.showDiffForChange(project, changes)
-                        }
-                        pause(4000)
-                    }
+                def layerView = edt { all(frame.rootPane).find { it.getClass().simpleName == "LayerChangesPanel" && it.showing } }
+                say("layer changes: ${layerView != null}")
+                if (layerView != null) {
+                    edt { method(layerView, "getShownFiles").invoke(layerView).find { it.contains("payment-service.ts") }?.with { f -> method(layerView, "showFile").invoke(layerView, f) } }
+                    pause(4000)
+                    say("files ${edt { method(layerView, "getShownFiles").invoke(layerView) }}, status '${edt { field(layerView, 'status').text }}'")
                 }
-                say("windows after diff: ${windows()}")
                 geom("layer-changes-frame", edt { new Rectangle(0, 0, frame.rootPane.width, frame.rootPane.height) })
                 shot("11-layer-changes", frame)
                 edt { fem.openFiles.findAll { !it.name.endsWith("refunds.ts") }.each { fem.closeFile(it) } }

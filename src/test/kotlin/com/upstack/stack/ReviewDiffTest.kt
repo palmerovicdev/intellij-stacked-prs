@@ -172,4 +172,25 @@ class ReviewDiffTest {
         val several = GhCommands.commentOnLines(repo, 7, head, "a.kt", new = true, from = 4, to = 6, body = "Why?")
         assertTrue(several.joinToString(" ").contains("-F start_line=4 -f start_side=RIGHT -F line=6 -f side=RIGHT"))
     }
+
+    @Test
+    fun `git says how each file changes, with its two names when it moved`() {
+        val files = LocalChanges.files("M\u0000a b.kt\u0000R087\u0000old.kt\u0000new.kt\u0000D\u0000gone\u0000A\u0000icon.png\u0000T\u0000link\u0000",
+            "2\t1\ta b.kt\u00003\t0\t\u0000old.kt\u0000new.kt\u00000\t4\tgone\u0000-\t-\ticon.png\u00001\t1\tlink\u0000")
+        assertEquals(listOf(ReviewFile("a b.kt", "a b.kt", "modified", 2, 1), ReviewFile("old.kt", "new.kt", "renamed", 3, 0), ReviewFile("gone", null, "removed", 0, 4),
+            ReviewFile(null, "icon.png", "added"), ReviewFile("link", "link", "modified", 1, 1)), files)
+        assertEquals(emptyList<ReviewFile>(), LocalChanges.files("", ""))
+        assertNull("cut short", LocalChanges.files("R087\u0000old.kt", ""))
+    }
+
+    @Test
+    fun `each file is compared with itself as it was reviewed`() {
+        val moved = ReviewFile("old.kt", "new.kt", "renamed")
+        assertNull("the same", NewerFiles.compared(moved, "1", "1", null))
+        assertEquals("it was still in its place", ReviewFile("old.kt", "new.kt", "renamed"), NewerFiles.compared(moved, null, "1", "1"))
+        assertEquals(ReviewFile("new.kt", "new.kt", "modified"), NewerFiles.compared(moved, "1", "2", "1"))
+        assertEquals("added", NewerFiles.compared(ReviewFile(null, "a", "added"), null, "1", null)?.status)
+        assertEquals(ReviewFile("a", null, "removed"), NewerFiles.compared(ReviewFile("a", null, "removed"), "1", null, "1"))
+        assertNull("it came and went", NewerFiles.compared(ReviewFile("a", null, "removed"), null, null, null))
+    }
 }

@@ -111,7 +111,7 @@ This is the part I use the most.
 
 ## Reviewing a layer
 
-- **Show Layer Changes** opens the IDE diff with what a layer adds on top of the one below: the same changes its PR shows. If the layer below moved on, it compares from their common commit, so new stuff below doesn't show up as if the layer removed it.
+- **Show Layer Changes** shows what a layer adds on top of the one below: the same changes its PR shows. If the layer below moved on, it compares from their common commit, so new stuff below doesn't show up as if the layer removed it.
 - **Change Pull Request Base** puts a *Wrong base* PR back on top of the layer below (`gh pr edit <url> --base <branch>`).
 
 [📷 07-review-a-layer-like-its-pr.png]

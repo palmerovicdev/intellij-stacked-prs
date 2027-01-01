@@ -642,7 +642,7 @@ object GhCommands {
             "checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } } " +
             "reviewThreads(last: 100) { totalCount nodes { isResolved isOutdated comments(last: 1) { totalCount nodes { updatedAt } } } } } } }"
 
-    /** The files whoever asks marked as viewed. */
+    /** The files whoever asks marked as viewed, and their last reviews. */
     fun viewedFiles(repo: GitHubRepo, number: Int): List<String> = listOf(
         "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
         "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$VIEWED_FILES_QUERY",
@@ -651,7 +651,8 @@ object GhCommands {
     private const val VIEWED_FILES_QUERY =
         "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
             "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { id " +
-            "files(first: 100, after: \$endCursor) { nodes { path viewerViewedState } pageInfo { hasNextPage endCursor } } } } }"
+            "files(first: 100, after: \$endCursor) { nodes { path viewerViewedState } pageInfo { hasNextPage endCursor } } " +
+            "reviews(last: 100) { nodes { viewerDidAuthor state body submittedAt commit { oid } comments(first: 1) { nodes { replyTo { id } } } } } } } }"
 
     /** [pullRequest]: its GraphQL identifier. */
     fun markViewed(repo: GitHubRepo, pullRequest: String, path: String, viewed: Boolean): List<String> {
@@ -672,6 +673,16 @@ object GhCommands {
         return listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}") +
             blobs.flatMapIndexed { at, blob -> listOf("-f", "e$at=${blob.commit}:${blob.path}") } +
             listOf("-f", "query=query(\$owner: String!, \$name: String!$names) { repository(owner: \$owner, name: \$name) { $objects } }")
+    }
+
+    /** What git calls the content of each of [blobs], null where there is none, and whether the commit [reviewed] is there. */
+    fun blobIds(repo: GitHubRepo, reviewed: String, blobs: List<ReviewBlob>): List<String> {
+        require(blobs.all { ReviewDiff.isSafePath(it.path) && ReviewDiff.isCommitId(it.commit) })
+        val names = blobs.indices.joinToString("") { ", \$e$it: String!" }
+        val objects = blobs.indices.joinToString(" ") { "f$it: object(expression: \$e$it) { oid }" }
+        return listOf("api", "graphql", "--hostname", repo.host, "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-f", "reviewed=$reviewed") +
+            blobs.flatMapIndexed { at, blob -> listOf("-f", "e$at=${blob.commit}:${blob.path}") } +
+            listOf("-f", "query=query(\$owner: String!, \$name: String!, \$reviewed: GitObjectID!$names) { repository(owner: \$owner, name: \$name) { reviewed: object(oid: \$reviewed) { oid } $objects } }")
     }
 
     /** Una sola llamada GraphQL para todos los PRs de la pila, en vez de un `gh pr view` por capa. */

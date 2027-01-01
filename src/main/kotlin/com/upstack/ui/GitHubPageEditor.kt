@@ -1,5 +1,9 @@
 package com.upstack.ui
 
+import com.intellij.openapi.Disposable
+import javax.swing.JPanel
+import java.awt.BorderLayout
+import git4idea.repo.GitRepository
 import com.intellij.openapi.fileEditor.FileEditor
 import com.intellij.openapi.fileEditor.FileEditorPolicy
 import com.intellij.openapi.fileEditor.FileEditorProvider
@@ -118,11 +122,11 @@ internal object IssueEditors {
     }
 }
 
-internal class IssueFile(private val issue: Subject) : GitHubPageFile("issue", issue.url, issue.number) {
+internal class IssueFile(private val issue: Subject) : GitHubPageFile("issue", issue.url, "#${issue.number}") {
     override fun make(project: Project): GitHubPage = IssueDetailPanel(project, issue)
 }
 
-internal class PullRequestFile(url: String, number: Int) : GitHubPageFile("pull-request", url, number) {
+internal class PullRequestFile(url: String, number: Int) : GitHubPageFile("pull-request", url, "#$number") {
     @Volatile
     var pr: OpenPullRequest? = null
 
@@ -140,19 +144,39 @@ internal class PullRequestFile(url: String, number: Int) : GitHubPageFile("pull-
     }
 }
 
-/** A page of GitHub seen by the editor as a file: its tab says its number and it cannot be written. */
-internal abstract class GitHubPageFile(private val kind: String, private val address: String, val number: Int) : VirtualFile() {
+/** What the layer of a stack changes, read with git. */
+internal object LayerEditors {
+    fun show(project: Project, repository: GitRepository, layer: LayerChangesPanel.LocalLayer) {
+        val address = "${repository.root.path}/${layer.parentRef}...${layer.ref}"
+        val file = PageEditors.file(project, address) { LayerChangesFile(repository, address, layer) }
+        if (PageEditors.goTo(project, file) == null) PageEditors.open(project, file)
+    }
+}
+
+internal class LayerChangesFile(private val repository: GitRepository, address: String, private val layer: LayerChangesPanel.LocalLayer) :
+    GitHubPageFile("layer", address, layer.branch.substringAfterLast('/')) {
+    override fun make(project: Project): JComponent = LayerChangesPanel(project, repository, layer).let { view ->
+        object : JPanel(BorderLayout()), Disposable {
+            init { add(view.withButtons(), BorderLayout.CENTER) }
+            override fun dispose() = Disposer.dispose(view)
+        }
+    }
+}
+
+/** A page seen by the editor as a file: its tab says its number, or the name of its branch, and it cannot be written. */
+internal abstract class GitHubPageFile(private val kind: String, private val address: String, private val title: String) : VirtualFile() {
     /** What it shows is known. */
     open val isReady: Boolean get() = true
 
-    abstract fun make(project: Project): GitHubPage
+    /** It is disposed with its tab. */
+    abstract fun make(project: Project): JComponent
 
     init {
         // The test editor manager picks the provider from the file; the real one reads the extension point.
         putUserData(FileEditorProvider.KEY, GitHubPageEditorProvider())
     }
 
-    override fun getName(): String = "#$number"
+    override fun getName(): String = title
 
     override fun getFileSystem(): VirtualFileSystem = GitHubPageFileSystem
 
@@ -237,7 +261,7 @@ internal object GitHubPageFileType : FileType {
 }
 
 internal class GitHubPageEditor(private val project: Project, private val file: GitHubPageFile) : UserDataHolderBase(), FileEditor {
-    val page: GitHubPage = file.make(project)
+    val page: JComponent = file.make(project)
     private var disposed = false
 
     init {
@@ -250,7 +274,7 @@ internal class GitHubPageEditor(private val project: Project, private val file: 
 
     override fun getFile(): VirtualFile = file
 
-    override fun getName(): String = "#${file.number}"
+    override fun getName(): String = file.name
 
     override fun getState(level: FileEditorStateLevel): FileEditorState = FileEditorState.NO_STATE
 
@@ -268,7 +292,7 @@ internal class GitHubPageEditor(private val project: Project, private val file: 
         if (disposed) return
         disposed = true
         PageEditors.closed(project, file, this)
-        Disposer.dispose(page)
+        (page as? Disposable)?.let(Disposer::dispose)
     }
 }
 

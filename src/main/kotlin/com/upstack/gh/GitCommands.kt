@@ -12,6 +12,15 @@ object GitCommands {
     /** El ultimo commit comun: desde ahi, lo que anade [branch] es solo suyo. Solo lee. */
     fun mergeBase(base: String, branch: String): List<String> = listOf("merge-base", base, branch)
 
+    fun commitOf(branch: String): List<String> = listOf("rev-parse", "--verify", "--quiet", "$branch^{commit}")
+
+    /** The files that change between two commits: how, or in how many [lines]. Only reads, and whatever the configuration says. */
+    fun changedFiles(base: String, head: String, lines: Boolean): List<String> =
+        listOf("diff", "--no-ext-diff", "--no-textconv", "--find-renames", "-z", if (lines) "--numstat" else "--name-status", base, head, "--")
+
+    /** A file as it is in [commit]. */
+    fun content(commit: String, path: String): List<String> = listOf("cat-file", "blob", "$commit:$path")
+
     /**
      * Los commits de [branch] que no estan en [base], del mas antiguo al mas nuevo. Cada uno
      * empieza por RS (0x1E) y separa asunto y cuerpo con US (0x1F). Ver PublishPlans.parseLog.

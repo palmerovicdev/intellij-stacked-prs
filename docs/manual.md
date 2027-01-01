@@ -38,7 +38,7 @@ cualquier momento.
 - Menú de cada capa (clic derecho sobre ella): solo lo de esa capa. En la lista de pilas,
   el menú de cada pila: cerrarla (*Close Stack…*) o, si ya no tiene ramas, olvidarla o
   recrearla. Checkout, **ver los
-  cambios de la capa** (el diff del IDE contra la de debajo, lo mismo que enseña su PR),
+  cambios de la capa** (*Show Layer Changes*: lo que añade sobre la de debajo, leído con git en la misma vista que los de un PR, aunque aún no lo tenga),
   abrir su PR en el IDE o en el navegador, copiarlo, **ver sus checks** (*Show Checks*), **sus cambios** (*Show Pull Request Changes*) y **sus conversaciones** (*Show Review Threads*), **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
   de debajo cuando no coincide, **marcar listo / volver a draft**,
   **labels…** y **marcar como capa final** (`stack-final`). Clic derecho fuera de las filas
@@ -83,6 +83,9 @@ cualquier momento.
   - *Add to Review* lo deja esperando bajo su línea: se guarda en este proyecto y nadie más lo ve.
     *Submit Review…* los envía todos juntos, con tu veredicto, en una ventana que deja leer y comentar mientras está abierta; *Send Now* envía solo ese. Tras commits
     nuevos sigue a sus líneas; si ya no están, hay que descartarlo para enviar la revisión.
+  - Si cambió algo desde tu última revisión, arriba dice en cuántos archivos. *See Only That* deja solo esos, contra lo que
+    revisaste, también tras un rebase; ahí no se comenta, porque GitHub solo lo admite sobre el total. Responder no cuenta como
+    revisión. Si ese commit ya no está en GitHub, lo dice.
   - Los archivos se leen en segundo plano, hasta diez por petición; el que abres va primero.
   - *Open in editor* sale si la rama del PR está puesta en este repositorio.
 - **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
@@ -298,7 +301,8 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Publicar listos | `gh stack submit --auto --open` (antes muestra qué PRs cambian: `--open` también marca listos los drafts existentes) |
 | Listo / draft | `gh pr ready <url>` / `gh pr ready <url> --undo` |
 | Cambiar la base del PR | `gh pr edit <url> --base <capa de debajo>` |
-| Ver los cambios de una capa | el diff del IDE, equivalente a `git diff <capa de debajo>...<capa>` (con `git merge-base` antes si la de debajo avanzó) |
+| Ver los cambios de una capa | `git merge-base <capa de debajo> <capa>`, `git diff --name-status` y `--numstat` desde ahí, y `git cat-file blob <commit>:<archivo>` (solo leen: lo mismo que `git diff <capa de debajo>...<capa>`) |
+| Qué cambió desde tu revisión | `gh api graphql --hostname <host> -f reviewed=<commit> …` (solo lee) |
 | Labels | `gh pr edit <url> --add-label … --remove-label …` |
 | Capa final | igual, con la label configurada (por defecto `stack-final`) |
 | Sync / rebase | `gh stack sync` / `gh stack rebase` (`--continue`, `--abort`) |

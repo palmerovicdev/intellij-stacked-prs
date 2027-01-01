@@ -1,27 +1,32 @@
 package com.upstack.flow
 
-import com.intellij.openapi.util.Disposer
+import java.nio.file.Files
+import com.upstack.UpstackBundle.message
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
+import com.intellij.openapi.editor.LogicalPosition
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.ui.UiInterceptors
+import com.intellij.ui.components.ActionLink
+import com.upstack.actions.ListPrFlows
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
-import com.upstack.stack.GitHubRepo
-import com.upstack.stack.OpenPullRequest
-import com.upstack.ui.ReviewChangesPanel
-import com.intellij.openapi.editor.LogicalPosition
-import com.intellij.ui.components.ActionLink
-import com.upstack.actions.ListPrFlows
 import com.upstack.gh.ReviewVerdict
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.LineNote
+import com.upstack.stack.NewerFiles
+import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.ReviewBlob
+import com.upstack.stack.ReviewFile
 import com.upstack.stack.ReviewNotes
+import com.upstack.ui.LayerChangesPanel
 import com.upstack.ui.LineCommentDialog
+import com.upstack.ui.ReviewChangesPanel
 import com.upstack.ui.ReviewInlayRenderer
 import com.upstack.ui.SubmitReviewDialog
 import com.upstack.ui.componentsOf
@@ -408,6 +413,65 @@ class ReviewChangesFlowTest : FlowTestCase() {
         }
         waitUntil("it says why") { said == "The lines of a.kt:1 are gone. Discard that comment in Changes to submit the review." }
         assertEquals(emptyList<List<String>>(), gh.writes())
+        awaitQuiet()
+    }
+
+    // ---------------------------------------------------------------- only what is new, and a layer without GitHub
+
+    private val reviewed = "d".repeat(40)
+
+    private fun reviewedBefore(blobs: String): ReviewChangesPanel {
+        gh.respond(GhCommands.viewedFiles(github, 12), stdout = """[{"data":{"repository":{"pullRequest":{"id":"PR_12","files":{"nodes":[],"pageInfo":{"hasNextPage":false}},
+          "reviews":{"nodes":[{"viewerDidAuthor":true,"state":"APPROVED","body":"","submittedAt":"2026-12-20T10:00:00Z","commit":{"oid":"$reviewed"},"comments":{"nodes":[]}},
+            {"viewerDidAuthor":true,"state":"COMMENTED","body":"","submittedAt":"2026-12-21T10:00:00Z","commit":{"oid":"$head"},"comments":{"nodes":[{"replyTo":{"id":"C0"}}]}}]}}}}}]""", times = 1)
+        val three = listOf(ReviewFile("src/a.kt", "src/a.kt", "modified"), ReviewFile(null, "src/b.kt", "added"), ReviewFile("docs/c.md", null, "removed"))
+        gh.respond(GhCommands.blobIds(github, reviewed, NewerFiles.objects(three, reviewed, head)), stdout = blobs)
+        gh.respond(GhCommands.prFileContents(github, listOf(ReviewBlob("src/a.kt", reviewed))), stdout = blobs("one\nTWO\n"))
+        gh.respond(GhCommands.prFileContents(github, listOf(ReviewBlob("src/a.kt", reviewed), ReviewBlob("src/a.kt", head))), stdout = blobs("one\nTWO\n", "one\nTWO\nthree\n"))
+        return threeFiles()
+    }
+
+    fun `test only what changed since the last review is seen, against what was reviewed`() {
+        fun id(value: String?) = if (value == null) "null" else """{"oid":"$value"}"""
+        val ids = listOf("1", "2", "1", "3", "3", "3", null, null, null).withIndex().joinToString(",") { (at, it) -> """"f$at":${id(it)}""" }
+        val panel = reviewedBefore("""{"data":{"repository":{"reviewed":{"oid":"$reviewed"},$ids}}}""")
+        waitUntil({ "it is offered: ${onEdt { panel.newsText }}" }) { onEdt { panel.newsText }.startsWith("1 file changed since your review") }
+        assertEquals("an answer is not a review", 3, onEdt { panel.shownFiles.size })
+        onEdt { panel.seeNew(true) }
+        waitUntil({ "the new ones: ${onEdt { panel.shownFiles to panel.statusText }}" }) { onEdt { panel.shownFiles == listOf("src/a.kt") && panel.loadedFile == "src/a.kt" } }
+        waitUntil("it is against what was reviewed") { onEdt { panel.sides?.first?.document?.text } == "one\nTWO\n" }
+        assertTrue("no comments there", onEdt { panel.gutters.isEmpty() })
+        onEdt { panel.seeNew(false) }
+        waitUntil("everything again") { onEdt { panel.shownFiles.size == 3 && panel.loadedFile == "src/a.kt" && panel.sides?.first?.document?.text == "one\ntwo\n" } }
+        awaitQuiet()
+    }
+
+    fun `test a review whose commit is gone is said, and everything is seen`() {
+        val panel = reviewedBefore("""{"data":{"repository":{"reviewed":null}}}""")
+        waitUntil({ "it is said: ${onEdt { panel.newsText }}" }) { message("changes.new.gone") in onEdt { panel.newsText } }
+        onEdt { panel.seeNew(true) }
+        assertEquals(3, onEdt { panel.shownFiles.size })
+        awaitQuiet()
+    }
+
+    fun `test the changes of a layer are read with git, and again after a commit`() {
+        git("switch", "-c", "feat/a")
+        Files.writeString(repoDir.resolve("one.txt"), "one\n"); git("add", "one.txt"); git("commit", "-m", "One")
+        git("switch", "-c", "feat/b")
+        git("mv", "one.txt", "moved file.txt")
+        Files.writeString(repoDir.resolve("two.txt"), "two\n"); git("add", "two.txt"); git("commit", "-m", "Two")
+        // What is below moved on: it is not of this layer.
+        git("switch", "feat/a"); git("commit", "--allow-empty", "-m", "More"); git("switch", "feat/b")
+        repository.update()
+        val before = gh.calls().size
+        val panel = onEdt { LayerChangesPanel(project, repository, LayerChangesPanel.LocalLayer("feat/b", "feat/a", "feat/b", "feat/a")).also { Disposer.register(testRootDisposable, it) } }
+        waitUntil({ "its files: ${onEdt { panel.shownFiles to panel.statusText }}" }) { onEdt { panel.shownFiles == listOf("moved file.txt", "two.txt") && panel.loadedFile == "moved file.txt" } }
+        onEdt { panel.showFile("two.txt") }
+        waitUntil("the other one") { onEdt { panel.loadedFile } == "two.txt" }
+        Files.writeString(repoDir.resolve("three.txt"), "three\n"); git("add", "three.txt"); git("commit", "-m", "Three")
+        onEdt { panel.reload() }
+        waitUntil("it follows the branch, in the same file") { onEdt { panel.shownFiles.size == 3 && panel.loadedFile == "two.txt" } }
+        assertEquals("GitHub is not asked", before, gh.calls().size)
         awaitQuiet()
     }
 }

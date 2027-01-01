@@ -103,6 +103,11 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.29.0 &mdash; Review only what is new</h3>
+            <ul>
+              <li><b>What changed since your review:</b> if a pull request has changes after you reviewed it, <i>Changes</i> says in how many files, and <i>See Only That</i> shows them against the version you reviewed. It works after a rebase too.</li>
+              <li><b>Show Layer Changes opens in the same view as the changes of a pull request.</b> It is read with git, so a layer that is not published has it too, and it follows your commits.</li>
+            </ul>
             <h3>0.28.0 &mdash; Everything else about issues</h3>
             <ul>
               <li><b>Several at once:</b> select them and change their status, people, labels, type, milestone or projects, or close them. If GitHub refuses some, the rest change and those stay selected, with the reason.</li>

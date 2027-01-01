@@ -314,7 +314,7 @@ def _():
 @slide("07-review-a-layer-like-its-pr", glow=(GREEN, BLUE), center=True)
 def _():
     return frame_slide("11-layer-changes", "Review a layer like its pull request",
-                       "<b>Show Layer Changes</b>: the IDE diff of what a layer adds on top of the one below.")
+                       "<b>Show Layer Changes</b>: what a layer adds on top of the one below, read with git. No pull request needed.")
 
 
 # 8 ---------------------------------------------------------------- merge and close

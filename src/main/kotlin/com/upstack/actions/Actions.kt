@@ -414,7 +414,7 @@ internal class CheckoutLayerAction : UpstackAction(AllIcons.Actions.CheckOut) {
     }
 }
 
-/** Lo que anade esta capa sobre la de debajo, en el diff del IDE (ver PrFlows.showLayerChanges). */
+/** What this layer adds over the one below (see PrFlows.showLayerChanges). */
 internal class ShowLayerChangesAction : UpstackAction(AllIcons.Actions.Diff) {
 
     override fun updateState(e: AnActionEvent) {

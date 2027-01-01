@@ -95,6 +95,8 @@ is approved, why did the rebase stop.
 
 ![The editor tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with the Merge pull request button, its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
 
+- **Only what changed since your review**: see just those files, against the version you reviewed, also after a rebase.
+
 ![The Changes tab of pull request #482: its two files with their state and lines, one of them viewed, and the two-column diff of payment-service.ts with a comment under its line that waits for the review, and the banner that says so](docs/marketplace/15-review-the-changes.png)
 
 ![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
@@ -209,9 +211,9 @@ is approved, why did the rebase stop.
 
 ### Review a layer like its pull request
 
-![Show Layer Changes in the IDE: the changes between refunds/money-type and refunds/partial-refunds-api, two files, and the diff of payment-service.ts with the lines that layer adds](docs/marketplace/07-review-a-layer-like-its-pr.png)
+![Show Layer Changes in an editor tab: what refunds/currency-conversion adds over refunds/money-type, two files, and the diff of payment-service.ts with the lines that layer adds](docs/marketplace/07-review-a-layer-like-its-pr.png)
 
-- **Show Layer Changes** opens the IDE diff with what a layer adds on top of the one below:
+- **Show Layer Changes** shows what a layer adds on top of the one below:
   the same changes its pull request shows. If the layer below moved on, it compares from
   their common commit, so new work below doesn't look as if the layer removed it.
 - **The page of a pull request has tabs**, as on GitHub: **Overview**, **Changes**, **Checks** and
@@ -354,7 +356,7 @@ It needs:
 | Publish a layer as Draft… / Ready… | `gh stack submit --auto`, `gh pr edit <branch> --title … --body …` and, if ready, `gh pr ready <branch>`; with unpublished layers above, `gh stack unstack --local` and `gh stack init` up to that layer before, and with every layer after |
 | Mark Ready / Convert to Draft | `gh pr ready <url>` / `gh pr ready <url> --undo` |
 | Change Pull Request Base | `gh pr edit <url> --base <layer below>` |
-| Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
+| Show Layer Changes | read with git: same as `git diff <layer below>...<layer>` |
 | Show Pull Request Changes | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations, viewed marks and exact Git blobs (read only) |
 | Viewed, in the changes | `gh api graphql --hostname <host> -f id=PR_ID -f path=FILE -f query=…markFileAsViewed…` (or `unmarkFileAsViewed`) |
 | Comment… on lines | `gh api --method POST repos/OWNER/REPO/pulls/<pr>/comments -f commit_id=… -f path=… -F line=… -f side=RIGHT -f body=…` (with `start_line` and `start_side` for several lines) |

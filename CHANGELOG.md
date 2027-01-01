@@ -3,6 +3,13 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.29.0 — Revisar solo lo nuevo
+
+- **Lo que cambió desde tu revisión**: si revisaste un PR y después llegaron cambios, *Changes* dice en cuántos archivos y *See Only
+  That* los enseña contra la versión que revisaste. Funciona también si la rama se rebasó.
+- **Show Layer Changes se abre en la misma vista que los cambios de un PR**, con su lista de archivos, su filtro y *Open in editor*.
+  Se lee con git, así que sirve para una capa que aún no has publicado, y se actualiza sola con cada commit.
+
 ## 0.28.0 — Todo lo demás de los *issues*
 
 - **Varios a la vez**: selecciónalos con ⇧ o ⌘ (Ctrl) y cambia su estado, personas, labels, tipo, milestone o proyectos, o ciérralos.
