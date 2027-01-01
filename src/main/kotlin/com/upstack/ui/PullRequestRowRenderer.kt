@@ -13,6 +13,7 @@ import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PrLabel
 import com.upstack.stack.PullRequestState
 import java.awt.BorderLayout
 import java.awt.Component
@@ -114,7 +115,7 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
         val title = textLabel("").apply {
             font = JBFont.label().asBold()
             foreground = primary
-            text = fit(value.title, (width - end.preferredSize.width - JBUI.scale(8)).coerceAtLeast(1), this)
+            text = fitText(value.title, (width - end.preferredSize.width - JBUI.scale(8)).coerceAtLeast(1), this)
         }
         val header = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             isOpaque = false
@@ -125,7 +126,7 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
             "#${value.number}", value.createdAt?.let(::formatDate)?.let { message("prs.created", it) },
             value.author?.let { message("prs.author", it) },
         ).joinToString(" · ")
-        val subtitle = textLabel("").apply { font = JBFont.small(); foreground = secondary; text = fit(metadata, width, this) }
+        val subtitle = textLabel("").apply { font = JBFont.small(); foreground = secondary; text = fitText(metadata, width, this) }
         val isCurrent = currentBranch()?.let { it == value.head } == true
         val branch = branchRow(value.head, isCurrent, width, secondary)
         val chips = mutableListOf<JComponent>()
@@ -141,28 +142,9 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
                     add(JLabel("−${size.deletions}").apply { font = JBFont.small(); foreground = StackColors.CLOSED })
                 }
             }
-            details.labels.take(2).forEach { label ->
-                val probe = Chip.label(label.name, label.color)
-                val labelWidth = (width - probe.insets.left - probe.insets.right).coerceAtLeast(1)
-                probe.text = fit(label.name, labelWidth, probe)
-                chips += probe
-            }
-            if (details.labels.size > 2) chips += Chip.status("+${details.labels.size - 2}", StackColors.DRAFT)
+            chips += labelChips(details.labels, width)
         }
-        return JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            background = RenderingUtil.getBackground(list, isSelected)
-            border = JBUI.Borders.empty(8, 10)
-            add(header.apply { alignmentX = Component.LEFT_ALIGNMENT })
-            add(Box.createVerticalStrut(JBUI.scale(3)))
-            add(subtitle.apply { alignmentX = Component.LEFT_ALIGNMENT })
-            add(Box.createVerticalStrut(JBUI.scale(3)))
-            add(branch.apply { alignmentX = Component.LEFT_ALIGNMENT })
-            if (chips.isNotEmpty()) {
-                add(Box.createVerticalStrut(JBUI.scale(5)))
-                add(chipRows(chips, width).apply { alignmentX = Component.LEFT_ALIGNMENT })
-            }
-        }
+        return card(list, isSelected, header, subtitle, branch, *(if (chips.isEmpty()) emptyArray() else arrayOf(chipRows(chips, width))))
     }
 
     /** The source branch with its icon; the one checked out is in bold and carries a badge. */
@@ -174,41 +156,13 @@ internal class PullRequestRowRenderer(private val currentBranch: () -> String? =
             foreground = if (current) StackColors.CURRENT else secondary
             iconTextGap = JBUI.scale(3)
         }
-        label.text = fit(head, (width - (badge?.preferredSize?.width?.plus(gap) ?: 0)).coerceAtLeast(1), label)
+        label.text = fitText(head, (width - (badge?.preferredSize?.width?.plus(gap) ?: 0)).coerceAtLeast(1), label)
         return JPanel(HorizontalLayout(gap)).apply {
             isOpaque = false
             add(label)
             badge?.let(::add)
         }
     }
-
-    private fun chipRows(chips: List<JComponent>, width: Int): JComponent {
-        val gap = JBUI.scale(4)
-        val rows = mutableListOf<MutableList<JComponent>>()
-        var used = 0
-        for (chip in chips) {
-            val w = chip.preferredSize.width
-            if (rows.isEmpty() || used + gap + w > width) { rows += mutableListOf(chip); used = w }
-            else { rows.last() += chip; used += gap + w }
-        }
-        return JPanel().apply {
-            isOpaque = false
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            rows.forEachIndexed { index, row ->
-                if (index > 0) add(Box.createVerticalStrut(JBUI.scale(3)))
-                add(JPanel(HorizontalLayout(gap)).apply { isOpaque = false; row.forEach(::add); alignmentX = Component.LEFT_ALIGNMENT })
-            }
-        }
-    }
-
-    private fun fit(text: String, width: Int, label: JLabel): String {
-        val measure: (String) -> Int = { label.text = it; label.preferredSize.width }
-        return TextWrap.fit(text, width, 1, measure).lines.firstOrNull().orEmpty()
-    }
-
-    private fun formatDate(value: String): String = try {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.parse(value).atZone(ZoneId.systemDefault()))
-    } catch (_: java.time.DateTimeException) { value.take(10) }
 }
 
 /** What the review conversations icon of [pr] says on hover: how many, what a click does and the command it reads with. */
@@ -217,3 +171,53 @@ internal fun reviewCommentsHelp(pr: OpenPullRequest): Help {
     val commands = GitHubRepo.fromPullRequestUrl(pr.url)?.let { listOf(Help.gh(GhCommands.reviewThreads(it, pr.number))) }.orEmpty()
     return Help(message("help.prs.review.comments", count), commands)
 }
+
+// ---- what the cards of every list are made of:
+
+/** [parts], one under another. */
+internal fun card(list: JList<*>, isSelected: Boolean, vararg parts: JComponent): JComponent = JPanel().apply {
+    layout = BoxLayout(this, BoxLayout.Y_AXIS)
+    background = RenderingUtil.getBackground(list, isSelected)
+    border = JBUI.Borders.empty(8, 10)
+    parts.forEachIndexed { index, part ->
+        if (index > 0) add(Box.createVerticalStrut(JBUI.scale(3)))
+        add(part.apply { alignmentX = Component.LEFT_ALIGNMENT })
+    }
+}
+
+/** The first two labels, and how many more there are. */
+internal fun labelChips(labels: List<PrLabel>, width: Int): List<JComponent> = labels.take(2).map { label ->
+    Chip.label(label.name, label.color).apply { text = fitText(label.name, (width - insets.left - insets.right).coerceAtLeast(1), this) }
+} + if (labels.size > 2) listOf(Chip.status("+${labels.size - 2}", StackColors.DRAFT)) else emptyList()
+
+/** In as many lines as they need in [width]. */
+internal fun chipRows(chips: List<JComponent>, width: Int): JComponent {
+    val gap = JBUI.scale(4)
+    val rows = mutableListOf<MutableList<JComponent>>()
+    var used = 0
+    for (chip in chips) {
+        val w = chip.preferredSize.width
+        if (rows.isEmpty() || used + gap + w > width) { rows += mutableListOf(chip); used = w }
+        else { rows.last() += chip; used += gap + w }
+    }
+    return JPanel().apply {
+        isOpaque = false
+        layout = BoxLayout(this, BoxLayout.Y_AXIS)
+        rows.forEachIndexed { index, row ->
+            if (index > 0) add(Box.createVerticalStrut(JBUI.scale(3)))
+            add(JPanel(HorizontalLayout(gap)).apply { isOpaque = false; row.forEach(::add); alignmentX = Component.LEFT_ALIGNMENT })
+        }
+    }
+}
+
+/** [text] as it fits in one line of [width] of [label]. */
+internal fun fitText(text: String, width: Int, label: JLabel): String {
+    val measure: (String) -> Int = { label.text = it; label.preferredSize.width }
+    return TextWrap.fit(text, width, 1, measure).lines.firstOrNull().orEmpty()
+}
+
+internal fun shortDate(time: Instant): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(time.atZone(ZoneId.systemDefault()))
+
+private fun formatDate(value: String): String = try {
+    shortDate(Instant.parse(value))
+} catch (_: java.time.DateTimeException) { value.take(10) }

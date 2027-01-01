@@ -8,17 +8,19 @@ import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.PrTarget
+import com.upstack.actions.Subject
 import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
 import com.upstack.stack.HunkKind
 import com.upstack.stack.HunkLine
+import com.upstack.stack.Named
 import com.upstack.stack.PrComment
 import com.upstack.stack.Reaction
 import com.upstack.stack.ReviewComment
 import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewState
 import com.upstack.stack.ReviewThread
+import com.upstack.stack.Task
 import java.awt.BorderLayout
 import java.awt.datatransfer.StringSelection
 import java.awt.event.InputEvent
@@ -35,7 +37,7 @@ import javax.swing.SwingUtilities
 
 /** What a conversation asks of where it is: the page of the pull request, or its changes ([ConversationWrites]). */
 internal interface ConversationHost {
-    val target: PrTarget
+    val target: Subject
     /** The address of the repository on GitHub. */
     val web: String
 
@@ -46,6 +48,13 @@ internal interface ConversationHost {
     /** The comments being written over, in their place. */
     val edits: CommentEdits
     fun react(id: String, content: String, add: Boolean)
+
+    /** What the issue or the pull request at [address] is, if it was read. */
+    fun nameOf(address: String): Named?
+    /** [body], the text of [id], with the checks that were ticked here and GitHub does not say yet. */
+    fun shown(id: String, body: String): String
+    /** Ticks [task] in the text of [id], or unticks it. */
+    fun tick(kind: CommentKind, id: String, task: Task, checked: Boolean)
 }
 
 /** The comments, reviews and code conversations of a pull request, as its page on GitHub shows them. */
@@ -188,21 +197,27 @@ internal class PageConversation(private val page: ConversationHost) {
             content.add(editor)
             return content
         }
-        body(entry.body, code).forEach(content::add)
+        body(entry, code).forEach(content::add)
         content.add(reactions(entry.id, entry.reactions))
         return content
     }
 
     /** The Markdown of a comment, and each change it suggests as a diff of the lines it is on. */
-    private fun body(body: String, code: List<HunkLine>): List<JComponent> = ReviewReport.parts(body).flatMap { part ->
-        when (part) {
-            is ReviewReport.BodyPart.Text -> listOf(MarkdownView(part.text, page.web))
+    private fun body(entry: Entry, code: List<HunkLine>): List<JComponent> = ReviewReport.parts(page.shown(entry.id, entry.body)).let { parts ->
+        // In pieces, a check is not where it is in the whole text.
+        val whole = parts.size == 1
+        parts.flatMap { part -> when (part) {
+            is ReviewReport.BodyPart.Text -> listOf(markdown(part.text, entry.kind, entry.id, entry.canEdit && whole))
             is ReviewReport.BodyPart.Suggestion -> {
                 val removed = code.filter { it.commented }.map { HunkLine(HunkKind.REMOVED, it.newLine ?: it.oldLine, null, it.text) }
                 listOf(hint(message("comments.suggestion")), codeBlock(removed + part.lines.map { HunkLine(HunkKind.ADDED, null, null, it) }))
             }
-        }
+        } }
     }
+
+    /** [text], all of what [id] says. [canTick]: its checks can be ticked where they are read. */
+    fun markdown(text: String, kind: CommentKind, id: String, canTick: Boolean): MarkdownView =
+        MarkdownView(text, page.web, page::nameOf, if (canTick) { task, checked -> page.tick(kind, id, task, checked) } else null)
 
     /** The reactions there are, each a click to add or take back one's own, and a face to pick another. */
     fun reactions(id: String, reactions: List<Reaction>): JComponent {

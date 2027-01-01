@@ -8,6 +8,7 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.JBColor
 import com.intellij.ui.RoundedLineBorder
+import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextArea
@@ -31,6 +32,7 @@ import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.KeyboardFocusManager
 import java.awt.LayoutManager
+import java.awt.Point
 import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.event.FocusEvent
@@ -336,8 +338,8 @@ internal class PagePanel(private val top: JComponent, private val side: JCompone
 
 internal class MenuItem(val text: String, val help: Help, val icon: Icon? = null, val run: () -> Unit)
 
-/** The options behind a "…", each with its help on hover. */
-internal fun showMenu(anchor: JComponent, items: List<MenuItem>) {
+/** The options behind a "…", each with its help on hover. [at]: where the mouse was; null: under [anchor]. */
+internal fun showMenu(anchor: JComponent, items: List<MenuItem>, at: Point? = null) {
     val group = DefaultActionGroup(items.map { item ->
         object : UpstackAction(item.icon) {
             init { templatePresentation.setText(item.text, false) }
@@ -347,5 +349,5 @@ internal fun showMenu(anchor: JComponent, items: List<MenuItem>) {
     })
     JBPopupFactory.getInstance().createActionGroupPopup(
         null, group, DataManager.getInstance().getDataContext(anchor), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true,
-    ).showUnderneathOf(anchor)
+    ).apply { if (at == null) showUnderneathOf(anchor) else show(RelativePoint(anchor, at)) }
 }

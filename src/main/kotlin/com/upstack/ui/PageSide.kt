@@ -31,27 +31,26 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
         val pr = data.pr
         val content = column(gap = 14)
         val folded = SidePart.ALL in data.folded
-        content.add(row(textLink(message("page.side.details"), Help(message(if (folded) "help.page.side.expand" else "help.page.side.collapse")),
-            chevron(folded)) { onToggle(SidePart.ALL) }))
+        content.add(row(sideToggle(folded, message(if (folded) "help.page.side.expand" else "help.page.side.collapse")) { onToggle(SidePart.ALL) }))
         if (folded) return content
         content.add(activity(data))
-        content.add(section(message("page.side.reviewers"), if (pr.canEdit) edit("reviewers", GhCommands.editReviewers(pr.url, listOf("USER"), emptyList())) { page.editReviewers() } else null,
+        content.add(sideSection(message("page.side.reviewers"), if (pr.canEdit) edit("reviewers", GhCommands.editReviewers(pr.url, listOf("USER"), emptyList())) { page.editReviewers() } else null,
             PageStatusBox.reviewerRows(page, pr.reviewers, data.othersOpen) { textLabel(it.name, page.avatar(it.name)) },
             message("page.reviewers.none")))
-        content.add(section(message("page.side.assignees"), if (pr.canEdit) edit("assignees", GhCommands.editAssignees(pr.url, listOf("USER"), emptyList())) { page.editAssignees() } else null,
+        content.add(sideSection(message("page.side.assignees"), if (pr.canEdit) edit("assignees", GhCommands.editAssignees(pr.url, listOf("USER"), emptyList())) { page.editAssignees() } else null,
             pr.assignees.map { textLabel(it, page.avatar(it)) } + listOfNotNull(
                 if (pr.assignees.isEmpty() && pr.canEdit) textLink(message("page.assign.self"),
                     Help(message("help.page.assign.self"), listOf(Help.gh(GhCommands.editAssignees(pr.url, listOf("@me"), emptyList()))))) { page.assignSelf() } else null,
             ), message("page.side.none")))
-        content.add(section(message("page.side.labels"), if (pr.canEdit) edit("labels", GhCommands.editLabels(pr.url, listOf("LABEL"), emptyList())) { page.editLabels() } else null,
+        content.add(sideSection(message("page.side.labels"), if (pr.canEdit) edit("labels", GhCommands.editLabels(pr.url, listOf("LABEL"), emptyList())) { page.editLabels() } else null,
             if (pr.labels.isEmpty()) emptyList() else listOf(WrapRow(*pr.labels.map { Chip.label(it.name, it.color) }.toTypedArray())), message("page.side.none")))
-        content.add(section(message("page.side.projects"), onGitHub("projects", pr), data.projects.orEmpty().map { webLink(it.title, it.url) },
+        content.add(sideSection(message("page.side.projects"), onGitHub("projects", pr), data.projects.orEmpty().map { webLink(it.title, it.url) },
             message(if (data.projects == null && data.projectsRead) "page.projects.scope" else "page.side.none")))
-        content.add(section(message("page.side.milestone"), if (pr.canEdit) edit("milestone", GhCommands.editMilestone(pr.url, "MILESTONE")) { page.editMilestone() } else null,
+        content.add(sideSection(message("page.side.milestone"), if (pr.canEdit) edit("milestone", GhCommands.editMilestone(pr.url, "MILESTONE")) { page.editMilestone() } else null,
             listOfNotNull(pr.milestone?.let { webLink(it.title, it.url) }), message("page.milestone.none")))
-        content.add(section(message("page.side.development"), onGitHub("development", pr), pr.issues.map { webLink(it.title, it.url) }, message("page.side.none")))
-        if (pr.deployments.isNotEmpty()) content.add(section(message("page.side.deployments"), null, pr.deployments.map(::deployment), ""))
-        content.add(section(if (pr.participantCount == 1) message("page.side.participant") else message("page.side.participants", pr.participantCount.toString()), null,
+        content.add(sideSection(message("page.side.development"), onGitHub("development", pr), pr.issues.map { pageLink(it.title, it.url) }, message("page.side.none")))
+        if (pr.deployments.isNotEmpty()) content.add(sideSection(message("page.side.deployments"), null, pr.deployments.map(::deployment), ""))
+        content.add(sideSection(if (pr.participantCount == 1) message("page.side.participant") else message("page.side.participants", pr.participantCount.toString()), null,
             listOf(WrapRow(*pr.participants.map { login -> textLabel("", page.avatar(login)).apply { toolTipText = Help(login).html; accessibleContext.accessibleName = login } }.toTypedArray())), ""))
         content.add(actions(data))
         return content
@@ -65,7 +64,7 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
         val folded = SidePart.ACTIVITY in data.folded
         val fold = iconLink(chevron(folded), message("page.side.fold", message("page.side.activity")),
             Help(message(if (folded) "help.page.activity.expand" else "help.page.activity.collapse"))) { onToggle(SidePart.ACTIVITY) }
-        return section(message(if (pr.readyAt != null) "page.side.activity.ready" else "page.side.activity"), fold, if (folded) emptyList() else listOf(
+        return sideSection(message(if (pr.readyAt != null) "page.side.activity.ready" else "page.side.activity"), fold, if (folded) emptyList() else listOf(
             line("page.activity.review.comments", data.threads?.let { threads -> count(threads.flatMap { it.comments }.map { it.createdAt }) } ?: "—"),
             line("page.activity.comments", count(pr.comments.map { it.createdAt })),
             line("page.activity.requests", count(pr.reviewRequestedAt)),
@@ -100,16 +99,16 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
         }
         if (open && pr.canClose) list.add(textLink(message("page.action.close"), Help(message("help.page.action.close"), listOf(Help.gh(GhCommands.closePr(url, null)))), AllIcons.Actions.Close) {
             page.close("")
-        }.apply { foreground = StackColors.CLOSED; isEnabled = PrPage.STATE !in data.busy })
+        }.apply { foreground = StackColors.CLOSED; isEnabled = GitHubPage.STATE !in data.busy })
         if (pr.state == PullRequestState.CLOSED && pr.canReopen) list.add(textLink(message("page.action.reopen"),
-            Help(message("help.page.action.reopen"), listOf(Help.gh(GhCommands.reopenPr(url)))), AllIcons.Actions.Restart) { page.reopen() }.apply { isEnabled = PrPage.STATE !in data.busy })
+            Help(message("help.page.action.reopen"), listOf(Help.gh(GhCommands.reopenPr(url)))), AllIcons.Actions.Restart) { page.reopen() }.apply { isEnabled = GitHubPage.STATE !in data.busy })
         if (pr.canEdit) {
             list.add(textLink(message(if (pr.archived) "page.action.unarchive" else "page.action.archive"),
                 Help(message(if (pr.archived) "help.page.action.unarchive" else "help.page.action.archive"), listOf(Help.gh(GhCommands.archivePr(page.target.github, pr.id, !pr.archived)))),
-                AllIcons.Nodes.PpLib) { page.archive(!pr.archived) }.apply { isEnabled = PrPage.STATE !in data.busy })
+                AllIcons.Nodes.PpLib) { page.archive(!pr.archived) }.apply { isEnabled = GitHubPage.STATE !in data.busy })
             list.add(textLink(message(if (pr.locked) "page.action.unlock" else "page.action.lock"),
                 Help(message(if (pr.locked) "help.page.action.unlock" else "help.page.action.lock"), listOf(Help.gh(GhCommands.lockPr(url, !pr.locked)))),
-                AllIcons.Nodes.Padlock) { page.lock(!pr.locked) }.apply { isEnabled = PrPage.STATE !in data.busy })
+                AllIcons.Nodes.Padlock) { page.lock(!pr.locked) }.apply { isEnabled = GitHubPage.STATE !in data.busy })
         }
         return list
     }
@@ -121,9 +120,14 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
     private fun onGitHub(key: String, pr: PullRequestOverview): JComponent = iconLink(
         AllIcons.General.GearPlain, message("page.side.edit", message("page.side.$key")), Help(message("help.page.edit.$key", pr.url)),
     ) { BrowserUtil.browse(pr.url) }
-
-    private fun section(title: String, gear: JComponent?, content: List<JComponent>, empty: String): JComponent = column(
-        ends(WrappingText(title, textFont = JBFont.small().asBold(), textColor = NamedColorUtil.getInactiveTextColor()), gear),
-        *(content.ifEmpty { listOfNotNull(empty.takeIf { it.isNotEmpty() }?.let { WrappingText(it, textFont = JBFont.small()) }) }).toTypedArray(),
-    ).apply { border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(com.intellij.ui.JBColor.border()), JBUI.Borders.emptyBottom(10)) }
 }
+
+/** A part of the side of a page: its name, what changes it and what it has, or [empty]. */
+internal fun sideSection(title: String, gear: JComponent?, content: List<JComponent>, empty: String): JComponent = column(
+    ends(WrappingText(title, textFont = JBFont.small().asBold(), textColor = NamedColorUtil.getInactiveTextColor()), gear),
+    *(content.ifEmpty { listOfNotNull(empty.takeIf { it.isNotEmpty() }?.let { WrappingText(it, textFont = JBFont.small()) }) }).toTypedArray(),
+).apply { border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(com.intellij.ui.JBColor.border()), JBUI.Borders.emptyBottom(10)) }
+
+/** *Details*: shows or hides the side of a page. */
+internal fun sideToggle(folded: Boolean, help: String, toggle: () -> Unit): JComponent =
+    textLink(message("page.side.details"), Help(help), if (folded) AllIcons.General.ArrowRight else AllIcons.General.ArrowDown, toggle)

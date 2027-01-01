@@ -21,6 +21,9 @@
                 laid out like its GitHub page: what it needs to merge, its checks, the description, every
                 comment and conversation, reviewers, labels and more. Comment, reply, resolve, review or
                 close it there. It refreshes every 30 seconds while it is open.</li>
+            <li><b>Issues</b>: their own tab, searched by GitHub, and each one in its editor tab with its comments, its
+                sub-issues, what blocks it and the pull requests that close it. Tick its checks where you read them, and
+                open <code>#12</code> without leaving the IDE.</li>
             <li><b>Start a stack</b>, <b>add a layer</b> on top (a new branch or an existing
                 one, local or remote, optionally committing your changes), <b>publish</b> choosing layer by layer which pull requests are ready for
                 review and the title of the new ones, a single layer from its menu, or in one go as <b>drafts</b>
@@ -91,7 +94,7 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <diff.DiffExtension implementation="com.upstack.ui.ReviewDiffExtension"/>
-        <fileEditorProvider implementation="com.upstack.ui.PullRequestFileEditorProvider"/>
+        <fileEditorProvider implementation="com.upstack.ui.GitHubPageEditorProvider"/>
         <toolWindow id="Upstack"
                     anchor="right"
                     canCloseContents="true"

@@ -342,10 +342,13 @@ internal object PrFlows {
     /**
      * A write on GitHub that touches nothing here (a comment, a review, a mark, a run…), through the write queue.
      * [done] gets how it ended, once, with the queue already free: what it starts next is not refused.
+     * [waits]: with another write running it takes its turn, instead of being refused.
+     * [then]: what runs after it, made from what it answered.
      * [changes]: what shows the pull request reads it again after it; false for what only its writer shows.
      */
     fun writeOnGitHub(
-        project: Project, target: PrTarget, title: String, args: List<String>, success: String? = null, changes: Boolean = true, done: (WriteOutcome) -> Unit,
+        project: Project, target: Subject, title: String, args: List<String>, success: String? = null, changes: Boolean = true, waits: Boolean = false,
+        then: ((GhResult) -> List<GhCall>)? = null, done: (WriteOutcome) -> Unit,
     ) {
         val service = StackService.getInstance(project)
         // Another write running, or no gh: nothing ran, and a notification has said why.
@@ -354,7 +357,7 @@ internal object PrFlows {
             Operation(
                 title = title,
                 calls = listOf(GhCall(args)),
-                repository = target.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
+                repository = (target as? PrTarget)?.selection?.state?.repo?.let(service::repositoryFor) ?: service.repositoryFor(target.github),
                 workDir = workDirFor(service, target),
                 successMessage = success,
                 onSuccess = { outcome.set(WriteOutcome.Done) },
@@ -363,6 +366,8 @@ internal object PrFlows {
                     !result.needsLogin
                 },
                 local = false,
+                waits = waits,
+                then = then,
             )
         ).invokeOnCompletion {
             val ended = outcome.get()
@@ -400,8 +405,8 @@ internal object PrFlows {
 
     // `gh pr` y `gh label` con URL o --repo funcionan desde cualquier sitio; se prefiere el
     // repositorio del PR para que gh vea la misma configuracion que en la terminal.
-    internal fun workDirFor(service: StackService, target: PrTarget): Path =
-        (target.selection?.state?.repo?.root ?: service.repositoryFor(target.github)?.root ?: service.repository()?.root)
+    internal fun workDirFor(service: StackService, target: Subject): Path =
+        ((target as? PrTarget)?.selection?.state?.repo?.root ?: service.repositoryFor(target.github)?.root ?: service.repository()?.root)
             ?.toNioPath() ?: Path.of(System.getProperty("user.home"))
 
     fun urlOf(layer: StackLayer, github: GitHubRepo): String = FinalLabelPlans.prUrl(layer, github)

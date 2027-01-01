@@ -36,14 +36,17 @@ internal object PullRequestDataKeys {
     val TARGET: DataKey<PrTarget> = DataKey.create("upstack.pull.request")
 }
 
+/** A pull request or an issue of GitHub: what every read and every write of its page needs to know. */
+internal open class Subject(val url: String, val number: Int, val github: GitHubRepo)
+
 /**
  * El PR sobre el que actua una accion: el de la capa seleccionada en Stacks o el
  * seleccionado en la ventana Pull Requests de IntelliJ (lista o detalle).
  */
 internal class PrTarget(
-    val url: String,
-    val number: Int,
-    val github: GitHubRepo,
+    url: String,
+    number: Int,
+    github: GitHubRepo,
     /** Solo desde Stacks: la pila y lo que ya se sabe del PR. */
     val selection: LayerSelection?,
     /** Solo desde Pull Requests: su componente, para refrescar sus vistas al terminar. */
@@ -55,7 +58,7 @@ internal class PrTarget(
     val listBase: String? = null,
     /** Only from the Pull Requests list: the card the menu was opened on. */
     val listPr: OpenPullRequest? = null,
-) {
+) : Subject(url, number, github) {
     val details: PrDetails? get() = selection?.details ?: listDetails
 
     /** What its page starts with: all the list knows or, from a layer or the native menus, what there is until it is read. */

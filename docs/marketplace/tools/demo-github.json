@@ -122,5 +122,22 @@
     "viewerDefaultMergeMethod": "SQUASH",
     "mergeQueue": null,
     "ref": {"rules": {"nodes": []}}
+  },
+  "issues": [
+    {"number": 470, "title": "Refunds in any currency", "author": "noa-lin", "status": ["In progress", "started"], "labels": ["payments"], "assignees": ["sam-rivera"], "comments": 2, "children": [1, 3], "pulls": [482, 483], "hoursAgo": 190, "pinned": true},
+    {"number": 487, "title": "Refund email shows the amount twice", "author": "teo-marsh", "labels": ["bug"], "assignees": [], "comments": 1, "hoursAgo": 6},
+    {"number": 486, "title": "Say why a refund was refused", "author": "noa-lin", "status": ["Planned", "planned"], "labels": ["ux", "payments"], "assignees": ["teo-marsh"], "comments": 3, "hoursAgo": 30},
+    {"number": 478, "title": "Refund only some items of an order", "author": "sam-rivera", "status": ["In progress", "started"], "labels": ["api"], "assignees": ["sam-rivera"], "comments": 4, "pulls": [483], "hoursAgo": 80},
+    {"number": 474, "title": "Rates are asked again for each line", "author": "teo-marsh", "labels": ["bug", "payments"], "assignees": ["noa-lin"], "comments": 0, "hoursAgo": 120, "blocked": true},
+    {"number": 463, "title": "Keep an audit log of refunds", "author": "noa-lin", "status": ["Backlog", "backlog"], "labels": ["payments"], "assignees": [], "comments": 2, "hoursAgo": 300},
+    {"number": 458, "title": "Search by order number", "author": "teo-marsh", "labels": ["ux"], "assignees": [], "comments": 5, "hoursAgo": 420}
+  ],
+  "issuePage": {
+    "number": 470,
+    "body": "A customer pays in euros and support refunds in dollars. Today it fails with *currency mismatch*.\n\n### What is left\n\n- [x] Count money in minor units, #481\n- [x] Convert to the currency of the order, #482\n- [ ] Refund only some items, #478\n- [ ] Try it on staging with GBP\n\nThe rates come from `RateSource`; see #474 before using it in a loop.",
+    "comments": [{"author": "teo-marsh", "hoursAgo": 70, "body": "Support asks for this about **twice a day**. Could the dialog say the rate it used?"}, {"author": "sam-rivera", "hoursAgo": 48, "body": "Yes, it goes in the layer of the dialog, #484."}],
+    "children": [[481, "Money in minor units", "CLOSED"], [478, "Refund only some items of an order", "OPEN"], [486, "Say why a refund was refused", "OPEN"]],
+    "blocking": [[463, "Keep an audit log of refunds", "OPEN"]],
+    "participants": ["noa-lin", "teo-marsh", "sam-rivera"]
   }
 }

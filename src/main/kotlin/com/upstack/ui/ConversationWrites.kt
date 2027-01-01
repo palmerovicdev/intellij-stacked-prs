@@ -10,9 +10,22 @@ import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.PrTarget
+import com.upstack.actions.Subject
 import com.upstack.actions.PrFlows
+import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
+import com.upstack.gh.GhResult
+import com.upstack.stack.GhCall
+import com.upstack.stack.IssueMemory
+import com.upstack.stack.Named
+import com.upstack.stack.References
+import com.upstack.stack.Task
+import com.upstack.stack.Tasks
+import com.upstack.stack.Ticked
+import com.upstack.stack.obj
+import com.upstack.stack.parseJson
+import com.upstack.stack.string
+import kotlinx.serialization.json.JsonObject
 import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewThread
 import com.upstack.stack.WriteOutcome
@@ -32,7 +45,7 @@ internal enum class ThreadWork { REPLYING, RESOLVING }
  */
 internal class ConversationWrites(
     private val project: Project,
-    override val target: PrTarget,
+    override val target: Subject,
     /** Something runs, or ended: what shows it is drawn again. */
     private val redraw: () -> Unit,
     /** GitHub took a change: what it is given runs once the conversations were read again. */
@@ -95,20 +108,78 @@ internal class ConversationWrites(
     override fun react(id: String, content: String, add: Boolean) =
         write("$id/$content", message("op.page.react", target.number.toString()), GhCommands.react(target.github, id, content, add))
 
+    // ---------------------------------------------------------------- checks
+
+    /** The ones of a text that were ticked and GitHub does not say yet. The first [sent] are in the write that runs. */
+    private class Ticks {
+        val wanted = ArrayList<Pair<Task, Boolean>>()
+        var sent = 0
+        var lost = 0
+    }
+    private val ticks = HashMap<String, Ticks>()
+    private val memory = IssueMemory.getInstance(project)
+    /** Another number when what is known of the names in the texts changed. */
+    val names: Int get() = memory.version
+
+    override fun nameOf(address: String): Named? = References.parse(address)?.let(memory::named)
+
+    override fun shown(id: String, body: String): String = ticks[id]?.let { change(body, synchronized(it) { it.wanted.toList() }).first } ?: body
+
+    /** [body] with those checks changed, and how many of them are not in it any more. */
+    private fun change(body: String, checks: List<Pair<Task, Boolean>>): Pair<String, Int> {
+        var text = body
+        val lost = checks.count { (task, checked) ->
+            val ticked = Tasks.tick(text, task, checked)
+            if (ticked is Ticked.Text) text = ticked.text
+            ticked == Ticked.Lost
+        }
+        return text to lost
+    }
+
+    override fun tick(kind: CommentKind, id: String, task: Task, checked: Boolean) {
+        val all = ticks.getOrPut(id, ::Ticks)
+        synchronized(all) { all.wanted += task to checked }
+        // Seen at once. The ones ticked while another write runs go together in one.
+        if (isBusy("$id/$TICKS")) redraw() else send(kind, id, all)
+    }
+
+    /** The text is read right before changing it: what others wrote meanwhile stays. */
+    private fun send(kind: CommentKind, id: String, all: Ticks) {
+        var done = false
+        write("$id/$TICKS", message("op.page.tick", target.number.toString()), GhCommands.textOf(target.github, id), then = { read ->
+            val now = textIn(read.stdout)
+            // Without a text, it was deleted meanwhile: its checks are not there any more.
+            val (text, lost) = synchronized(all) { all.sent = all.wanted.size; if (now == null) null to all.sent else change(now, all.wanted) }
+            all.lost = lost
+            if (text == null || text == now) emptyList() else listOf(GhCall(GhCommands.editComment(target.github, kind, id, text)))
+        }, ended = {
+            synchronized(all) { if (done && all.sent > 0) repeat(all.sent) { all.wanted.removeFirst() } else all.wanted.clear(); all.sent = 0 }
+            if (all.wanted.isEmpty()) ticks -= id else ApplicationManager.getApplication().invokeLater({ send(kind, id, all) }, ModalityState.any())
+        }) {
+            done = true
+            if (all.lost > 0) refused(message("op.page.tick", target.number.toString()), message("page.tick.lost", all.lost))
+        }
+    }
+
+    private fun textIn(answer: String): String? = (parseJson(answer) as? JsonObject)?.obj("data")?.obj("node")?.string("body")
+
     /**
      * Runs [args] on GitHub. [key]: what cannot be asked again until it ends. With [holds], that is when what GitHub has
      * now was read: until then a card still shows what there was. What was written over always stays until it was read.
-     * [reads] false: nothing is read again. [done]: only when GitHub accepted it.
+     * [waits]: for another write that runs; false for what closes or merges, which is refused instead.
+     * [then]: what runs after it, made from what it answered. [reads] false: nothing is read again.
+     * [done]: only when GitHub accepted it. [ended]: however it ended, once the same can be asked again.
      */
-    fun write(key: String, title: String, args: List<String>, reads: Boolean = true, holds: Boolean = true, done: () -> Unit = {}) {
+    fun write(key: String, title: String, args: List<String>, reads: Boolean = true, holds: Boolean = true, waits: Boolean = true,
+        then: ((GhResult) -> List<GhCall>)? = null, ended: () -> Unit = {}, done: () -> Unit = {}) {
         if (!busy.add(key)) return
         val editor = edits[key] ?: otherEditor(key)
         editor?.setBusy(true)
         started(args)
         redraw()
-        PrFlows.writeOnGitHub(project, target, title, args) { outcome ->
+        PrFlows.writeOnGitHub(project, target, title, args, waits = waits, then = then) { outcome ->
             ApplicationManager.getApplication().invokeLater({
-                fun free() { busy -= key; resolving -= key; editor?.setBusy(false); redraw() }
+                fun free() { busy -= key; resolving -= key; editor?.setBusy(false); ended(); redraw() }
                 when (outcome) {
                     WriteOutcome.Done -> {
                         val waits = reads && (holds || editor != null)
@@ -123,6 +194,9 @@ internal class ConversationWrites(
         }
     }
 }
+
+/** What the checks of a text are kept under, next to its identifier. */
+private const val TICKS = "checks"
 
 /** A conversation under its line, whole, to answer and resolve it there: as its box in the page of the pull request. */
 internal class ConversationPopup(private val writes: ConversationWrites, threadId: String, private val showInThreads: (ReviewThread) -> Unit) : JPanel(BorderLayout()) {
@@ -140,13 +214,14 @@ internal class ConversationPopup(private val writes: ConversationWrites, threadI
     /** Shows [thread] as it is now, if it is other than before. null: it is not there any more. */
     fun show(thread: ReviewThread?) {
         if (thread == null) { popup?.cancel(); return }
-        val now = Triple(thread, writes.workOn(thread.id), writes.edits.among(thread.comments.map { it.id }))
+        val work = writes.workOn(thread.id)
+        val now = listOf(thread, work, writes.edits.among(thread.comments.map { it.id }), thread.comments.map { writes.shown(it.id, it.body) }, writes.names)
         if (shown == now) return
         shown = now
         val reply = writes.replyOf(thread.id)
         keepingFocus(content) {
             content.removeAll()
-            content.add(writes.conversation.thread(thread, null, expanded = true, now.second, reply, showDiff = null) { popup?.cancel() })
+            content.add(writes.conversation.thread(thread, null, expanded = true, work, reply, showDiff = null) { popup?.cancel() })
             content.add(textLink(message("changes.conversation.threads"), Help(message("help.changes.conversation.threads"))) {
                 popup?.cancel()
                 showInThreads(thread)

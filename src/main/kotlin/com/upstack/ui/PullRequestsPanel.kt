@@ -29,7 +29,6 @@ import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBLabel
-import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
@@ -64,10 +63,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Component
-import java.awt.Cursor
-import java.awt.Dimension
 import java.awt.Point
-import java.awt.Rectangle
 import java.awt.event.HierarchyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.KeyEvent
@@ -77,11 +73,8 @@ import java.time.format.DateTimeParseException
 import java.util.concurrent.TimeUnit
 import javax.swing.Icon
 import javax.swing.JButton
-import javax.swing.JLabel
 import javax.swing.JComponent
 import javax.swing.JPanel
-import javax.swing.JViewport
-import javax.swing.Scrollable
 import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
@@ -141,29 +134,12 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private var shownGithub: GitHubRepo? = null
 
     init {
-        PullRequestChanges.listen(project, this) { changed() }
+        PullRequestChanges.listen(project, this) { if ("/pull/" in it) changed() }
         repositories.addActionListener {
             if (!filling) repositories.selectedItem?.let {
                 service.selectRepository(it)
                 refresh()
             }
-        }
-        // Just the icon: no fill, no border, only as big as the icon plus a little air.
-        val refresh = object : JButton(AllIcons.Actions.Refresh) {
-            override fun getPreferredSize(): Dimension = Dimension(icon.iconWidth + JBUI.scale(8), icon.iconHeight + JBUI.scale(8))
-            override fun getMaximumSize(): Dimension = preferredSize
-            override fun paintComponent(g: java.awt.Graphics) { super.paintComponent(g); paintFocus(g) }
-        }.apply {
-            followFocus()
-            toolTipText = message("prs.refresh")
-            accessibleContext.accessibleName = message("prs.refresh")
-            isOpaque = false
-            isContentAreaFilled = false
-            isBorderPainted = false
-            isFocusPainted = false
-            border = JBUI.Borders.empty()
-            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-            addActionListener { refresh() }
         }
         search.textEditor.emptyText.text = message("prs.search.placeholder")
         search.addDocumentListener(object : DocumentAdapter() {
@@ -189,29 +165,11 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val searchRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             border = JBUI.Borders.empty(6, 6, 2, 6)
             add(search, BorderLayout.CENTER)
-            add(refresh, BorderLayout.EAST)
-        }
-        val filterRow = FilterRow().apply {
-            border = JBUI.Borders.empty(0, 4)
-            add(JLabel(AllIcons.General.Filter).apply { border = JBUI.Borders.empty(0, 4, 0, 6) })
-            listOf(statusFilter, authors, labels, assignees, sortOrder, reviewFilter).forEach(::add)
-        }
-        // One row that scrolls sideways (wheel and trackpad) instead of wrapping onto several lines. A plain
-        // viewport with no bars: IntelliJ's scroll pane squeezes a view to the window when it has no bar.
-        val filters = object : JViewport() {
-            override fun getPreferredSize(): Dimension = Dimension(0, view?.preferredSize?.height ?: 0)
-        }.apply {
-            isOpaque = false
-            view = filterRow
-            addMouseWheelListener { event ->
-                val most = maxOf(0, (view?.width ?: 0) - width)
-                val x = (viewPosition.x + event.preciseWheelRotation * JBUI.scale(24)).toInt().coerceIn(0, most)
-                viewPosition = Point(x, 0)
-            }
+            add(iconButton(AllIcons.Actions.Refresh, message("prs.refresh")) { refresh() }, BorderLayout.EAST)
         }
         val controls = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(searchRow, BorderLayout.NORTH)
-            add(filters, BorderLayout.CENTER)
+            add(filterBar(statusFilter, authors, labels, assignees, sortOrder, reviewFilter), BorderLayout.CENTER)
         }
         val actions = ActionManager.getInstance()
         list.addMouseListener(object : PopupHandler() {
@@ -407,15 +365,6 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         } finally {
             fillingLabels = false
         }
-    }
-
-    /** The row of chips keeps the width its chips need, however narrow the window: the scroll pane moves it sideways. */
-    private class FilterRow : JPanel(HorizontalLayout(JBUI.scale(2))), Scrollable {
-        override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
-        override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int = JBUI.scale(24)
-        override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int = visibleRect.width
-        override fun getScrollableTracksViewportWidth(): Boolean = false
-        override fun getScrollableTracksViewportHeight(): Boolean = true
     }
 
     private data class LabelOption(val name: String?) {

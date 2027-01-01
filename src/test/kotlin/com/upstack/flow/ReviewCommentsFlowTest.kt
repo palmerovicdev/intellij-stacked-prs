@@ -491,7 +491,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 2", "Resolved 2")))
     }
 
-    fun `test a Resolve while another write runs does nothing and gives the button back`() {
+    fun `test a Resolve while another write runs waits its turn`() {
         val first = gh.respond(listOf("pr", "ready", "1"), hold = true)
         val running = service.execute(Operation("First", listOf(GhCall(listOf("pr", "ready", "1")))))
         waitUntil("the first write reaches gh") { listOf("pr", "ready", "1") in gh.writes() }
@@ -499,14 +499,16 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         val dialog = open()
 
         click(dialog, message("page.resolve"))
-        waitUntil({ "the button is back: ${onEdt { dialog.buttonTexts() }}" }) {
-            onEdt { dialog.buttonTexts() }.let { message("page.resolve") in it && message("page.resolve.running") !in it }
-        }
-        assertNull(onEdt { dialog.shownBanner })
-        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 3", "Resolved 1")))
-        assertFalse(gh.writes().contains(resolve("T1")))
+        waitUntil("it says it goes") { onEdt { message("page.resolve.running") in dialog.buttonTexts() } }
+        Thread.sleep(200)
+        assertFalse("not before the other one ends", gh.writes().contains(resolve("T1")))
+        assertEquals("and nobody is told to wait", emptyList<Any>(), notifications)
         first.release()
         awaitIdle(running)
+        waitUntil({ "it is resolved: ${gh.writes()}" }) { gh.writes() == listOf(listOf("pr", "ready", "1"), resolve("T1")) }
+        waitUntil({ "it counts: ${onEdt { dialog.buttonTexts() }}" }) { onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 2", "Resolved 2")) }
+        awaitIdle()
+        awaitQuiet()
     }
 
     private fun resolved(respond: Boolean = true): ReviewCommentsPanel {

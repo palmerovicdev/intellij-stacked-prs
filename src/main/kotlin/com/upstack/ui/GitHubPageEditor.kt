@@ -18,6 +18,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileListener
 import com.intellij.openapi.vfs.VirtualFileSystem
 import com.upstack.actions.PrTarget
+import com.upstack.actions.Subject
 import com.upstack.stack.OpenPullRequest
 import java.beans.PropertyChangeListener
 import java.io.ByteArrayInputStream
@@ -27,53 +28,44 @@ import java.io.OutputStream
 import javax.swing.Icon
 import javax.swing.JComponent
 
-/**
- * Opens the page of a pull request in its own editor tab, one per pull request. Opening one that is already open
- * focuses its tab instead of making another.
- */
-internal object PullRequestEditors {
+/** The editor tabs of the pages of GitHub, one for each page: opening one that is already open goes to its tab. */
+internal object PageEditors {
 
-    private val FILES = Key.create<MutableMap<String, PullRequestVirtualFile>>("upstack.pullRequestFiles")
-    private val EDITORS = Key.create<MutableMap<String, PullRequestFileEditor>>("upstack.pullRequestEditors")
+    private val FILES = Key.create<MutableMap<String, GitHubPageFile>>("upstack.pageFiles")
+    private val EDITORS = Key.create<MutableMap<String, GitHubPageEditor>>("upstack.pageEditors")
 
-    /** [tab] null: the one it is in, or the first. [path]: the file to show in the changes. */
-    fun show(project: Project, pr: OpenPullRequest, target: PrTarget, tab: PageTab? = null, path: String? = null) {
+    /** The file of the page at [url], made the first time. */
+    fun file(project: Project, url: String, make: () -> GitHubPageFile): GitHubPageFile {
         val files = files(project)
-        val file = synchronized(files) {
-            files.getOrPut(pr.url) { PullRequestVirtualFile(pr.url, pr.number) }
-        }
-        file.pr = pr
-        file.target = target
-        val editors = editors(project)
-        val open = synchronized(editors) { editors[file.path] }
-        if (open != null && open.isValid()) {
-            focus(project, file)
-            if (tab != null) open.show(tab, path)
-            return
-        }
-        // Its editor may take a moment: it goes to that tab when it is made.
-        file.asked = tab?.let { it to path }
-        OpenFileDescriptor(project, file).navigate(true)
+        return synchronized(files) { files.getOrPut(url, make) }
     }
 
-    fun opened(project: Project, file: PullRequestVirtualFile, editor: PullRequestFileEditor) {
+    /** Goes to the tab of [file]; null when it has none. */
+    fun goTo(project: Project, file: GitHubPageFile): GitHubPageEditor? {
+        val editors = editors(project)
+        return synchronized(editors) { editors[file.path] }?.takeIf { it.isValid() }?.also { focus(project, file) }
+    }
+
+    fun open(project: Project, file: GitHubPageFile) = OpenFileDescriptor(project, file).navigate(true)
+
+    fun opened(project: Project, file: GitHubPageFile, editor: GitHubPageEditor) {
         val editors = editors(project)
         synchronized(editors) { editors[file.path] = editor }
     }
 
-    fun closed(project: Project, file: PullRequestVirtualFile, editor: PullRequestFileEditor) {
+    fun closed(project: Project, file: GitHubPageFile, editor: GitHubPageEditor) {
         val editors = editors(project)
         synchronized(editors) { if (editors[file.path] === editor) editors.remove(file.path) }
     }
 
-    private fun files(project: Project): MutableMap<String, PullRequestVirtualFile> =
+    private fun files(project: Project): MutableMap<String, GitHubPageFile> =
         project.getUserData(FILES) ?: synchronized(project) {
-            project.getUserData(FILES) ?: HashMap<String, PullRequestVirtualFile>().also { project.putUserData(FILES, it) }
+            project.getUserData(FILES) ?: HashMap<String, GitHubPageFile>().also { project.putUserData(FILES, it) }
         }
 
-    private fun editors(project: Project): MutableMap<String, PullRequestFileEditor> =
+    private fun editors(project: Project): MutableMap<String, GitHubPageEditor> =
         project.getUserData(EDITORS) ?: synchronized(project) {
-            project.getUserData(EDITORS) ?: HashMap<String, PullRequestFileEditor>().also { project.putUserData(EDITORS, it) }
+            project.getUserData(EDITORS) ?: HashMap<String, GitHubPageEditor>().also { project.putUserData(EDITORS, it) }
         }
 
     /**
@@ -89,13 +81,40 @@ internal object PullRequestEditors {
         } else {
             // The test editor manager does not count custom editors as open files; selecting the editor focuses its tab.
             type.getMethod("setSelectedEditor", VirtualFile::class.java, String::class.java)
-                .invoke(manager, file, PullRequestFileEditorProvider.EDITOR_TYPE_ID)
+                .invoke(manager, file, GitHubPageEditorProvider.EDITOR_TYPE_ID)
         }
     }
 }
 
-/** A pull request page seen by the editor as a file: its tab says its number and it cannot be written. */
-internal class PullRequestVirtualFile(url: String, val number: Int) : VirtualFile() {
+internal object PullRequestEditors {
+    /** [tab] null: the one it is in, or the first. [path]: the file to show in the changes. */
+    fun show(project: Project, pr: OpenPullRequest, target: PrTarget, tab: PageTab? = null, path: String? = null) {
+        val file = PageEditors.file(project, pr.url) { PullRequestFile(pr.url, pr.number) } as PullRequestFile
+        file.pr = pr
+        file.target = target
+        val open = PageEditors.goTo(project, file)
+        if (open != null) {
+            if (tab != null) (open.page as PullRequestDetailPanel).show(tab, path)
+            return
+        }
+        // Its editor may take a moment: it goes to that tab when it is made.
+        file.asked = tab?.let { it to path }
+        PageEditors.open(project, file)
+    }
+}
+
+internal object IssueEditors {
+    fun show(project: Project, issue: Subject) {
+        val file = PageEditors.file(project, issue.url) { IssueFile(issue) }
+        if (PageEditors.goTo(project, file) == null) PageEditors.open(project, file)
+    }
+}
+
+internal class IssueFile(private val issue: Subject) : GitHubPageFile("issue", issue.url, issue.number) {
+    override fun make(project: Project): GitHubPage = IssueDetailPanel(project, issue)
+}
+
+internal class PullRequestFile(url: String, number: Int) : GitHubPageFile("pull-request", url, number) {
     @Volatile
     var pr: OpenPullRequest? = null
 
@@ -105,20 +124,33 @@ internal class PullRequestVirtualFile(url: String, val number: Int) : VirtualFil
     @Volatile
     var asked: Pair<PageTab, String?>? = null
 
-    private val address = url
+    override val isReady: Boolean get() = pr != null && target != null
+
+    override fun make(project: Project): GitHubPage = PullRequestDetailPanel(project, requireNotNull(pr), requireNotNull(target)).also { page ->
+        asked?.let { (tab, path) -> page.show(tab, path) }
+        asked = null
+    }
+}
+
+/** A page of GitHub seen by the editor as a file: its tab says its number and it cannot be written. */
+internal abstract class GitHubPageFile(private val kind: String, private val address: String, val number: Int) : VirtualFile() {
+    /** What it shows is known. */
+    open val isReady: Boolean get() = true
+
+    abstract fun make(project: Project): GitHubPage
 
     init {
         // The test editor manager picks the provider from the file; the real one reads the extension point.
-        putUserData(FileEditorProvider.KEY, PullRequestFileEditorProvider())
+        putUserData(FileEditorProvider.KEY, GitHubPageEditorProvider())
     }
 
     override fun getName(): String = "#$number"
 
-    override fun getFileSystem(): VirtualFileSystem = PullRequestFileSystem
+    override fun getFileSystem(): VirtualFileSystem = GitHubPageFileSystem
 
-    override fun getPath(): String = "/upstack/pull-request/$address"
+    override fun getPath(): String = "/upstack/$kind/$address"
 
-    override fun getFileType(): FileType = PullRequestFileType
+    override fun getFileType(): FileType = GitHubPageFileType
 
     override fun isWritable(): Boolean = false
 
@@ -131,7 +163,7 @@ internal class PullRequestVirtualFile(url: String, val number: Int) : VirtualFil
     override fun getChildren(): Array<VirtualFile>? = null
 
     override fun getOutputStream(requestor: Any?, newModificationStamp: Long, newTimeStamp: Long): OutputStream =
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
 
     override fun contentsToByteArray(): ByteArray = ByteArray(0)
 
@@ -144,7 +176,7 @@ internal class PullRequestVirtualFile(url: String, val number: Int) : VirtualFil
     override fun getInputStream(): InputStream = ByteArrayInputStream(ByteArray(0))
 }
 
-internal object PullRequestFileSystem : VirtualFileSystem(), NonPhysicalFileSystem {
+internal object GitHubPageFileSystem : VirtualFileSystem(), NonPhysicalFileSystem {
     override fun getProtocol(): String = "upstack"
 
     override fun findFileByPath(path: String): VirtualFile? = null
@@ -158,62 +190,55 @@ internal object PullRequestFileSystem : VirtualFileSystem(), NonPhysicalFileSyst
     override fun removeVirtualFileListener(listener: VirtualFileListener) {}
 
     override fun deleteFile(requestor: Any?, file: VirtualFile) {
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
     }
 
     override fun moveFile(requestor: Any?, file: VirtualFile, newParent: VirtualFile) {
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
     }
 
     override fun renameFile(requestor: Any?, file: VirtualFile, newName: String) {
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
     }
 
     override fun createChildFile(requestor: Any?, parent: VirtualFile, name: String): VirtualFile {
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
     }
 
     override fun createChildDirectory(requestor: Any?, parent: VirtualFile, name: String): VirtualFile {
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
     }
 
     override fun copyFile(requestor: Any?, file: VirtualFile, newParent: VirtualFile, copyName: String): VirtualFile {
-        throw IOException("A pull request page is read only")
+        throw IOException("A page of GitHub is read only")
     }
 
     override fun isReadOnly(): Boolean = true
 }
 
-internal object PullRequestFileType : FileType {
-    override fun getName(): String = "UPSTACK_PULL_REQUEST"
+internal object GitHubPageFileType : FileType {
+    override fun getName(): String = "UPSTACK_GITHUB_PAGE"
 
-    override fun getDescription(): String = "Pull request"
+    override fun getDescription(): String = "GitHub page"
 
     override fun getDefaultExtension(): String = ""
 
-    override fun getIcon(): Icon = IconLoader.getIcon("/icons/upstack.svg", PullRequestFileType::class.java)
+    override fun getIcon(): Icon = IconLoader.getIcon("/icons/upstack.svg", GitHubPageFileType::class.java)
 
     override fun isBinary(): Boolean = true
 }
 
-internal class PullRequestFileEditor(
-    private val project: Project,
-    private val file: PullRequestVirtualFile,
-) : UserDataHolderBase(), FileEditor {
-    private val panel = PullRequestDetailPanel(project, requireNotNull(file.pr), requireNotNull(file.target))
+internal class GitHubPageEditor(private val project: Project, private val file: GitHubPageFile) : UserDataHolderBase(), FileEditor {
+    val page: GitHubPage = file.make(project)
     private var disposed = false
 
     init {
-        PullRequestEditors.opened(project, file, this)
-        file.asked?.let { (tab, path) -> show(tab, path) }
-        file.asked = null
+        PageEditors.opened(project, file, this)
     }
 
-    fun show(tab: PageTab, path: String?) = panel.show(tab, path)
+    override fun getComponent(): JComponent = page
 
-    override fun getComponent(): JComponent = panel
-
-    override fun getPreferredFocusedComponent(): JComponent = panel
+    override fun getPreferredFocusedComponent(): JComponent = page
 
     override fun getFile(): VirtualFile = file
 
@@ -234,16 +259,16 @@ internal class PullRequestFileEditor(
     override fun dispose() {
         if (disposed) return
         disposed = true
-        PullRequestEditors.closed(project, file, this)
-        Disposer.dispose(panel)
+        PageEditors.closed(project, file, this)
+        Disposer.dispose(page)
     }
 }
 
-internal class PullRequestFileEditorProvider : FileEditorProvider, DumbAware {
+internal class GitHubPageEditorProvider : FileEditorProvider, DumbAware {
 
-    override fun accept(project: Project, file: VirtualFile): Boolean = file is PullRequestVirtualFile && file.pr != null && file.target != null
+    override fun accept(project: Project, file: VirtualFile): Boolean = file is GitHubPageFile && file.isReady
 
-    override fun createEditor(project: Project, file: VirtualFile): FileEditor = PullRequestFileEditor(project, file as PullRequestVirtualFile)
+    override fun createEditor(project: Project, file: VirtualFile): FileEditor = GitHubPageEditor(project, file as GitHubPageFile)
 
     override fun getEditorTypeId(): String = EDITOR_TYPE_ID
 

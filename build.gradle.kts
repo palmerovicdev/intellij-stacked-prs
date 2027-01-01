@@ -103,6 +103,14 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.23.0 &mdash; Issues, in the IDE</h3>
+            <ul>
+              <li><b>A new Issues tab:</b> open and closed with their counts, views such as <i>Assigned to me</i> or <i>Without a pull request</i>, and a search that GitHub runs over all of them. Type <code>#12</code> and press Enter to go there.</li>
+              <li><b>Each issue opens in its own editor tab,</b> as the pull requests: description, comments, the pull request that closes it, its sub-issues and what blocks it. Comment, edit, close or reopen it there.</li>
+              <li><b>Tick the checks where you read them,</b> in issues and pull requests. Only that check changes, whatever others wrote meanwhile.</li>
+              <li><b>Numbers and GitHub addresses open here,</b> with their title and state on hover.</li>
+              <li><b>Comments, replies and resolving wait their turn</b> when something else is running, instead of being refused.</li>
+            </ul>
             <h3>0.22.0 &mdash; The next step, always in sight</h3>
             <ul>
               <li><b>The big button of a pull request is what comes next:</b> mark it ready, see the failed check or the open threads, ask for a review or submit yours, update the branch, check it out or merge.</li>

@@ -104,6 +104,10 @@ class Operation(
     val cleanup: (completed: Int) -> List<GhCall> = { emptyList() },
     /** false: it only changes things on GitHub. The files are not saved before, nor the repository read again after. */
     val local: Boolean = true,
+    /** With another operation running it takes its turn, instead of being refused. */
+    val waits: Boolean = false,
+    /** What runs after [calls], made from what the last one answered: nothing else is written in between. */
+    val then: ((GhResult) -> List<GhCall>)? = null,
 )
 
 /** How a write on GitHub asked from a view ended. */
@@ -564,7 +568,8 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
     fun execute(operation: Operation): Job = cs.launch {
         // El argumento, escrito: sin el, lo que se compila contra 2026.3 no existe en 2026.2
         // (BinaryCompatibilityTest). Igual en cada `Job.cancel(null)`.
-        if (!writeLock.tryLock(null)) {
+        if (operation.waits) writeLock.lock(null)
+        else if (!writeLock.tryLock(null)) {
             Notifier.warning(project, operation.title, message("operation.busy", _running.value.orEmpty()))
             return@launch
         }
@@ -580,7 +585,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             val failure = withBackgroundProgress(project, operation.title, cancellable = true) {
                 var completed = 0
                 try {
-                    for (call in operation.calls) {
+                    val calls = ArrayDeque(operation.calls)
+                    while (true) {
+                        val call = calls.removeFirstOrNull() ?: break
                         val result = run(repository, workDir, call)
                         // What is read from now on has this; a read that had started may not.
                         GhReads.getInstance(project).run {
@@ -590,7 +597,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                         if (!result.ok) return@withBackgroundProgress result
                         last = result
                         leftBehind = leftBehind || result.leftStackBehind
-                        completed++
+                        if (++completed == operation.calls.size) operation.then?.invoke(result)?.let(calls::addAll)
                     }
                     null
                 } finally {

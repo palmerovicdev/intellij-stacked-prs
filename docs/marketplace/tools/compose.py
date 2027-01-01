@@ -467,6 +467,22 @@ def _():
         dialog("32-submit-review", "Submit Review of #482", min(1.0, col / dw), right, 350)
 
 
+# 16 --------------------------------------------------------------- the issues
+@slide("16-issues-without-the-browser", glow=(GREEN, PURPLE))
+def _():
+    x, y, w, h = island(name="issue-page")
+    s = min((H - 2 * 40) / h, 700 / w)
+    top = (H - h * s) / 2
+    right = M + w * s + 44
+    col = W - M - right
+    rx, ry, rw, rh = GEOM["issues-rows"]
+    lx, ly, lw, lh = island(name="issues-window", top_to=ry + rh)
+    return header_side("Issues, without<br>the browser", "Tick their checks, comment and follow their sub-issues and pull requests. "
+                       "GitHub searches them all.", right, col, 96) + \
+        shot("34-issue-page", x, y, w, h, s=s, left=M, top=top) + \
+        shot("33-issues", lx, ly, lw, lh, s=min(1.0, col / lw), left=right, top=330)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])
     for name, kw, fn in SLIDES:

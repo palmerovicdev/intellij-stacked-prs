@@ -122,6 +122,22 @@ cualquier momento.
   capas que la lista no ha cargado u oculta un filtro. Una rama local cambia con el checkout del
   IDE; una que aún no está la trae `gh pr checkout`. Si el servidor no tiene pilas (un GitHub Enterprise anterior), la lista se vuelve a
   pedir sin esos campos y las tarjetas salen sin posición.
+- **Issues** lista los *issues* del repositorio: abiertos y cerrados con cuántos hay, los fijados primero, y vistas (*Assigned
+  to me*, *Created by me*, *Mentions me*, *No assignee*, *Without a pull request*, *Recently updated*; con los estados de GitHub,
+  *Planned or in progress* y *Backlog*). Busca GitHub, en todos y también en sus comentarios, y admite sus filtros
+  (`label:bug`, `author:@me`). `#12` e Intro abre ese *issue* o PR. No se lee nada hasta abrir la pestaña; después se
+  refresca con el mismo intervalo que la pila.
+- **La página de un *issue*** se abre en el editor con doble clic o Intro. *Overview* tiene la descripción, los comentarios y
+  lo principal que pasó entre ellos; *Activity*, todo, lo último primero. Al lado: personas, labels, milestone, los PRs que lo
+  cierran, a cuál pertenece, sus sub-issues, qué lo bloquea y a cuáles bloquea. Se comenta, se cita, se edita, se cierra
+  (como hecho o como no previsto) y se reabre. Lo que aún se cambia en GitHub (personas, labels, relaciones) lo abre su engranaje.
+- **Las casillas de una descripción o de un comentario se marcan con un clic**, si puedes editar ese texto. Justo antes se
+  vuelve a leer y solo cambia el carácter de esa casilla; varias seguidas van juntas. Si la línea ya no está o dice otra cosa, no
+  se escribe nada y se avisa.
+- **Los números abren aquí**: `#12`, `GH-12`, `owner/repo#12` y las direcciones de un *issue* o un PR del mismo GitHub. Solo en su
+  línea de una lista enseñan también su título y su estado. Botón derecho: abrir aquí, *Open on GitHub* o *Copy Link*.
+- **Una escritura a la vez**: comentar, responder, resolver y marcar casillas esperan a la que está en marcha. Fusionar, cerrar y
+  rebase no esperan: avisan de qué está corriendo.
 - **Show Review Threads** lista las conversaciones de revisión del PR una por una,
   agrupadas por archivo, primero las sin resolver (con filtros para las resueltas, todas, las
   desactualizadas y por texto). La seleccionada muestra su archivo y sus líneas, el código
@@ -251,6 +267,8 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Pestaña Pull Requests | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (solo lee) |
 | Capas de la pila de un PR (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (solo lee) |
 | Checkout de una de esas capas | `git checkout <rama>`, o `gh pr checkout <url>` si la rama no está en local |
+| Lista, página y nombres de los *issues* | `gh api graphql --hostname <host> …` (solo lee; se ve entero al pasar el ratón por *Refresh*) |
+| Comentar, editar, cerrar o reabrir un *issue* | `gh issue comment <url> --body …`, `gh issue edit <url> --title … [--body …]`, `gh issue close <url> --reason completed` (o `"not planned"`), `gh issue reopen <url>` |
 | Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
 | Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |
 | Responder a una conversación | `gh api graphql --hostname <host> -f id=<hilo> -f body=… -f query=…addPullRequestReviewThreadReply…` |

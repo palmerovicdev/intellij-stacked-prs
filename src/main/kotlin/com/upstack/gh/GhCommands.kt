@@ -477,10 +477,16 @@ object GhCommands {
     fun editComment(repo: GitHubRepo, kind: CommentKind, id: String, body: String): List<String> =
         mutation(repo, id, kind.mutation, "body=$body")
 
+    /** The text of [id] as it is now: what is read right before changing a part of it. Only reads. */
+    fun textOf(repo: GitHubRepo, id: String): List<String> = mutation(repo, id,
+        "query(\$id: ID!) { node(id: \$id) { " + listOf("Issue", "PullRequest", "IssueComment", "PullRequestReview", "PullRequestReviewComment")
+            .joinToString(" ") { "... on $it { body }" } + " } }")
+
     /** [content]: GitHub's name of the reaction (`THUMBS_UP`). */
     fun react(repo: GitHubRepo, subjectId: String, content: String, add: Boolean): List<String> =
         mutation(repo, subjectId, if (add) ADD_REACTION_MUTATION else REMOVE_REACTION_MUTATION, "content=$content")
 
+    /** On the thing [id], its GraphQL identifier. */
     private fun mutation(repo: GitHubRepo, id: String, query: String, vararg fields: String): List<String> =
         listOf("api", "graphql", "--hostname", repo.host, "-f", "id=$id") + fields.flatMap { listOf("-f", it) } + listOf("-f", "query=$query")
 
@@ -727,11 +733,13 @@ object GhCommands {
 /** What a review says of the pull request, as `gh pr review` takes it. */
 enum class ReviewVerdict(val flag: String) { COMMENT("--comment"), APPROVE("--approve"), REQUEST_CHANGES("--request-changes") }
 
-/** The three things that look like a comment on a pull request: each is edited with its own mutation. */
+/** What has a text that is written on GitHub: each is edited with its own mutation. */
 enum class CommentKind(internal val mutation: String) {
     COMMENT("mutation(\$id: ID!, \$body: String!) { updateIssueComment(input: {id: \$id, body: \$body}) { clientMutationId } }"),
     REVIEW("mutation(\$id: ID!, \$body: String!) { updatePullRequestReview(input: {pullRequestReviewId: \$id, body: \$body}) { clientMutationId } }"),
     CODE("mutation(\$id: ID!, \$body: String!) { updatePullRequestReviewComment(input: {pullRequestReviewCommentId: \$id, body: \$body}) { clientMutationId } }"),
+    PULL_REQUEST("mutation(\$id: ID!, \$body: String!) { updatePullRequest(input: {pullRequestId: \$id, body: \$body}) { clientMutationId } }"),
+    ISSUE("mutation(\$id: ID!, \$body: String!) { updateIssue(input: {id: \$id, body: \$body}) { clientMutationId } }"),
 }
 
 enum class BranchNameProblem { EMPTY, WHITESPACE, CHARACTERS, BOUNDARY, SEQUENCE }

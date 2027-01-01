@@ -37,6 +37,14 @@ Here's everything it does. It's a long list, sorry 😅
 
 [📷 13-fix-a-failed-check.png]
 
+## Issues too
+
+- An **Issues** tab with the search GitHub runs, and each issue in its own editor tab: comments, sub-issues, what blocks it and the PRs that close it.
+- **Tick the checkboxes** right there. Only that box changes, even if someone edited the text meanwhile.
+- `#12` anywhere in a description or a comment opens it in the IDE.
+
+[📷 16-issues-without-the-browser.png]
+
 ## Starting a stack
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before anything runs. The base can be **any branch**, local or remote only, even a layer of another stack.

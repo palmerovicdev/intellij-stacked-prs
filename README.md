@@ -99,6 +99,19 @@ is approved, why did the rebase stop.
 
 ![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
 
+### Issues, without the browser
+
+- The **Issues** tab lists the issues of the repository: open and closed with their counts, the pinned ones first, and views
+  such as *Assigned to me*, *Without a pull request* or *Recently updated*. GitHub runs the search, over all of them. Type `#12`
+  and press Enter to open that issue or pull request.
+- Double-click one to open it in its own editor tab: description, comments, everything that happened, the pull requests that
+  close it, its parent, its sub-issues and what blocks it. Comment, edit, close or reopen it there.
+- **Tick the checks where you read them**, in issues and pull requests. The text is read again right before and only that check
+  changes, so nobody's edit is lost.
+- `#12`, `GH-12`, `owner/repo#12` and GitHub addresses open in the IDE. Hover them for their title and state.
+
+![The Issues tab with seven open issues, their status, labels and sub-issues; next to it, the editor tab of issue #470, Refunds in any currency: in progress, with a list of checks, two of them ticked, and on the right its assignees, labels, sub-issues and the pull requests that close it](docs/marketplace/16-issues-without-the-browser.png)
+
 ### Start a stack, add layers
 
 ![The New Stack dialog based on main with three layers, search/fuzzy-matching, search/typo-tolerance and search/results-page, drawn as a graph above the gh stack init command it will run; below it, Add Layer creating refunds/refund-emails on top of refunds/audit-log and committing all current changes, with its gh stack top && gh stack add command](docs/marketplace/03-start-a-stack.png)

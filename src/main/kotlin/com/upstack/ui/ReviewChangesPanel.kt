@@ -620,7 +620,7 @@ internal class ReviewChangesPanel(
         // Until GitHub has it: opening the same lines again brings it back.
         commentDrafts[lines] = body
         val title = message("op.changes.comment", "$lines")
-        PrFlows.writeOnGitHub(project, target, title, commandFor(lines, head, body)) { outcome ->
+        PrFlows.writeOnGitHub(project, target, title, commandFor(lines, head, body), waits = true) { outcome ->
             SwingUtilities.invokeLater {
                 when (outcome) {
                     WriteOutcome.Done -> {
@@ -678,7 +678,7 @@ internal class ReviewChangesPanel(
         val id = viewed?.id ?: return
         val title = message(if (value) "op.changes.viewed" else "op.changes.unviewed", path)
         PrFlows.writeOnGitHub(project, target, title,
-            GhCommands.markViewed(target.github, id, path, value), changes = false) { outcome ->
+            GhCommands.markViewed(target.github, id, path, value), changes = false, waits = true) { outcome ->
             SwingUtilities.invokeLater {
                 marked = null
                 if (isDisposed) return@invokeLater

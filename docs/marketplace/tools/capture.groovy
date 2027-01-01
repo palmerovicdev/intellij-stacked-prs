@@ -598,6 +598,39 @@ Thread.start("upstack-shots") {
             mainLayout()
         }
 
+        step("issues") {
+            def cm = tw.contentManager
+            edt {
+                def screen = frame.graphicsConfiguration.bounds
+                frame.setSize(1400, (int) Math.min(864, screen.height - 100))
+                cm.setSelectedContent(cm.contents.find { it.displayName == "Issues" })
+            }
+            def issueCards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.IssueCards" && it.showing } } }
+            for (int i = 0; i < 40 && !(edt { issueCards()?.model?.size }); i++) pause(500)
+            def l = issueCards()
+            edt { l.selectedIndex = 0 }
+            pause(1000)
+            geom("issues-window", toolRect())
+            geom("issues-rows", edt { SwingUtilities.convertRectangle(l, l.getCellBounds(0, l.model.size - 1), frame.rootPane) })
+            shot("33-issues", frame)
+            edt { tw.stretchWidth(-220) }
+            def issue = edt { l.model.getElementAt(0) }
+            def links = cls("com.upstack.ui.GitHubLinks").getField("INSTANCE").get(null)
+            edt { links.getClass().declaredMethods.find { it.name == "open" && it.parameterTypes[0].simpleName == "Project" }.invoke(links, project, issue.url) }
+            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.IssueDetailPanel" } }
+            def shownPage = null
+            for (int i = 0; i < 40 && shownPage == null; i++) { shownPage = edt { page() }; if (shownPage == null) pause(500) }
+            edt { setIcons(shownPage) }
+            for (int i = 0; i < 40 && !(edt { field(shownPage, "page").visible }); i++) pause(500)
+            pause(2500)
+            say("issue: ${edt { field(shownPage, 'status').text }}")
+            geom("issue-page", edt { rectIn(shownPage, frame.rootPane) })
+            shot("34-issue-page", frame)
+            edt { field(shownPage, "tabs").selectedIndex = 1 }
+            pause(800)
+            shot("35-issue-activity", frame)
+        }
+
         step("checks tab") {
             def cm = tw.contentManager
             edt {

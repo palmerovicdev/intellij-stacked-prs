@@ -192,6 +192,49 @@ def page_threads():
              "diffSide": "RIGHT", "isOutdated": False, "isResolved": False, "comments": {"totalCount": len(comments), "nodes": comments}}]
 
 
+# ---------------------------------------------------------------- the issues
+def issue_link(number, title, state):
+    return {"id": f"I_{number}", "number": number, "title": title, "url": f"https://github.com/{REPO}/issues/{number}", "state": state,
+            "stateReason": "COMPLETED" if state == "CLOSED" else None, "repository": {"nameWithOwner": REPO}}
+
+
+def issue_row(issue):
+    status, pulls = issue.get("status"), {pr["number"]: (b, pr, base) for b, pr, base in published()}
+    done_, all_ = issue.get("children", [0, 0])
+    return dict(issue_link(issue["number"], issue["title"], "OPEN"), createdAt=ago(issue["hoursAgo"]), updatedAt=ago(1), closedAt=None,
+                author={"__typename": "User", "login": issue["author"]}, milestone=None, comments={"totalCount": issue["comments"]},
+                labels={"nodes": [{"name": n, "color": DATA["labels"][n]["color"]} for n in issue["labels"]]},
+                assignees={"nodes": [{"login": l} for l in issue["assignees"]]}, isPinned=issue.get("pinned", False),
+                closedByPullRequestsReferences={"nodes": [node(*pulls[n]) for n in issue.get("pulls", []) if n in pulls]},
+                status={"id": status[1], "name": status[0], "category": {"key": status[1]}} if status else None, issueType=None,
+                subIssuesSummary={"total": all_, "completed": done_}, issueDependenciesSummary={"blockedBy": 1 if issue.get("blocked") else 0})
+
+
+def issue_page(number):
+    extra = DATA["issuePage"]
+    row = issue_row(next(i for i in DATA["issues"] if i["number"] == number))
+    links = lambda all: {"nodes": [issue_link(*l) for l in all]}
+    who = {"login": "noa-lin"}
+    events = [dict(page_comment(f"issuecomment-{i}", c), __typename="IssueComment") for i, c in enumerate(extra["comments"])]
+    events.insert(1, {"__typename": "CrossReferencedEvent", "id": "X1", "createdAt": ago(60), "actor": {"login": "sam-rivera"}, "willCloseTarget": True,
+                      "source": {"number": 482, "title": "Convert refunds to the currency of the order", "url": f"https://github.com/{REPO}/pull/482"}})
+    events.insert(0, {"__typename": "AssignedEvent", "id": "A1", "createdAt": ago(189), "actor": who, "assignee": {"login": "sam-rivera"}})
+    row.update(body=extra["body"], lastEditedAt=None, editor=None, locked=False, reactionGroups=[{"content": "THUMBS_UP", "viewerHasReacted": True, "reactors": {"totalCount": 3}}],
+               viewerCanUpdate=True, viewerCanClose=True, viewerCanReopen=True, parent=None, subIssues=links(extra["children"]), blockedBy=links([]), blocking=links(extra["blocking"]),
+               participants={"totalCount": len(extra["participants"]), "nodes": [{"login": l} for l in extra["participants"]]},
+               timelineItems={"totalCount": len(events), "pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": events})
+    return {"data": {"viewer": {"login": DATA["account"]["login"]}, "repository": {"issue": row}}}
+
+
+def named(number):
+    """What `#number` is: an issue, a pull request or nothing."""
+    pr = next((p for p in prs().values() if p["number"] == number), None)
+    if pr:
+        return {"__typename": "PullRequest", "number": number, "title": pr["title"], "url": f"https://github.com/{REPO}/pull/{number}", "state": "OPEN", "isDraft": pr.get("draft", False)}
+    issue = next((i for i in DATA["issues"] if i["number"] == number), None)
+    return dict(issue_row(issue), __typename="Issue") if issue else None
+
+
 # The checks: those of a pull request, the steps of their jobs and the log of the one that failed.
 CHECKS = DATA["checksWindow"]
 
@@ -243,6 +286,14 @@ if args[:1] == ["stack"]:
 if args[:2] == ["api", "graphql"]:
     query = next((a[6:] for a in args if a.startswith("query=")), "")
     asked = lambda: int(next(a for a in args if a.startswith("number="))[7:])
+    if "issueOrPullRequest" in query:
+        wanted = re.findall(r"(r\d+): repository\([^)]*\) { issueOrPullRequest\(number: (\d+)\)", query)
+        done(json.dumps({"data": {r: {"issueOrPullRequest": named(int(n))} for r, n in wanted}}) + "\n")
+    if "... on Issue {" in query and "search(" in query:
+        found = {"issueCount": len(DATA["issues"]), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [issue_row(i) for i in DATA["issues"]]}
+        done(json.dumps({"data": {"search": found, "open": {"issueCount": len(DATA["issues"])}, "closed": {"issueCount": 212}}}) + "\n")
+    if "issue(number: $number)" in query:
+        done(json.dumps(issue_page(asked()) if "viewerCanClose" in query else {"data": {"repository": {"issue": {"updatedAt": "2026-10-20T09:00:00Z"}}}}) + "\n")
     if "pullRequests(states" in query:
         layers = published()
         nodes = []

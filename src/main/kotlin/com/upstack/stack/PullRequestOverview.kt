@@ -160,7 +160,7 @@ data class PullRequestOverview(
             )
         }
 
-        private fun comment(node: JsonObject, kind: CommentKind): PrComment? {
+        internal fun comment(node: JsonObject, kind: CommentKind): PrComment? {
             val body = node.string("body").orEmpty()
             val review = if (kind == CommentKind.REVIEW) reviewState(node.string("state")) else null
             // The conversations of a review are listed on their own; a review being written is not published yet.

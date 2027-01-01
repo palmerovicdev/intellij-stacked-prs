@@ -52,6 +52,12 @@ class StackToolWindowFactory : ToolWindowFactory, DumbAware {
         prs.isCloseable = false
         prs.setDisposer(prsPanel)
         contents.addContent(prs)
+
+        val issuesPanel = IssuesPanel(project)
+        val issues = factory.createContent(issuesPanel, message("toolwindow.tab.issues"), false)
+        issues.isCloseable = false
+        issues.setDisposer(issuesPanel)
+        contents.addContent(issues)
     }
 
     private companion object {

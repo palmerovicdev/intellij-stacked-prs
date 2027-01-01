@@ -6,6 +6,7 @@ import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.CancellationToken
@@ -24,23 +25,47 @@ object ReviewMarkdown {
 
     /**
      * [body] as HTML, inside `<body>`. [repository]: the address of its repository on GitHub, to link `#123` and
-     * `@someone` as GitHub does and to shorten the address of one of its pull requests to its number.
+     * `@someone` as GitHub does and to shorten the address of one of its pull requests to its number. [checks]: each box of
+     * a task list is a link to `task:` and its place among them ([checks]), to tick it.
      */
-    fun html(body: String, repository: String? = null): String {
+    fun html(body: String, repository: String? = null, checks: Boolean = false): String {
         val text = body.replace("\r\n", "\n").trimEnd()
-        val tree = MarkdownParser(Flavour, true, CancellationToken.NonCancellable).buildMarkdownTreeFromString(text as CharSequence)
+        val tree = parse(text)
+        var check = 0
         // The task list boxes: the generator writes them as form fields (raw HTML ones were dropped already).
         // Its links keep their address only when it is a web one: not a path, `//host` or `#`.
         return HtmlGenerator(text, tree, Flavour, false).generateHtml()
-            .replace(CHECK_BOX) { if (CHECKED.containsMatchIn(it.value)) "☑ " else "☐ " }
             .replace(LINK) { if (isWeb(unescape(it.groupValues[1]))) it.value else "<a>" }
+            .replace(CHECK_BOX) {
+                val box = if (CHECKED.containsMatchIn(it.value)) "☑" else "☐"
+                if (checks) "<a class=\"task\" href=\"$TASK${check++}\">$box</a> " else "$box "
+            }
             .let { if (repository == null) it else references(it, repository.trimEnd('/')) }
+    }
+
+    private fun parse(text: String): ASTNode = MarkdownParser(Flavour, true, CancellationToken.NonCancellable).buildMarkdownTreeFromString(text as CharSequence)
+
+    /** Where the mark of each check of [body] is, between its brackets, in the order [html] shows them. */
+    internal fun checks(body: String): List<Int> {
+        // As it is parsed there is no \r before a \n: each place is found again in the text as it is.
+        val at = IntArray(body.length)
+        var length = 0
+        for (index in body.indices) if (body[index] != '\r' || body.getOrNull(index + 1) != '\n') at[length++] = index
+        val text = body.replace("\r\n", "\n").trimEnd()
+        val found = ArrayList<Int>()
+        fun walk(node: ASTNode) {
+            if (node.type == GFMTokenTypes.CHECK_BOX) text.indexOf('[', node.startOffset).takeIf { it in 0 until node.endOffset }?.let { found += at[it + 1] }
+            node.children.forEach(::walk)
+        }
+        walk(parse(text))
+        return found
     }
 
     /** Only in the text: not in the tags, in code nor inside another link. */
     private fun references(html: String, repository: String): String {
         val host = repository.split('/').take(3).joinToString("/")
-        val own = Regex(Regex.escape(repository) + """/(?:pull|issues)/(\d+)""")
+        val page = Regex(Regex.escape(host) + """/([^/\s]+/[^/\s]+)/(?:pull|issues)/(\d+)""")
+        val own = repository.removePrefix("$host/")
         var link = false
         var code = 0
         return PIECE.replace(html) { match ->
@@ -53,10 +78,14 @@ object ReviewMarkdown {
                     piece
                 }
                 code > 0 -> piece
-                link -> own.matchEntire(piece)?.let { "#" + it.groupValues[1] } ?: piece
+                link -> page.matchEntire(piece)?.destructured?.let { (of, number) -> if (of.equals(own, ignoreCase = true)) "#$number" else "$of#$number" } ?: piece
                 else -> REFERENCE.replace(piece) {
-                    val (number, login) = it.destructured
-                    if (number.isNotEmpty()) "<a href=\"$repository/issues/$number\">#$number</a>" else "<a href=\"$host/$login\">@$login</a>"
+                    val (of, number, other, login) = it.destructured
+                    when {
+                        login.isNotEmpty() -> "<a href=\"$host/$login\">@$login</a>"
+                        of.isNotEmpty() -> "<a href=\"$host/$of/issues/$number\">${it.value}</a>"
+                        else -> "<a href=\"$repository/issues/${number.ifEmpty { other }}\">${it.value}</a>"
+                    }
                 }
             }
         }
@@ -146,9 +175,12 @@ object ReviewMarkdown {
         .replace("&amp;", "&")
 
     private const val IMAGE = "Image"
+
+    /** What the address of a check starts with. */
+    internal const val TASK = "task:"
     private val PIECE = Regex("<[^>]*>|[^<]+")
     private val CODE_TAG = Regex("^</?(?:code|pre|kbd)\\b")
-    private val REFERENCE = Regex("""(?<![\w/&#@.-])(?:#(\d{1,9})\b|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)(?![\w/@-]))""")
+    private val REFERENCE = Regex("""(?<![\w/&#@.-])(?:([A-Za-z0-9][\w-]*/[\w.-]+)?#(\d{1,9})\b|GH-(\d{1,9})\b|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)(?![\w/@-]))""")
     private val CHECK_BOX = Regex("<input\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val CHECKED = Regex("\\schecked\\b", RegexOption.IGNORE_CASE)
     private val LINK = Regex("<a href=\"([^\"]*)\"[^>]*>")

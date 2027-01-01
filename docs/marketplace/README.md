@@ -1,6 +1,6 @@
 # Marketplace y Reddit
 
-Lo necesario para presentar Upstack: quince diapositivas de 2400×1520 (el doble del mínimo de
+Lo necesario para presentar Upstack: dieciséis diapositivas de 2400×1520 (el doble del mínimo de
 1200×760 del Marketplace, todas con la misma proporción) y el post de Reddit.
 
 | Diapositiva | Qué enseña |
@@ -20,14 +20,15 @@ Lo necesario para presentar Upstack: quince diapositivas de 2400×1520 (el doble
 | `13-fix-a-failed-check.png` | La pestaña *Checks* de un PR: el paso que falló con su log, repetir un job y parar la ejecución |
 | `14-merge-from-the-list.png` | El menú de una tarjeta de *Pull Requests* y su ventana de *Merge* |
 | `15-review-the-changes.png` | La pestaña *Changes* de un PR: archivos, vistos, el diff y un comentario que espera a la revisión |
+| `16-issues-without-the-browser.png` | La pestaña *Issues* y la página de un *issue*, con sus casillas y sus sub-issues |
 
 `reddit-post.md` es el post (pensado para r/Jetbrains), con un `[📷 …]` donde va cada imagen.
 
 ## Publicar
 
-- **Marketplace → Media**: subir la 01, la 12, la 15, la 11, la 14, la 13 y después de la 02 a la 10; la
+- **Marketplace → Media**: subir la 01, la 12, la 16, la 15, la 11, la 14, la 13 y después de la 02 a la 10; la
   primera es la que sale en los resultados de búsqueda. Van aparte de la `<description>` de `plugin.xml`, que no las enlaza.
-- **README**: las quince ilustran la portada del proyecto ([README](../../README.md)), que las
+- **README**: las dieciséis ilustran la portada del proyecto ([README](../../README.md)), que las
   enlaza por su nombre. Si se renombra o se añade una, hay que cambiarla también allí.
 - **Reddit**: un post de imágenes en el orden del fichero, o un post de texto con las imágenes
   insertadas donde marca cada `[📷 …]`. El enlace de instalación solo funciona cuando el plugin

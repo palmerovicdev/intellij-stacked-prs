@@ -3,6 +3,21 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.23.0 — Los *issues*, aquí dentro
+
+- **Una pestaña nueva, *Issues***, al lado de *Pull Requests*: los abiertos y los cerrados con cuántos hay, vistas como
+  *Assigned to me*, *Without a pull request* o *Recently updated*, y una búsqueda que hace GitHub en todos, no solo en los
+  que se ven. Escribe `#12` y pulsa Intro para ir a ese, sea un *issue* o un PR.
+- **Cada *issue* se abre en su pestaña del editor**, como los PRs: descripción, comentarios, qué PR lo cierra, a cuál
+  pertenece, sus sub-issues y qué lo bloquea. En *Activity* está todo lo que pasó. Se comenta, se edita, se cierra y se
+  reabre ahí mismo.
+- **Las casillas se marcan donde se leen**, en *issues* y en PRs. Solo cambia esa casilla: lo que otra persona haya escrito
+  mientras tanto se queda, y si esa casilla ya no está, lo dice.
+- **Los números llevan a su página sin salir del IDE**: `#12`, `GH-12`, `owner/repo#12` y las direcciones de GitHub. Al pasar
+  el ratón se ve su título y su estado; con el botón derecho, abrirlo en GitHub o copiar el enlace.
+- **Comentar, responder y resolver ya no hay que repetirlo** si hay algo en marcha: esperan su turno y salen solos.
+  Cerrar, fusionar y hacer rebase se siguen parando con un aviso.
+
 ## 0.22.0 — Siempre se ve el siguiente paso
 
 - **El botón grande de un PR es lo que toca hacer**: marcarlo como listo, ver el check que falla, ver las
