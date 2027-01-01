@@ -53,6 +53,25 @@ class PullRequestOverviewTest {
     }
 
     @Test
+    fun `the review of a code owner is missing even when the rule asks for no number of approvals`() {
+        // GitHub leaves reviewDecision empty with zero required approvals, although the pull request is blocked.
+        fun read(rule: Boolean, owner: Boolean) = PullRequestOverview.parse(
+            OverviewSamples.overview(decision = null)
+                .replace(""""requiredApprovingReviewCount":2""", """"requiredApprovingReviewCount":0,"requireCodeOwnerReview":$rule""")
+                .replace("""{"requestedReviewer":""", """{"asCodeOwner":$owner,"requestedReviewer":"""),
+        )!!
+        val pr = read(rule = true, owner = true)
+        assertEquals(ReviewDecision.REVIEW_REQUIRED, pr.decision)
+        assertEquals(1, pr.missingApprovals)
+        assertTrue(pr.reviewers.first().required)
+        assertEquals(MergeStatus.APPROVAL_REQUIRED, MergeStatus.of(pr, emptyList(), emptyList()))
+        for (other in listOf(read(rule = false, owner = true), read(rule = true, owner = false))) {
+            assertNull(other.decision)
+            assertEquals(0, other.missingApprovals)
+        }
+    }
+
+    @Test
     fun `an approved pull request misses no approval, whoever is asked again`() {
         val pr = parse().copy(reviewers = emptyList())
         assertEquals(2, pr.missingApprovals)

@@ -39,6 +39,7 @@ import com.upstack.actions.StackDataKeys
 import com.upstack.actions.StackFlows
 import com.upstack.gh.GhCommands
 import com.upstack.settings.UpstackConfigurable
+import com.upstack.stack.Checkouts
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.RebaseStop
 import com.upstack.stack.StackService
@@ -434,7 +435,7 @@ internal class StackPanel(private val project: Project) : SimpleToolWindowPanel(
                 StackFlows.restoreBranches(project, missing)
             }
         missing.singleOrNull()?.takeIf { it.branch !in pending }?.let { layer ->
-            banner.withAction(message("action.Upstack.RemoveFromStack.text"), Helps.removeFromStack(state.snapshot, layer)) {
+            banner.withAction(message("action.Upstack.RemoveFromStack.text"), Helps.removeFromStack(state.snapshot, layer, Checkouts.of(state))) {
                 StackFlows.removeFromStack(project, layer)
             }
         }

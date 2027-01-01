@@ -261,6 +261,12 @@ object GhCommands {
      */
     fun rerunFailed(run: ActionsRun): List<String> = listOf("run", "rerun", run.id.toString(), "--failed", "--repo", run.repo.cliName)
 
+    /** Runs the job [job] of [run] again, with the ones that depend on it, whatever its result was. Its run has to have ended. */
+    fun rerunJob(run: ActionsRun, job: Long): List<String> = listOf("run", "rerun", "--job", job.toString(), "--repo", run.repo.cliName)
+
+    /** Stops every job of [run] that has not ended. */
+    fun cancelRun(run: ActionsRun): List<String> = listOf("run", "cancel", run.id.toString(), "--repo", run.repo.cliName)
+
     /** Los campos de `gh pr checks --json` que usa la ventana de checks. */
     const val CHECK_FIELDS = "name,state,bucket,link,workflow,description,startedAt,completedAt"
 
@@ -427,6 +433,13 @@ object GhCommands {
 
     // ---- and its writes:
 
+    /**
+     * Merges a pull request that is in no stack. [method]: null with a merge queue, which uses its own. [auto]:
+     * GitHub merges it once what the base branch requires is met.
+     */
+    fun mergePr(prUrl: String, method: MergeMethod?, auto: Boolean): List<String> =
+        listOfNotNull("pr", "merge", prUrl, method?.flag, "--auto".takeIf { auto })
+
     fun reopenPr(prUrl: String): List<String> = listOf("pr", "reopen", prUrl)
 
     fun commentOnPr(prUrl: String, body: String): List<String> = listOf("pr", "comment", prUrl, "--body", body)
@@ -505,10 +518,11 @@ object GhCommands {
         .replace(
             "isDraft locked ",
             "isDraft locked isArchived stack { number size } stackEntry { position } " +
-                "baseRef { branchProtectionRule { requiredApprovingReviewCount requiresConversationResolution } " +
+                "baseRef { branchProtectionRule { requiredApprovingReviewCount requiresCodeOwnerReviews requiresConversationResolution } " +
                 "rules(first: 100) { nodes { parameters { __typename ... on PullRequestParameters { " +
-                "requiredApprovingReviewCount requiredReviewThreadResolution } } } } } ",
+                "requiredApprovingReviewCount requireCodeOwnerReview requiredReviewThreadResolution } } } } } ",
         )
+        .replace("nodes { requestedReviewer {", "nodes { asCodeOwner requestedReviewer {")
 
     private const val CHECK_CONTEXTS_QUERY =
         "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +

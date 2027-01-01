@@ -378,7 +378,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     }
 
     override fun dispose() {
-        jobs.forEach { it.cancel() }
+        jobs.forEach { it.cancel(null) }
         super.dispose()
     }
 

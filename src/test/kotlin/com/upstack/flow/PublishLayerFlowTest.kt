@@ -217,6 +217,21 @@ class PublishLayerFlowTest : FlowTestCase() {
         awaitQuiet()
     }
 
+    fun `test a submit that left the stack on GitHub as it was is not told as published`() {
+        val state = loadStack()
+        preferredRemote = "origin"
+        gh.respond(listOf("stack", "submit", "--auto", "--remote", "origin"), stderr = "! The stack couldn't be updated automatically\n")
+        gh.respond(listOf("pr", "edit", "feat/b", "--repo", "acme/shop", "--title", "feat/b", "--body", "Shows the flows."))
+        acceptProposal()
+
+        onEdt { StackFlows.publishLayer(project, state.snapshot.layers.last(), ready = false) }
+        awaitNotificationWith(msg("op.submit.kept"))
+        awaitIdle()
+
+        assertTrue(describeNotifications(), notifications.none { it.content == msg("op.publish.layer.draft", "feat/b") })
+        awaitQuiet()
+    }
+
     fun `test a layer below an unpublished one is submitted with the stack tracked only up to it`() {
         val state = loadStackWithLayerAbove()
         preferredRemote = "origin"

@@ -507,7 +507,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
     // ---------------------------------------------------------------- escritura
 
     fun execute(operation: Operation): Job = cs.launch {
-        if (!writeLock.tryLock()) {
+        // El argumento, escrito: sin el, lo que se compila contra 2026.3 no existe en 2026.2
+        // (BinaryCompatibilityTest). Igual en cada `Job.cancel(null)`.
+        if (!writeLock.tryLock(null)) {
             Notifier.warning(project, operation.title, message("operation.busy", _running.value.orEmpty()))
             return@launch
         }
@@ -517,6 +519,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             _running.value = operation.title
             val workDir = operation.workDir ?: repository?.root?.toNioPath() ?: return@launch
             var last: GhResult? = null
+            var leftBehind = false
             // Lo mismo que hace el IDE antes de un checkout o un rebase: git ve lo que hay en disco.
             withContext(Dispatchers.EDT) { FileDocumentManager.getInstance().saveAllDocuments() }
             val failure = withBackgroundProgress(project, operation.title, cancellable = true) {
@@ -526,6 +529,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                         val result = run(repository, workDir, call)
                         if (!result.ok) return@withBackgroundProgress result
                         last = result
+                        leftBehind = leftBehind || result.leftStackBehind
                         completed++
                     }
                     null
@@ -534,13 +538,19 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                     if (undo.isNotEmpty()) withContext(NonCancellable) { undo.forEach { run(repository, workDir, it) } }
                 }
             }
+            if (leftBehind) {
+                Notifier.warning(
+                    project, message("op.submit.kept"), message("op.submit.kept.text"),
+                    Notifier.action(message("notification.show.log")) { StackToolWindow.showLog(project) },
+                )
+            }
             if (failure == null) {
                 if (repository != null && operation.calls.any { it.tool == Tool.GH && GhCommands.pushesStack(it.args) }) {
                     // Primero lo registrado: una lectura que llegue entre las dos no lo vuelve a publicar.
                     rebasedLayers.remove(repository.root)
                     _pushPending.update { it - repository.root }
                 }
-                operation.successMessage?.let { Notifier.info(project, it) }
+                if (!leftBehind) operation.successMessage?.let { Notifier.info(project, it) }
                 operation.onSuccess?.invoke()
                 last?.let { operation.onOutput?.invoke(it) }
             } else {
@@ -557,7 +567,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                 repository?.let(::syncIde)
             }
             _running.value = null
-            writeLock.unlock()
+            writeLock.unlock(null)
             requestRefresh()
         }
         // Despues de syncIde: el dialogo espera al repaso de cambios que ve los conflictos nuevos.

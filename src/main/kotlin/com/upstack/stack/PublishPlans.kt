@@ -77,15 +77,15 @@ object PublishPlans {
      * Publicar [layer] desde su menu: lo de [calls] solo con las capas que crea `submit`, las de
      * debajo como draft y esta con [text] y, si [ready], lista para review. Si hay capas sin PR
      * encima, `submit` corre con la pila seguida solo hasta [layer] y ellas se quedan sin PR (ver
-     * [LayerPlans.upTo]); [current], la rama actual, es adonde se vuelve.
+     * [LayerPlans.upTo]); [checkouts]: la rama actual, adonde se vuelve, y las de otros worktrees.
      */
-    fun layerPlan(snapshot: StackSnapshot, layer: StackLayer, text: PrText, ready: Boolean, repo: GitHubRepo?, current: String?): Plan {
+    fun layerPlan(snapshot: StackSnapshot, layer: StackLayer, text: PrText, ready: Boolean, repo: GitHubRepo?, checkouts: Checkouts): Plan {
         val calls = calls(
             unpublishedBelow(snapshot, layer).map { PublishLayer(it.branch, null, null, ready = false) } +
                 PublishLayer(layer.branch, null, null, ready = ready, text = text),
             repo,
         )
-        return if (unpublishedAbove(snapshot, layer).isEmpty()) Plan(calls) else LayerPlans.upTo(snapshot, layer, current, calls)
+        return if (unpublishedAbove(snapshot, layer).isEmpty()) Plan(calls) else LayerPlans.upTo(snapshot, layer, checkouts, calls)
     }
 
     /**

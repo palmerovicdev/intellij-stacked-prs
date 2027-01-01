@@ -1,7 +1,7 @@
 package com.upstack.ui
 
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.Messages
@@ -136,7 +136,7 @@ internal class PrTextEditor(
     /** Despues de cerrar el dialogo con *Open in Editor*: abre el md en el IDE. */
     fun openInEditor() {
         val path = file ?: return
-        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)?.let { FileEditorManager.getInstance(project).openFile(it, true) }
+        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)?.let { OpenFileDescriptor(project, it).navigate(true) }
     }
 
     private fun dialogCard(): JComponent = panel {

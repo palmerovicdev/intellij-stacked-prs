@@ -9,6 +9,7 @@ import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.TopGap
 import com.intellij.ui.dsl.builder.panel
 import com.upstack.UpstackBundle.message
+import com.upstack.stack.Checkouts
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.PrFile
 import com.upstack.stack.PrText
@@ -31,8 +32,8 @@ internal class PublishLayerDialog(
     proposal: PrText,
     private val ready: Boolean,
     private val github: GitHubRepo?,
-    /** La rama actual: si hay que rehacer la pila, se vuelve a ella. */
-    private val current: String?,
+    /** La rama actual, a la que se vuelve si hay que rehacer la pila, y las de otros worktrees. */
+    private val checkouts: Checkouts,
     /** La raiz del repositorio, donde esta el md de la capa (`.upstack/<rama>.md`). */
     root: Path? = null,
 ) : DialogWrapper(project) {
@@ -84,7 +85,7 @@ internal class PublishLayerDialog(
     public override fun doValidate(): ValidationInfo? = editor.problem?.let { ValidationInfo(it, editor.focusTarget) }
 
     private fun update() {
-        preview.showLines(Help.of(PublishPlans.layerPlan(snapshot, layer, text, ready, github, current).calls))
+        preview.showLines(Help.of(PublishPlans.layerPlan(snapshot, layer, text, ready, github, checkouts).calls))
     }
 
     private companion object {

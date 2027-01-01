@@ -14,8 +14,10 @@ class DeleteLayerFlowTest : FlowTestCase() {
     private fun loadStack(): StackState.Loaded {
         for (name in listOf("feat/a", "feat/b")) {
             git("switch", "-c", name)
-            Files.writeString(repoDir.resolve("$name.txt".replace('/', '-')), "$name\n")
-            git("add", ".")
+            val file = "$name.txt".replace('/', '-')
+            Files.writeString(repoDir.resolve(file), "$name\n")
+            // Only the file: the fake gh is in the same folder, and git would not switch over what it writes.
+            git("add", file)
             git("commit", "-m", name)
         }
         gh.respond(VIEW, stdout = Samples.VIEW_UNPUBLISHED)
@@ -53,6 +55,26 @@ class DeleteLayerFlowTest : FlowTestCase() {
         assertEquals(listOf(unstack, initWithoutTop, listOf("stack", "init", "--base", "main", "feat/a", "feat/b")), gh.writes())
         assertEquals("feat/b", git("branch", "--show-current").trim())
         assertTrue("feat/b" in branches())
+        awaitQuiet()
+    }
+
+    /** From main, `init` would check feat/a out, and git refuses: the file is there with something else. */
+    fun `test a change that git would overwrite stops it before the stack is no longer tracked`() {
+        val state = loadStack()
+        git("switch", "main")
+        repository.update()
+        waitUntil("Git4Idea is on main") { repository.currentBranchName == "main" }
+        Files.writeString(repoDir.resolve("feat-a.txt"), "not committed\n")
+        answerNextDialog(accept = true)
+
+        onEdt { StackFlows.deleteLayer(project, state.snapshot.layers.last()) }
+        awaitNotificationWith(msg("operation.failed", msg("op.delete.layer", "feat/b")))
+        awaitIdle()
+
+        assertEquals(emptyList<List<String>>(), gh.writes())
+        assertEquals("main", git("branch", "--show-current").trim())
+        assertEquals(listOf("feat/a", "feat/b", "main"), branches())
+        assertEquals("not committed\n", Files.readString(repoDir.resolve("feat-a.txt")))
         awaitQuiet()
     }
 

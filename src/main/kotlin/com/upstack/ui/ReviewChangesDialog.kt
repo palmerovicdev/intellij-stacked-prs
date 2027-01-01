@@ -119,8 +119,8 @@ internal class ReviewChangesDialog(
 
     private fun reload() {
         generation++
-        loadJob?.cancel()
-        fileJob?.cancel()
+        loadJob?.cancel(null)
+        fileJob?.cancel(null)
         snapshot = null
         loadedFile = null
         model.removeAll()
@@ -152,7 +152,7 @@ internal class ReviewChangesDialog(
 
     private fun openFile(file: ReviewFile) {
         val current = snapshot ?: return
-        fileJob?.cancel()
+        fileJob?.cancel(null)
         val version = ++generation
         loadedFile = null
         val path = file.newPath ?: file.oldPath.orEmpty()

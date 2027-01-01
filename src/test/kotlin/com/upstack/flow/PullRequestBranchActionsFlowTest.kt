@@ -70,7 +70,9 @@ class PullRequestBranchActionsFlowTest : FlowTestCase() {
 
     fun `test the branch actions are in the list popup and not in the layer menu`() {
         val manager = ActionManager.getInstance()
-        fun ids(group: String) = (manager.getAction(group) as com.intellij.openapi.actionSystem.ActionGroup).getChildren(null).mapNotNull(manager::getId)
+        fun idsOf(menu: com.intellij.openapi.actionSystem.ActionGroup): List<String> = menu.getChildren(null)
+            .flatMap { if (it is com.intellij.openapi.actionSystem.ActionGroup) idsOf(it) else listOfNotNull(manager.getId(it)) }
+        fun ids(group: String) = idsOf(manager.getAction(group) as com.intellij.openapi.actionSystem.ActionGroup)
         assertTrue(ids("Upstack.PullRequest.Popup").containsAll(listOf("Upstack.CheckoutPrBranch", "Upstack.CopyPrBranch")))
         assertTrue(ids("Upstack.Layer.Popup").none { it == "Upstack.CheckoutPrBranch" || it == "Upstack.CopyPrBranch" })
     }

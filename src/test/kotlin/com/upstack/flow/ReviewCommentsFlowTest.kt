@@ -133,7 +133,9 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     fun `test the action is in the pull request and layer menus and says what it reads`() {
         val manager = ActionManager.getInstance()
         for (group in listOf("Upstack.PullRequest.Popup", "Upstack.Layer.Popup")) {
-            val ids = (manager.getAction(group) as ActionGroup).getChildren(null).mapNotNull(manager::getId)
+            fun idsOf(menu: ActionGroup): List<String> =
+                menu.getChildren(null).flatMap { if (it is ActionGroup) idsOf(it) else listOfNotNull(manager.getId(it)) }
+            val ids = idsOf(manager.getAction(group) as ActionGroup)
             assertTrue("$group: $ids", "Upstack.ReviewComments" in ids)
         }
         val action = manager.getAction("Upstack.ReviewComments")
@@ -289,12 +291,14 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog!!))
     }
 
-    fun `test a double click on the icon opens no detail tab, on the title it does`() {
+    fun `test a double click on the icon opens no detail tab, on the title it opens an editor tab`() {
         val list = listedPullRequest()
         val manager = ToolWindowManager.getInstance(project)
         onEdt { if (manager.getToolWindow(StackToolWindow.ID) == null) manager.registerToolWindow(RegisterToolWindowTask.notClosable(StackToolWindow.ID)) }
         fun tabs(): Int = onEdt { manager.getToolWindow(StackToolWindow.ID)!!.contentManager.contentCount }
-        val before = tabs()
+        val editors = editorManager()
+        val beforeTabs = tabs()
+        val beforeFiles = onEdt { editors.openFiles.size }
         val shown = intercept()
         val icon = centerOf(list) { Chip.isReviewComments(it) }
         val title = centerOf(list) { it is JLabel && it.text == "API" }
@@ -302,9 +306,14 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         waitUntil("the first click opens the review comments window") { shown.get() != null }
         dialog = shown.get()
         onEdt { click(list, title, clicks = 2) }
-        // Events run in order: a tab from the icon would have come before the title's one.
-        waitUntil({ "the title opens its detail tab: ${tabs()}" }) { tabs() > before }
-        assertEquals(before + 1, tabs())
+        // Events run in order: a file from the icon would have come before the title's one.
+        waitUntil({ "the title opens its detail editor tab: ${onEdt { editors.openFiles.map { it.name } }}" }) {
+            onEdt { editors.openFiles.size } > beforeFiles
+        }
+        assertEquals(beforeFiles + 1, onEdt { editors.openFiles.size })
+        assertEquals("#12", onEdt { editors.openFiles.last().name })
+        assertEquals("the tool window does not get a detail tab", beforeTabs, tabs())
+        assertEquals("the detail editor tab is selected", onEdt { editors.openFiles.last() }, onEdt { editors.selectedFiles.single() })
         awaitQuiet()
     }
 

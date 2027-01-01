@@ -103,6 +103,47 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.17.0 &mdash; Re-run one job, stop a run, and stacks that stay tracked</h3>
+            <ul>
+              <li><b>Checks.</b> <b>Re-run this job</b> runs again only one, whether it failed or not
+                (<code>gh run rerun --job</code>), and <b>Stop the run</b> cancels the jobs that have not ended
+                (<code>gh run cancel</code>), after asking. While something of the run goes on, the options to re-run
+                are off and say why.</li>
+              <li><b>Renaming or deleting a layer, and publishing only one,</b> could stop halfway and leave the stack
+                untracked when git could not carry uncommitted changes to another branch. Now that is tried before
+                anything is touched.</li>
+              <li><b>Publish says when GitHub kept the stack as it was.</b> <code>gh stack submit</code> can end well and
+                say so only in its output.</li>
+              <li><b>gh-stack 0.3.0</b> is a known version, and with a recent <code>gh</code> the plugin offers again to
+                install the extension when it is missing.</li>
+              <li>Reading the state of git no longer locks the index while you work in the terminal.</li>
+            </ul>
+            <h3>0.16.3 &mdash; Merge from the page of a pull request, and code owner approvals</h3>
+            <ul>
+              <li><b>Merge pull request</b> on the page of a pull request, with the same confirmation window as the menu of
+                the list. It is off while something stops the merge, and its tooltip says what. It replaces
+                <b>View Merge Status</b>.</li>
+              <li><b>Code owners.</b> When the rules ask for the approval of a code owner but for no number of approvals,
+                <b>Approvals</b> said <i>None required</i>. Now it says one is still required, and a shield marks who has
+                to approve.</li>
+              <li>The merge summary looks as on GitHub, and reviewers who only commented are listed apart.</li>
+            </ul>
+            <h3>0.16.2 &mdash; A page tab per pull request, and merge from the list</h3>
+            <ul>
+              <li><b>Merge from the list.</b> The right-click menu of a pull request card adds Merge
+                (with auto-merge, or <code>gh stack merge</code> for a stack), Submit Review, Check Out
+                Stack, Reviewers, Assignees and Close Pull Request, with Edit and Copy submenus.</li>
+              <li><b>One editor tab per pull request.</b> Double-clicking a card opens the pull request
+                page in an editor tab titled with its number (<code>#12</code>), not inside the Stacks
+                window. Opening the same pull request again focuses its tab instead of duplicating it,
+                and closing it stops its 30-second refresh.</li>
+            </ul>
+            <h3>0.16.1 &mdash; Works on 2026.2 again</h3>
+            <ul>
+              <li><b>IntelliJ IDEA 2026.2.</b> 0.16.0 failed there with <code>NoSuchMethodError</code> when
+                running any stack operation, refreshing the pull requests or closing some dialogs.</li>
+              <li>No more deprecated platform API.</li>
+            </ul>
             <h3>0.16.0 &mdash; Every pull request of the repository, and its stack</h3>
             <ul>
               <li><b>Pull Requests tab.</b> The pull requests of the repository as cards: state, author,

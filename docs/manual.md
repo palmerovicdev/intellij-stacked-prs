@@ -64,6 +64,9 @@ cualquier momento.
     CircleCI…) solo los relanza la app que los creó, y la ventana lo dice en vez del botón
     («Only Vercel can re-run it»). Necesita permiso de escritura en el repositorio; si GitHub
     lo rechaza, la ventana enseña el error de gh.
+  - *Re-run this job*: solo ese job, haya fallado o no. *Stop the run*: cancela los que no han
+    terminado, tras confirmarlo. GitHub no repite nada hasta que la ejecución termina: mientras, las
+    opciones de repetir salen apagadas y lo dicen.
   - *Open on GitHub*: la página del check en el navegador.
 
   Es una ventana por PR y no bloquea el IDE; la línea de abajo enseña el último comando.
@@ -76,10 +79,16 @@ cualquier momento.
   revisión.
 - **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
   autor, label, asignado y review), orden por fecha y *Load more*. Doble clic abre el PR en su
-  propia pestaña.
-- **La pestaña de un PR, como su página en GitHub**: arriba, título, estado, posición en la pila,
+  propia pestaña del editor.
+- **Clic derecho sobre una tarjeta**: abrir la página, revisar cambios y checks, *Merge…*,
+  *Submit Review…*, checkout de la rama o de la pila, submenús *Edit* (título, labels, reviewers,
+  assignees) y *Copy* (enlace, rama, comentarios), abrir en el navegador, draft / ready y *Close
+  Pull Request…*. *Merge…* usa `gh pr merge` (con auto-merge opcional); un PR apilado usa
+  `gh stack merge`, que fusiona también todos los de debajo. Un draft o un PR con conflictos sale
+  deshabilitado y dice por qué. Fusionar y cerrar siempre confirman antes.
+- **La página de un PR, en una pestaña del editor, como en GitHub**: arriba, título, estado, posición en la pila,
   ramas y tamaño (al pulsarlo se abren los cambios) y *Submit Review…*. Debajo, un resumen de lo
-  que falta para el merge, con *View Merge Status* y tres recuadros (*Checks*, *Comments* y
+  que falta para el merge, con *Merge pull request* (apagado mientras algo lo bloquee) y tres recuadros (*Checks*, *Comments* y
   *Approvals*) que se despliegan al pulsarlos. Siguen la descripción y los comentarios, revisiones
   y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
@@ -191,7 +200,7 @@ cualquier momento.
   solo uso, y un diálogo lo enseña, lo copia y abre la página de GitHub donde se escribe.
   Se ofrece también en la ventana, en una banda, cuando los datos de los PRs fallan por
   falta de sesión, y en el aviso de una escritura que falla por lo mismo.
-- **Aviso si gh-stack no es la v0.2.1 ni la v0.1.1**, una vez por versión: el plugin lee su JSON y sus
+- **Aviso si gh-stack no es la v0.3.0, la v0.2.1 ni la v0.1.1**, una vez por versión: el plugin lee su JSON y sus
   códigos de salida de esa versión. No bloquea nada.
 - Pestaña **Log** con cada comando ejecutado y su salida.
 
@@ -231,6 +240,8 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Pasos de un check | `gh run view <run> --repo OWNER/REPO --json jobs` (solo lee; GitHub Actions) |
 | Log de un paso, copiar un fallo o un paso | `gh run view --job <job> --repo OWNER/REPO --log` (solo lee; GitHub Actions) |
 | Relanzar un check | `gh run rerun <run> --failed --repo OWNER/REPO` (solo GitHub Actions) |
+| Relanzar un solo job | `gh run rerun --job <job> --repo OWNER/REPO` |
+| Parar una ejecución | `gh run cancel <run> --repo OWNER/REPO` |
 | Publicar una capa | `gh stack submit --auto`, `gh pr edit <rama> --title … --body …` y, si es lista, `gh pr ready <rama>`. Con capas sin PR encima, antes `gh stack unstack --local` y `gh stack init --base <trunk> <capas hasta ella>`, y después otra vez con todas |
 | Pregunta de rerere | `git config rerere.enabled true` y `git config rerere.autoupdate true`, o `git config gh-stack.rerere-declined true` |
 | Comprobar el entorno | `gh --version`, `gh auth status --json hosts`, `gh stack --version` y `gh api repos/OWNER/REPO/stacks?per_page=1` (solo leen) |
@@ -243,7 +254,7 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
 
 - [GitHub CLI](https://cli.github.com) con sesión iniciada (`gh auth login`, o *Log In…*
   desde el plugin).
-- La extensión `gh-stack` (`gh extension install github/gh-stack`), en su v0.2.1 o v0.1.1. Si falta,
+- La extensión `gh-stack` (`gh extension install github/gh-stack`), en su v0.3.0, v0.2.1 o v0.1.1. Si falta,
   el plugin ofrece instalarla; si es otra versión, avisa.
 - IntelliJ IDEA 2026.2 o posterior, con el plugin Git activo.
 
@@ -274,7 +285,7 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
   espera. Va sin `--git-protocol`, para no cambiar el protocolo de git del host. El token lo
   guarda gh; el plugin solo ve el código, que también queda en el Log.
 - **La versión de gh-stack se avisa, no se exige.** Una vez por sesión se mira
-  `gh stack --version`; si no es la v0.2.1 ni la v0.1.1, sale un aviso (uno por versión) con *Upgrade* si
+  `gh stack --version`; si no es la v0.3.0, la v0.2.1 ni la v0.1.1, sale un aviso (uno por versión) con *Upgrade* si
   es anterior. Con una posterior todo sigue igual: el JSON se lee de forma tolerante.
 - **Varios remotos**: si gh-stack no sabe cuál usar, se pregunta una vez y se recuerda por
   proyecto.
@@ -302,6 +313,9 @@ Cada diálogo muestra en vivo la línea `$ gh …` que va a ejecutar.
   se encuentran al leer la pila, y el siguiente `submit` o `sync` adopta la pila de GitHub
   porque tiene los mismos PRs. No se ofrece con capas fusionadas o en cola: la pila de GitHub
   las guarda y la nueva no las tendría. Si `init` falla, se vuelve a crear la pila como estaba.
+  Antes de dejar de seguirla se pasa por las ramas a las que irá `init`: si git no puede cambiar a
+  una por cambios sin commit, se para ahí, con la pila intacta. Igual al renombrar y al publicar
+  una sola capa.
 - **Una capa sin rama no se puede sacar con `modify`**: gh-stack se niega a abrir la pila
   (*failed to check linearity*). Por eso *Remove From Stack…* recupera antes la rama.
 - **Checkout** con el de Git4Idea (smart checkout y diálogo de cambios locales), no con

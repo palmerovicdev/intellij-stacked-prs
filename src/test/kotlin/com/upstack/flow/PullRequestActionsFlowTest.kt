@@ -11,11 +11,21 @@ import com.intellij.testFramework.TestActionEvent
 import com.intellij.ui.UiInterceptors
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
+import com.upstack.gh.GhCommands
+import com.upstack.gh.MergeMethod
+import com.upstack.gh.ReviewVerdict
+import com.upstack.settings.UpstackProjectSettings
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PullRequestState
+import com.upstack.stack.StackPosition
 import com.upstack.stack.StackJson
+import com.upstack.ui.ClosePrDialog
 import com.upstack.ui.EditPrDialog
+import com.upstack.ui.MergePrDialog
 import com.upstack.ui.PullRequestList
 import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.SubmitReviewDialog
 import java.awt.Component
 import java.awt.Container
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,14 +85,32 @@ class PullRequestActionsFlowTest : FlowTestCase() {
         assertNull(PrTarget.fromPullRequest(OpenPullRequest(99, "Title", Samples.URL_B, "branch", "main", false)) {})
     }
 
-    fun `test list popup reuses PR actions and excludes stack operations`() {
+    /** The menu as it reads: `-` is a separator and a submenu lists what it holds. */
+    private fun menu(group: String): List<String> {
         val manager = ActionManager.getInstance()
-        val group = manager.getAction("Upstack.PullRequest.Popup") as ActionGroup
-        val ids = group.getChildren(null).mapNotNull(manager::getId).toSet()
-        assertTrue(ids.containsAll(setOf("Upstack.OpenPr", "Upstack.Checks", "Upstack.CopyPrLink", "Upstack.MarkReady", "Upstack.MarkDraft", "Upstack.EditTitle", "Upstack.EditLabels")))
-        assertTrue("Upstack.ReviewChanges" in ids)
-        assertFalse("Upstack.MergeStack" in ids)
-        assertFalse("Upstack.ToggleFinal" in ids)
+        return (manager.getAction(group) as ActionGroup).getChildren(null).map { child ->
+            val id = manager.getId(child)
+            when {
+                child is com.intellij.openapi.actionSystem.Separator -> "-"
+                child is ActionGroup -> "$id:" + menu(requireNotNull(id)).joinToString(",")
+                else -> requireNotNull(id).removePrefix("Upstack.")
+            }
+        }
+    }
+
+    fun `test list popup goes from seeing to acting and keeps stack operations out`() {
+        assertEquals(
+            listOf(
+                "ShowPr", "ReviewChanges", "Checks", "-",
+                "MergePr", "SubmitReview", "-",
+                "CheckoutPrBranch", "CheckoutStackFromPr", "-",
+                "Upstack.PullRequest.Edit:EditTitle,EditLabels,EditReviewers,EditAssignees",
+                "Upstack.PullRequest.Copy:CopyPrLink,CopyPrBranch,ReviewComments", "-",
+                "OpenPr", "MarkReady", "MarkDraft", "ClosePr",
+            ),
+            menu("Upstack.PullRequest.Popup"),
+        )
+        val manager = ActionManager.getInstance()
         val layers = manager.getAction("Upstack.Layer.Popup") as ActionGroup
         assertTrue(layers.getChildren(null).mapNotNull(manager::getId).containsAll(listOf("Upstack.ShowLayerChanges", "Upstack.ReviewChanges")))
     }
@@ -116,4 +144,190 @@ class PullRequestActionsFlowTest : FlowTestCase() {
             assertEquals("API", selected.details?.title)
         }
     }
+
+    // ---------------------------------------------------------------- merge, close and stacks from the list
+
+    private fun card(draft: Boolean = false, stack: StackPosition? = null, state: PullRequestState = PullRequestState.OPEN): PrTarget {
+        val details = StackJson.parsePrDetails(Samples.DETAILS_TWO_LAYERS).getValue(12).copy(isDraft = draft)
+        val pr = OpenPullRequest(12, details.title, Samples.URL_B, "feat/b", "feat/a", draft, details = details, state = state, stack = stack)
+        return requireNotNull(PrTarget.fromPullRequest(pr) { changes.incrementAndGet() })
+    }
+
+    private fun run(id: String, target: PrTarget) {
+        val event = event(id, target)
+        val action = ActionManager.getInstance().getAction(id)
+        onEdt { action.update(event); assertTrue(event.presentation.isEnabledAndVisible); action.actionPerformed(event) }
+    }
+
+    fun `test merge of a pull request in no stack runs gh pr merge with the chosen method`() {
+        val merge = listOf("pr", "merge", Samples.URL_B, "--rebase", "--auto")
+        readable(12, NOT_STACKED)
+        gh.respond(merge)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<MergePrDialog>(MergePrDialog::class.java) {
+            override fun doIntercept(component: MergePrDialog) {
+                component.methods.getValue(MergeMethod.REBASE).doClick()
+                component.auto.doClick()
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+        run("Upstack.MergePr", card())
+        awaitNotificationWith(msg("op.merge.auto", "#12"))
+        waitUntil("list refreshed") { changes.get() == 1 }
+        assertTrue(gh.calls().contains(merge))
+    }
+
+    fun `test cancelling the merge window merges nothing`() {
+        val seen = AtomicInteger()
+        readable(12, NOT_STACKED)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<MergePrDialog>(MergePrDialog::class.java) {
+            override fun doIntercept(component: MergePrDialog) {
+                seen.incrementAndGet()
+                component.close(DialogWrapper.CANCEL_EXIT_CODE)
+            }
+        })
+        run("Upstack.MergePr", card())
+        waitUntil("dialog shown") { seen.get() == 1 }
+        awaitQuiet()
+        assertFalse(gh.calls().any { it.take(2) == listOf("pr", "merge") })
+        assertEquals(0, changes.get())
+    }
+
+    fun `test a draft cannot be merged`() {
+        val event = event("Upstack.MergePr", card(draft = true))
+        onEdt { ActionManager.getInstance().getAction("Upstack.MergePr").update(event) }
+        assertTrue(event.presentation.isVisible)
+        assertFalse(event.presentation.isEnabled)
+    }
+
+    fun `test a merged pull request offers no merge, review or close`() {
+        val target = card(state = PullRequestState.MERGED)
+        for (id in listOf("Upstack.MergePr", "Upstack.SubmitReview", "Upstack.ClosePr")) {
+            val event = event(id, target)
+            onEdt { ActionManager.getInstance().getAction(id).update(event) }
+            assertFalse(id, event.presentation.isVisible)
+        }
+    }
+
+    fun `test check out stack is only for a card in a stack`() {
+        for ((stack, visible) in listOf(null to false, StackPosition(3, 2, 2) to true)) {
+            val event = event("Upstack.CheckoutStackFromPr", card(stack = stack))
+            onEdt { ActionManager.getInstance().getAction("Upstack.CheckoutStackFromPr").update(event) }
+            assertEquals(visible, event.presentation.isVisible)
+        }
+    }
+
+    fun `test close asks first and sends the comment`() {
+        val close = listOf("pr", "close", Samples.URL_B, "--comment", "Superseded")
+        gh.respond(close)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<ClosePrDialog>(ClosePrDialog::class.java) {
+            override fun doIntercept(component: ClosePrDialog) {
+                component.area.text = "Superseded"
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+        run("Upstack.ClosePr", card())
+        awaitNotificationWith(msg("op.list.close.done", "12"))
+        assertTrue(gh.calls().contains(close))
+    }
+
+    private val github = GitHubRepo("github.com", "acme", "shop")
+
+    /** #13, the middle one of the stack 40 (#12, #13, #14) as GitHub lists it. */
+    private fun middleCard(): PrTarget {
+        val pr = OpenPullRequest(13, "PR 13", "https://github.com/acme/shop/pull/13", "feat/13", "main", false, stack = StackPosition(40, 3, 2))
+        return requireNotNull(PrTarget.fromPullRequest(pr) { changes.incrementAndGet() })
+    }
+
+    private fun readable(number: Int, stack: String) {
+        gh.respond(GhCommands.pullRequestOverview(github, number), stdout = OverviewSamples.overview())
+        gh.respond(GhCommands.pullRequestStack(github, number), stdout = stack)
+    }
+
+    private fun acceptMerge(seen: MutableList<Int>, stack: String = Samples.stack(12, 13, 14)) {
+        readable(13, stack)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<MergePrDialog>(MergePrDialog::class.java) {
+            override fun doIntercept(component: MergePrDialog) {
+                assertFalse("gh stack merge has no auto-merge", component.auto.isVisible)
+                seen += component.layers.map { it.number }
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+    }
+
+    fun `test merge of a stacked pull request takes the ones below and not the ones above`() {
+        val merge = listOf("stack", "merge", "13", "--yes", "--squash")
+        val read = listOf("api", "repos/acme/shop/stacks/13", "--hostname", "github.com")
+        UpstackProjectSettings.getInstance(project).mergeMethod = MergeMethod.SQUASH
+        gh.respond(read, exit = 1, stderr = "gh: Not Found (HTTP 404)\n")
+        gh.respond(merge, stderr = "Merged #12, #13 into main (abc1234)\n")
+        val seen = mutableListOf<Int>()
+        acceptMerge(seen)
+        run("Upstack.MergePr", middleCard())
+        awaitNotificationWith(msg("op.list.merge.done", "#12, #13", "main"))
+        assertEquals(listOf(12, 13), seen)
+        assertEquals(listOf(merge), gh.writes())
+    }
+
+    fun `test a stack with the same number as the pull request stops the merge`() {
+        gh.respond(listOf("api", "repos/acme/shop/stacks/13", "--hostname", "github.com"), stdout = """{"pull_requests":[{"number":90},{"number":91}]}""")
+        acceptMerge(mutableListOf())
+        run("Upstack.MergePr", middleCard())
+        awaitNotificationWith(msg("merge.number.taken", 13))
+        awaitQuiet()
+        assertEquals(emptyList<Any>(), gh.writes())
+    }
+
+    fun `test submit review reads the pull request and sends the verdict`() {
+        val review = GhCommands.reviewPr(Samples.URL_B, ReviewVerdict.APPROVE, "")
+        gh.respond(GhCommands.pullRequestOverview(github, 12), stdout = OverviewSamples.overview())
+        gh.respond(review)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<SubmitReviewDialog>(SubmitReviewDialog::class.java) {
+            override fun doIntercept(component: SubmitReviewDialog) {
+                component.verdicts.getValue(ReviewVerdict.APPROVE).doClick()
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+        run("Upstack.SubmitReview", card())
+        awaitNotificationWith(msg("op.list.review.done", "12"))
+        assertTrue(gh.calls().contains(review))
+    }
+
+    fun `test a card that does not know it is stacked never gets gh pr merge`() {
+        gh.respond(GhCommands.pullRequestOverview(github, 13), stdout = OverviewSamples.overview())
+        gh.respond(GhCommands.pullRequestStack(github, 13), stdout = Samples.stack(12, 13, 14))
+        val seen = mutableListOf<Int>()
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<MergePrDialog>(MergePrDialog::class.java) {
+            override fun doIntercept(component: MergePrDialog) {
+                seen += component.layers.map { it.number }
+                component.close(DialogWrapper.CANCEL_EXIT_CODE)
+            }
+        })
+        val old = OpenPullRequest(13, "PR 13", "https://github.com/acme/shop/pull/13", "feat/13", "main", false)
+        run("Upstack.MergePr", requireNotNull(PrTarget.fromPullRequest(old) {}))
+        waitUntil("dialog shown") { seen.isNotEmpty() }
+        assertEquals(listOf(12, 13), seen)
+    }
+
+    fun `test a layer GitHub does not list stops the merge before asking`() {
+        // #12, below the chosen one, is not visible to this user.
+        readable(13, Samples.stack(12, 13, 14).replace(Regex("\\{\"position\":1,.*?\\}\\},", RegexOption.DOT_MATCHES_ALL), ""))
+        run("Upstack.MergePr", middleCard())
+        awaitNotificationWith(msg("merge.pr.layers.missing", "13"))
+        assertEquals(emptyList<Any>(), gh.writes())
+    }
+
+    fun `test a stack that changes while the window is open is not merged`() {
+        gh.respond(GhCommands.pullRequestStack(github, 13), stdout = Samples.stack(12, 13, 14), times = 1)
+        val seen = mutableListOf<Int>()
+        acceptMerge(seen, stack = Samples.stack(11, 12, 13, 14))
+        run("Upstack.MergePr", middleCard())
+        awaitNotificationWith(msg("merge.pr.changed"))
+        assertEquals(listOf(12, 13), seen)
+        assertEquals(emptyList<Any>(), gh.writes())
+    }
+
+    private companion object {
+        const val NOT_STACKED = """{"data":{"repository":{"pullRequest":{"stack":null}}}}"""
+    }
 }
+

@@ -28,7 +28,7 @@ class LayerPlansTest {
 
     @Test
     fun `from the layer itself, it leaves to the one below, starts the stack again and deletes the branches`() {
-        val plan = LayerPlans.drop(stack, stack.layers[2], "feat/c", deleteLocal = true, deleteOn = "origin")
+        val plan = LayerPlans.drop(stack, stack.layers[2], Checkouts("feat/c"), deleteLocal = true, deleteOn = "origin")
         assertEquals(
             listOf(
                 "git switch feat/b",
@@ -43,7 +43,7 @@ class LayerPlansTest {
 
     @Test
     fun `cut after unstack, the stack is started again as it was and HEAD goes back`() {
-        val plan = LayerPlans.drop(stack, stack.layers[2], "feat/c", deleteLocal = true, deleteOn = null)
+        val plan = LayerPlans.drop(stack, stack.layers[2], Checkouts("feat/c"), deleteLocal = true, deleteOn = null)
         assertEquals(emptyList<String>(), lines(plan.cleanup(0)))
         assertEquals(listOf("git switch feat/c"), lines(plan.cleanup(1)))
         assertEquals(listOf("gh stack init --base main feat/a feat/b feat/c", "git switch feat/c"), lines(plan.cleanup(2)))
@@ -52,9 +52,11 @@ class LayerPlansTest {
 
     @Test
     fun `from a lower layer, it goes back there after init leaves HEAD on the top`() {
-        val plan = LayerPlans.drop(stack, stack.layers[2], "feat/a", deleteLocal = true, deleteOn = null)
+        val plan = LayerPlans.drop(stack, stack.layers[2], Checkouts("feat/a"), deleteLocal = true, deleteOn = null)
         assertEquals(
-            listOf("gh stack unstack --local", "gh stack init --base main feat/a feat/b", "git switch feat/a", "git branch -D feat/c"),
+            listOf(
+                "git switch feat/b", "gh stack unstack --local", "gh stack init --base main feat/a feat/b", "git switch feat/a", "git branch -D feat/c",
+            ),
             lines(plan.calls),
         )
     }
@@ -72,9 +74,10 @@ class LayerPlansTest {
 
     @Test
     fun `rename a local branch unstacks first, renames and starts the stack again where HEAD was`() {
-        val plan = LayerPlans.rename(stack, stack.layers[2], "feat/c2", remote = null, current = "feat/a")
+        val plan = LayerPlans.rename(stack, stack.layers[2], "feat/c2", remote = null, Checkouts("feat/a"))
         assertEquals(
             listOf(
+                "git switch feat/c",
                 "gh stack unstack --local",
                 "git branch -m feat/c feat/c2",
                 "gh stack init --base main feat/a feat/b feat/c2",
@@ -83,19 +86,21 @@ class LayerPlansTest {
             lines(plan.calls),
         )
         assertEquals(emptyList<String>(), lines(plan.cleanup(0)))
-        assertEquals(listOf("gh stack init --base main feat/a feat/b feat/c", "git switch feat/a"), lines(plan.cleanup(1)))
+        // Solo se paso por la de arriba: la pila sigue como estaba.
+        assertEquals(listOf("git switch feat/a"), lines(plan.cleanup(1)))
+        assertEquals(listOf("gh stack init --base main feat/a feat/b feat/c", "git switch feat/a"), lines(plan.cleanup(2)))
         assertEquals(
             listOf("git branch -m feat/c2 feat/c", "gh stack init --base main feat/a feat/b feat/c", "git switch feat/a"),
-            lines(plan.cleanup(2)),
+            lines(plan.cleanup(3)),
         )
         // Tras init la pila ya esta bien: si falla la vuelta, no se deshace nada.
-        assertEquals(emptyList<String>(), lines(plan.cleanup(3)))
+        assertEquals(emptyList<String>(), lines(plan.cleanup(4)))
     }
 
     @Test
     fun `rename a pushed branch renames it on GitHub first and points the local one at the new name`() {
         val remote = RemoteRename("origin", GitHubRepo("github.com", "acme", "shop"))
-        val plan = LayerPlans.rename(stack, stack.layers[2], "feat/c2", remote, current = "feat/c")
+        val plan = LayerPlans.rename(stack, stack.layers[2], "feat/c2", remote, Checkouts("feat/c"))
         assertEquals(
             listOf(
                 "gh stack unstack --local",
@@ -122,6 +127,22 @@ class LayerPlansTest {
             ),
             lines(plan.cleanup(6)),
         )
+    }
+
+    @Test
+    fun `a branch of another worktree is not gone over`() {
+        val checkouts = Checkouts("feat/a", elsewhere = setOf("feat/c"))
+        val plan = LayerPlans.rename(stack, stack.layers[1], "feat/b2", remote = null, checkouts)
+        assertEquals(
+            listOf(
+                "gh stack unstack --local",
+                "git branch -m feat/b feat/b2",
+                "gh stack init --base main feat/a feat/b2 feat/c",
+                "git switch feat/a",
+            ),
+            lines(plan.calls),
+        )
+        assertEquals(emptyList<String>(), lines(plan.cleanup(0)))
     }
 
     @Test
@@ -170,7 +191,7 @@ class LayerPlansTest {
 
     @Test
     fun `a top layer without its branch is only taken out`() {
-        val plan = LayerPlans.drop(stack, stack.layers[2], "feat/b", deleteLocal = true, deleteOn = null, layerExists = false)
+        val plan = LayerPlans.drop(stack, stack.layers[2], Checkouts("feat/b"), deleteLocal = true, deleteOn = null, layerExists = false)
         assertEquals(listOf("gh stack unstack --local", "gh stack init --base main feat/a feat/b"), lines(plan.calls))
         assertEquals(listOf("gh stack init --base main feat/a feat/b"), lines(plan.cleanup(1)))
     }

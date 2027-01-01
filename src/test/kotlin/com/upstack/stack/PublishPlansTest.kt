@@ -30,9 +30,9 @@ class PublishPlansTest {
                 "gh pr edit feat/c --repo acme/app --title Flows --body ''",
                 "gh pr ready feat/c --repo acme/app",
             ),
-            lines(PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = true, repo, "feat/c").calls),
+            lines(PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = true, repo, Checkouts("feat/c")).calls),
         )
-        val draft = PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = false, repo, "feat/c")
+        val draft = PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = false, repo, Checkouts("feat/c"))
         assertEquals(listOf("gh stack submit --auto", "gh pr edit feat/c --repo acme/app --title Flows --body ''"), lines(draft.calls))
         // Sin rehacer la pila no hay nada que deshacer.
         assertEquals(emptyList<String>(), lines(draft.cleanup(1)))
@@ -41,9 +41,11 @@ class PublishPlansTest {
     @Test
     fun `a layer with unpublished layers above is submitted with the stack tracked only up to it`() {
         val stack = StackSnapshot("main", "feat/d", listOf(layer("feat/a", 1019), layer("feat/b"), layer("feat/c"), layer("feat/d")))
-        val plan = PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = true, repo, "feat/a")
+        val plan = PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = true, repo, Checkouts("feat/a"))
         assertEquals(
             listOf(
+                "git switch feat/c",
+                "git switch feat/d",
                 "gh stack unstack --local",
                 "gh stack init --base main feat/a feat/b feat/c",
                 "gh stack submit --auto",
@@ -56,26 +58,27 @@ class PublishPlansTest {
             lines(plan.calls),
         )
         // Solo el submit admite --remote.
-        assertEquals(listOf(false, false, true, false, false, false, false, false), plan.calls.map { it.acceptsRemote })
+        assertEquals(listOf(false, false, false, false, true, false, false, false, false, false), plan.calls.map { it.acceptsRemote })
         // En la capa de arriba, init ya deja HEAD alli.
         assertEquals(
             "gh stack init --base main feat/a feat/b feat/c feat/d",
-            lines(PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = false, repo, "feat/d").calls).last(),
+            lines(PublishPlans.layerPlan(stack, stack.layers[2], PrText("Flows", ""), ready = false, repo, Checkouts("feat/d")).calls).last(),
         )
     }
 
     @Test
     fun `cut while the stack is tracked only up to the layer, it is started again whole and HEAD goes back`() {
         val stack = StackSnapshot("main", "feat/c", listOf(layer("feat/a", 1019), layer("feat/b"), layer("feat/c")))
-        val plan = PublishPlans.layerPlan(stack, stack.layers[1], PrText("Flows", ""), ready = false, repo, "feat/a")
+        val plan = PublishPlans.layerPlan(stack, stack.layers[1], PrText("Flows", ""), ready = false, repo, Checkouts("feat/a"))
         val whole = listOf("gh stack init --base main feat/a feat/b feat/c", "git switch feat/a")
-        // unstack, init parcial, submit, edit, unstack, init, switch.
-        assertEquals(7, plan.calls.size)
+        // switch a feat/b y a feat/c, unstack, init parcial, submit, edit, unstack, init, switch.
+        assertEquals(9, plan.calls.size)
         assertEquals(emptyList<String>(), lines(plan.cleanup(0)))
-        assertEquals(whole, lines(plan.cleanup(1)))
-        for (completed in 2..4) assertEquals(listOf("gh stack unstack --local") + whole, lines(plan.cleanup(completed)))
-        assertEquals(whole, lines(plan.cleanup(5)))
-        assertEquals(emptyList<String>(), lines(plan.cleanup(6)))
+        for (completed in 1..2) assertEquals(listOf("git switch feat/a"), lines(plan.cleanup(completed)))
+        assertEquals(whole, lines(plan.cleanup(3)))
+        for (completed in 4..6) assertEquals(listOf("gh stack unstack --local") + whole, lines(plan.cleanup(completed)))
+        assertEquals(whole, lines(plan.cleanup(7)))
+        assertEquals(emptyList<String>(), lines(plan.cleanup(8)))
     }
 
     @Test

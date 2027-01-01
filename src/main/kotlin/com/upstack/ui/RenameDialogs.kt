@@ -11,6 +11,7 @@ import com.intellij.ui.dsl.builder.TopGap
 import com.intellij.ui.dsl.builder.panel
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
+import com.upstack.stack.Checkouts
 import com.upstack.stack.LayerPlans
 import com.upstack.stack.PrFile
 import com.upstack.stack.PrText
@@ -29,7 +30,7 @@ internal class RenameBranchDialog(
     project: Project,
     private val snapshot: StackSnapshot,
     private val layer: StackLayer,
-    private val current: String?,
+    private val checkouts: Checkouts,
     private val remote: RemoteRename?,
     /** Ramas que ya existen, en local o en el remoto: el nombre nuevo no puede ser ninguna. */
     private val taken: Set<String>,
@@ -40,7 +41,7 @@ internal class RenameBranchDialog(
 
     val newName: String get() = nameField.text.trim()
 
-    val plan: Plan get() = LayerPlans.rename(snapshot, layer, newName.ifEmpty { "…" }, remote, current)
+    val plan: Plan get() = LayerPlans.rename(snapshot, layer, newName.ifEmpty { "…" }, remote, checkouts)
 
     init {
         title = message("rename.title", layer.branch)

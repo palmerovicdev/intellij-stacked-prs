@@ -17,7 +17,7 @@
             <li><b>Pull Requests tab</b>: every pull request of the repository as a card, with search,
                 filters and sorting. One that is in a stack shows where (<i>1/4</i>): click it to see
                 every layer as on GitHub and check out any of them, even if the stack is not on your machine.</li>
-            <li><b>A pull request without the browser</b>: double-click a card to open it in its own tab,
+            <li><b>A pull request without the browser</b>: double-click a card to open it in its own editor tab,
                 laid out like its GitHub page: what it needs to merge, its checks, the description, every
                 comment and conversation, reviewers, labels and more. Comment, reply, resolve, review or
                 close it there. It refreshes every 30 seconds while it is open.</li>
@@ -43,7 +43,7 @@
             <li><b>Checks</b>: click a layer's Checks badge to see every check of its pull request.
                 For GitHub Actions, the steps of the job and the log of each one, with the errors of the
                 failed step at the top and <b>Copy failure</b> to copy them. <b>Re-run</b> a failed one (GitHub Actions only, <code>gh run rerun --failed</code>; other apps
-                re-run their own checks) or open any on GitHub.</li>
+                re-run their own checks), only one job, stop a run, or open any on GitHub.</li>
             <li><b>Copy Review Comments</b>: the review conversations of a pull request one by one, by
                 file, with the code each one is on and each comment rendered as on GitHub. Resolve or
                 unresolve a conversation, and copy one comment, a conversation, a file's or the
@@ -76,7 +76,7 @@
         </ul>
         <p>Requires the <a href="https://cli.github.com">GitHub CLI</a>, signed in
             (<code>gh auth login</code>, or <i>Log In</i> from the plugin), and the
-            <code>gh-stack</code> extension, v0.2.1 or v0.1.1 (the plugin offers to install it,
+            <code>gh-stack</code> extension, v0.3.0, v0.2.1 or v0.1.1 (the plugin offers to install it,
             and warns about other versions).</p>
     ]]></description>
 
@@ -91,6 +91,7 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <diff.DiffExtension implementation="com.upstack.ui.ReviewDiffExtension"/>
+        <fileEditorProvider implementation="com.upstack.ui.PullRequestFileEditorProvider"/>
         <toolWindow id="Upstack"
                     anchor="right"
                     canCloseContents="true"
@@ -194,22 +195,35 @@
             <reference ref="Upstack.ToggleFinal"/>
         </group>
 
+        <!-- From seeing to acting, then bringing the code, editing and copying, and last what changes its state. -->
         <group id="Upstack.PullRequest.Popup">
+            <action id="Upstack.ShowPr" class="com.upstack.actions.ShowPrAction"/>
             <reference ref="Upstack.ReviewChanges"/>
-            <reference ref="Upstack.ReviewComments"/>
-            <reference ref="Upstack.OpenPr"/>
             <reference ref="Upstack.Checks"/>
-            <reference ref="Upstack.CopyPrLink"/>
+            <separator/>
+            <action id="Upstack.MergePr" class="com.upstack.actions.MergePrAction"/>
+            <action id="Upstack.SubmitReview" class="com.upstack.actions.SubmitReviewAction"/>
             <separator/>
             <!-- Solo en Pull Requests: la rama de origen del PR. -->
             <action id="Upstack.CheckoutPrBranch" class="com.upstack.actions.CheckoutPrBranchAction"/>
-            <action id="Upstack.CopyPrBranch" class="com.upstack.actions.CopyPrBranchAction"/>
+            <action id="Upstack.CheckoutStackFromPr" class="com.upstack.actions.CheckoutStackFromPrAction"/>
             <separator/>
+            <group id="Upstack.PullRequest.Edit" popup="true">
+                <reference ref="Upstack.EditTitle"/>
+                <reference ref="Upstack.EditLabels"/>
+                <action id="Upstack.EditReviewers" class="com.upstack.actions.EditReviewersAction"/>
+                <action id="Upstack.EditAssignees" class="com.upstack.actions.EditAssigneesAction"/>
+            </group>
+            <group id="Upstack.PullRequest.Copy" popup="true">
+                <reference ref="Upstack.CopyPrLink"/>
+                <action id="Upstack.CopyPrBranch" class="com.upstack.actions.CopyPrBranchAction"/>
+                <reference ref="Upstack.ReviewComments"/>
+            </group>
+            <separator/>
+            <reference ref="Upstack.OpenPr"/>
             <reference ref="Upstack.MarkReady"/>
             <reference ref="Upstack.MarkDraft"/>
-            <separator/>
-            <reference ref="Upstack.EditTitle"/>
-            <reference ref="Upstack.EditLabels"/>
+            <action id="Upstack.ClosePr" class="com.upstack.actions.ClosePrAction"/>
         </group>
 
         <!-- Clic derecho fuera de las filas o sobre la base: la pila entera, por eso dicen «Stack». -->
