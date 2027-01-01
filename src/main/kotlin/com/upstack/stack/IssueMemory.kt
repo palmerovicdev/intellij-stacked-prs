@@ -35,7 +35,7 @@ internal class IssueMemory(val scope: CoroutineScope) {
     fun keep(url: String, page: Page) {
         pages[url] = page
         val row = page.issue.row
-        References.parse(url)?.let { keep(mapOf(it to Named.AnIssue(row.title, row.url, row.state))) }
+        References.parse(url)?.let { keep(mapOf(it to Named.AnIssue(row.title, row.url, row.state, row.id))) }
     }
 
     @Synchronized
@@ -67,6 +67,16 @@ internal class IssueMemory(val scope: CoroutineScope) {
 
     @Synchronized
     fun keepChoices(repo: GitHubRepo, filter: String, all: List<FilterValue>) { choices[repo to filter] = all }
+
+    private val setups = HashMap<GitHubRepo, Pair<IssueSetup, Long>>()
+
+    /** What the repository offers for its issues, the last time it was read. [fresh]: only if that was a while ago at most. */
+    @Synchronized
+    fun setup(repo: GitHubRepo, fresh: Boolean = false): IssueSetup? =
+        setups[repo]?.takeIf { !fresh || System.nanoTime() - it.second < TimeUnit.MINUTES.toNanos(FRESH_MINUTES) }?.first
+
+    @Synchronized
+    fun keep(repo: GitHubRepo, setup: IssueSetup) { setups[repo] = setup to System.nanoTime() }
 
     /** false once the server said it has no statuses. */
     @Synchronized

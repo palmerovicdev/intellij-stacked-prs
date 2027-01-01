@@ -26,9 +26,14 @@ internal class InlineEditor(
     private val commandOf: (title: String, body: String) -> List<String>,
     private val onSave: (InlineEditor) -> Unit,
     private val onCancel: () -> Unit,
+    /** Shows what GitHub has next to what is written here. */
+    private val compare: (theirs: String, mine: String) -> Unit,
     /** Other ways to write it, at the left of the buttons. */
     other: JComponent? = null,
 ) : JPanel(BorderLayout(0, JBUI.scale(6))) {
+    /** What GitHub has. [title]: only of an issue or a pull request. */
+    class Text(val title: String?, val body: String)
+
     val titleField = JBTextField(title.orEmpty())
     val composer = MarkdownComposer(message("page.compose.placeholder"), repository, body, rows = rowsOf(body))
     private val save = JButton(message("page.edit.ok")).apply { addActionListener { onSave(this@InlineEditor) } }
@@ -37,7 +42,13 @@ internal class InlineEditor(
         addActionListener { leave() }
     }
     /** What it starts from is not what GitHub has now. */
-    private val stale = hint(message("page.edit.stale")).apply { isVisible = false; foreground = StackColors.WARNING }
+    private val stale = row(
+        hint(message("page.edit.stale")).apply { foreground = StackColors.WARNING },
+        textLink(message("page.edit.compare"), Help(message("help.page.edit.compare"))) { compare(whole(seen), if (title == null) newBody else "$newTitle\n\n$newBody") },
+    ).apply { isVisible = false }
+    /** What GitHub had the last time it was said here. */
+    @Volatile
+    private var seen = Text(title, body)
     private var busy = false
 
     val newTitle: String get() = titleField.text.trim()
@@ -82,10 +93,21 @@ internal class InlineEditor(
         update()
     }
 
-    /** [nowTitle], [nowBody]: what GitHub says now. */
-    fun onGitHub(nowTitle: String?, nowBody: String) {
-        stale.isVisible = nowBody.trim() != body.trim() || (title != null && nowTitle?.trim() != title.trim())
+    private fun whole(text: Text): String = if (title == null) text.body else "${text.title.orEmpty()}\n\n${text.body}"
+
+    private fun same(one: Text, other: Text): Boolean = one.body.lines().joinToString("\n").trim() == other.body.lines().joinToString("\n").trim() &&
+        (title == null || one.title?.trim() == other.title?.trim())
+
+    /** Saving over [now] loses nothing that was not said here. */
+    fun expects(now: Text): Boolean = same(seen, now)
+
+    /** GitHub says [now]. */
+    fun onGitHub(now: Text) {
+        seen = now
+        stale.isVisible = !same(Text(title, body), now)
     }
+
+    internal val isStale: Boolean get() = stale.isVisible
 
     fun start() {
         composer.area.caretPosition = 0
@@ -102,8 +124,8 @@ internal class InlineEditor(
 internal class CommentEdits(
     private val host: ConversationHost,
     private val redraw: () -> Unit,
-    /** Sends the command and runs the last one once GitHub has it. */
-    private val write: (id: String, args: List<String>, done: () -> Unit) -> Unit,
+    /** Sends what the editor has and runs the last one once GitHub has it. */
+    private val save: (id: String, editor: InlineEditor, done: () -> Unit) -> Unit,
 ) {
     private val open = HashMap<String, InlineEditor>()
 
@@ -115,7 +137,7 @@ internal class CommentEdits(
     fun start(kind: CommentKind, id: String, body: String) {
         open.getOrPut(id) {
             InlineEditor(host.web, null, body, { _, text -> GhCommands.editComment(host.target.github, kind, id, text) },
-                onSave = { editor -> write(id, editor.args) { open -= id } }, onCancel = { open -= id; redraw() })
+                onSave = { editor -> save(id, editor) { open -= id } }, onCancel = { open -= id; redraw() }, compare = host::compare)
         }
         redraw()
         open[id]?.start()

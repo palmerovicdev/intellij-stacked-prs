@@ -1,7 +1,11 @@
 package com.upstack.ui
 
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.Disposer
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.render.RenderingUtil
 import com.intellij.ui.ScrollPaneFactory
@@ -12,6 +16,13 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.NamedColorUtil
 import com.upstack.UpstackBundle.message
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -27,13 +38,16 @@ import javax.swing.SwingUtilities
 internal data class Choice(val name: String, val color: String = "", val description: String = "")
 
 /**
- * Picks among [choices]: several, or with [single] one or none. [commandOf]: what accepting runs.
- * From the search box, up and down move through the list and Enter marks; with nothing found, Enter does nothing.
+ * Picks among [choices]: several, or with [single] one or none. [commandOf]: what accepting runs; null: nothing yet.
+ * [find]: what there is depends on what is written, and it is asked for. From the search box, up and down move through the list and Enter marks; with nothing found, Enter does nothing.
  */
 internal class PickDialog(
     project: Project, title: String, choices: List<Choice>, private val before: Set<String>, private val single: Boolean,
-    private val commandOf: (Set<String>) -> List<String>,
+    private val commandOf: ((Set<String>) -> List<String>)?, private val find: (suspend (String) -> List<Choice>)? = null,
 ) : DialogWrapper(project) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT + ModalityState.any().asContextElement())
+    private var finding: Job? = null
+    internal var typingMs = 300L
     // What is there but is no longer offered is listed too, to take it out.
     private val all = (choices + before.filter { name -> choices.none { it.name == name } }.map { Choice(it) })
         .distinctBy { it.name }.sortedBy { it.name.lowercase() }
@@ -76,6 +90,8 @@ internal class PickDialog(
         })
         init()
         update()
+        Disposer.register(disposable) { scope.cancel(null) }
+        if (find != null) filter()
     }
 
     internal fun pick(name: String, value: Boolean) {
@@ -86,7 +102,7 @@ internal class PickDialog(
     }
 
     private fun toggle(index: Int): Boolean {
-        val name = all.takeIf { index in 0 until model.size }?.let { model.getElementAt(index).name } ?: return false
+        val name = index.takeIf { it in 0 until model.size }?.let { model.getElementAt(it).name } ?: return false
         pick(name, name !in picked)
         return true
     }
@@ -99,15 +115,29 @@ internal class PickDialog(
 
     private fun filter() {
         val query = search.text.trim()
+        if (find != null) return look(find, query)
         model.replaceAll(all.filter { it.name.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true) })
         if (!model.isEmpty) list.selectedIndex = 0
+    }
+
+    /** What was found stays in sight until the other arrives. */
+    private fun look(find: suspend (String) -> List<Choice>, query: String) {
+        finding?.cancel(null)
+        list.setPaintBusy(true)
+        finding = scope.launch {
+            if (query.isNotEmpty()) delay(typingMs)
+            val found = find(query)
+            model.replaceAll(found)
+            list.setPaintBusy(false)
+            if (!model.isEmpty) list.selectedIndex = 0
+        }
     }
 
     private fun update() {
         val changed = picked != before
         isOKActionEnabled = changed
         changes.text = if (changed) ((picked - before).map { "+$it" } + (before - picked).map { "−$it" }).joinToString("  ") else message("page.pick.same")
-        if (changed) preview.show(listOf(commandOf(chosen))) else preview.text = ""
+        if (changed && commandOf != null) preview.show(listOf(commandOf(chosen))) else preview.text = ""
     }
 
     override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {

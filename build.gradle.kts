@@ -103,6 +103,15 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.25.0 &mdash; Write and organize issues</h3>
+            <ul>
+              <li><b>New Issue:</b> with the templates of your repository, its people, labels, type and milestone. The window does not block the code, keeps what you wrote if you close it, and stays until GitHub has it. <i>Create more</i> leaves it ready for the next one.</li>
+              <li><b>Change everything beside the page where you read it:</b> status, assignees (coding agents too, where the repository has them), labels, type, milestone, the fields of your organization and your notifications. It shows at once, and goes back with the reason if GitHub refuses it.</li>
+              <li><b>Close as duplicate,</b> finding the other issue by its words, its number or its address. It can be undone.</li>
+              <li><b>Comments:</b> delete them, hide them with a reason, show them again, and pin one to the top of its issue. Hidden ones are folded, in pull requests too.</li>
+              <li><b>Nobody's text is lost:</b> if somebody else changed it while you were editing, you are told before saving and can compare both.</li>
+              <li>Reactions show as soon as you click them.</li>
+            </ul>
             <h3>0.24.0 &mdash; Find any issue</h3>
             <ul>
               <li><b>The search completes itself,</b> with every filter GitHub has for issues and the values of your repository: labels with their color, people, milestones, types, statuses, projects, teams, fields, dates and other issues. Press Down to see them all, Tab to take one.</li>

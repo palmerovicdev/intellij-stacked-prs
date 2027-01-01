@@ -113,8 +113,8 @@ class IssueSearchTest {
 
     @Test
     fun `each filter reads its values where they are`() = runBlocking {
-        val setup = """{"data":{"repository":{"issueTypes":{"nodes":[{"name":"Bug","color":"RED"}]},"planningStatuses":{"nodes":[{"name":"Todo"}]},
-            "issueFields":{"nodes":[{"name":"Priority","options":[{"name":"High"}]},{"name":"Points"}]}}}}"""
+        val setup = """{"data":{"repository":{"issueTypes":{"nodes":[{"name":"Bug","color":"RED"}]},"planningStatuses":{"nodes":[{"id":"S","name":"Todo"}]},
+            "issueFields":{"nodes":[{"__typename":"IssueFieldSingleSelect","id":"F1","name":"Priority","options":[{"id":"O","name":"High"}]},{"__typename":"IssueFieldNumber","id":"F2","name":"Points"}]}}}}"""
         val answers = mapOf(
             GhCommands.repoLabels(repo) to """[{"name":"bug","color":"ff0000","description":"It fails"}]""",
             IssueCommands.setup(repo) to setup,
@@ -129,7 +129,10 @@ class IssueSearchTest {
         assertEquals(listOf("Bug", "Todo", "Priority", "Points", "High"), listOf("type", "status", IssueSearch.FIELD, "field.priority").flatMap { of(it) }.map { it.value })
         assertEquals(emptyList<Any>(), of("field.points") + of("comments"))
         assertTrue(reader.choices("milestone") is IssueRead.Failure)
-        val old = IssueReader(repo, Extended()) { args -> GhResult(args, 1, "", "Field 'issueTypes' doesn't exist on type 'Repository'") }
+        val old = IssueReader(repo, Extended()) { args ->
+            if (args == IssueCommands.setup(repo, false)) GhResult(args, 0, """{"data":{"repository":{"issueTemplates":[]}}}""", "")
+            else GhResult(args, 1, "", "Field 'issueTypes' doesn't exist on type 'Repository'")
+        }
         assertEquals("a server without them has none", emptyList<Any>(), (old.choices("type") as IssueRead.Success).value)
     }
 }

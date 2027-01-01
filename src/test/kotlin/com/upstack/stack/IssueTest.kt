@@ -3,6 +3,8 @@ package com.upstack.stack
 import com.upstack.UpstackBundle.message
 import com.upstack.flow.IssueSamples
 import com.upstack.gh.GhResult
+import com.upstack.gh.IssueChange
+import com.upstack.gh.IssueCommands
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,5 +102,49 @@ class IssueTest {
         val now = IssueEvents(listOf(event("2", "2026-01-02T00:00:00Z"), event("4", "2026-01-04T00:00:00Z")), 3, "C")
         val all = now.after(before)
         assertEquals(listOf("1", "2", "4") to null, all.all.map { it.id } to all.before)
+    }
+}
+
+/** What a repository offers for its issues, and what changes them. */
+class IssueSetupTest {
+    private val repo = GitHubRepo("github.com", "acme", "shop")
+
+    @Test
+    fun `what a repository offers`() {
+        val setup = requireNotNull(IssueSetup.parse("""{"data":{"repository":{"viewerCanCreateIssues":true,"isBlankIssuesEnabled":false,
+            "issueTemplates":[{"name":"Bug","title":"Bug: ","body":"What\r\nhappens","type":{"name":"Bug"},"labels":{"nodes":[{"name":"bug"}]},"assignees":{"nodes":[]}}],
+            "contactLinks":[{"name":"Forum","about":"Ask","url":"https://a.b"}],"issueTypes":{"nodes":[{"name":"Bug","color":"RED"},null]},
+            "planningStatuses":{"nodes":[{"id":"S1","name":"Done","category":{"key":"completed"}}]},
+            "suggestedActors":{"nodes":[{"__typename":"User","login":"ana"},{"__typename":"Bot","login":"copilot-swe-agent"}]},
+            "issueFields":{"nodes":[{"__typename":"IssueFieldSingleSelect","id":"F1","name":"Priority","options":[{"id":"O1","name":"High"}]},{"__typename":"IssueFieldNew","id":"F2","name":"X"}]}}}}"""))
+        assertEquals(listOf(IssueStatus("S1", "Done", IssueCategory.COMPLETED)), setup.statuses)
+        assertEquals("one of a kind that is not known is left out", listOf(IssueField("F1", "Priority", FieldKind.ONE, listOf(FieldOption("O1", "High")))), setup.fields)
+        assertEquals(listOf("copilot-swe-agent"), setup.agents)
+        assertTrue(setup.hasStarts)
+        val draft = IssueDraft.from(setup.templates.single())
+        assertEquals(IssueDraft("Bug: ", "What\nhappens", listOf("bug"), emptyList(), null, "Bug"), draft)
+        assertEquals("what is kept is read as it was", draft, IssueDraft.read(draft.write()))
+        assertNull("a server without them says what it has", IssueSetup.parse("""{"data":{"repository":{"issueTemplates":[]}}}""")?.types?.firstOrNull())
+    }
+
+    @Test
+    fun `a field takes what its kind allows`() {
+        fun takes(kind: FieldKind, text: String) = IssueField("F", "Field", kind, emptyList()).takes(text)
+        assertEquals(listOf(true, true, false, false), listOf("3", " 2.5 ", "much", "NaN").map { takes(FieldKind.NUMBER, it) })
+        assertEquals(listOf(true, false, false), listOf("2026-12-31", "2026-02-30", "tomorrow").map { takes(FieldKind.DATE, it) })
+        fun query(kind: FieldKind, vararg values: String) = IssueCommands.setField(repo, "I", "F", kind, values.toList())
+        assertTrue("gh has no way to give a number with decimals as one", "numberValue: 2.5}" in query(FieldKind.NUMBER, "2.5").last())
+        assertTrue("v1=B" in query(FieldKind.SEVERAL, "A", "B") && "multiSelectOptionIds: [\$v0, \$v1]" in query(FieldKind.SEVERAL, "A", "B").last())
+        assertTrue("delete: true" in query(FieldKind.ONE).last())
+    }
+
+    @Test
+    fun `a change says only what it changes, and is seen before GitHub says it`() {
+        val change = IssueChange(addLabels = listOf("a b"), addPeople = listOf("@me", "copilot-swe-agent"), milestone = "", type = "Bug")
+        assertEquals(listOf("issue", "edit", "U", "--add-label", "a b", "--add-assignee", "@me", "--add-assignee", "@copilot", "--remove-milestone", "--type", "Bug"), IssueCommands.edit("U", change))
+        val issue = change.on(requireNotNull(Issue.parse(IssueSamples.issue())))
+        assertEquals(listOf("ana", "me", "copilot-swe-agent"), issue.row.assignees)
+        assertEquals(listOf("bug", "a b"), issue.row.labels.map { it.name })
+        assertEquals("Bug", issue.row.type?.name)
     }
 }

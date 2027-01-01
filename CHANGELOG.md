@@ -3,6 +3,21 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.25.0 — Escribir y organizar *issues*
+
+- **Crear un *issue* sin salir del IDE**: *New Issue…* en la pestaña, o desde *Find Action*. Con las plantillas de tu repositorio, y
+  con personas, labels, tipo y milestone. La ventana no bloquea el código, guarda lo escrito si la cierras y no se va hasta que
+  GitHub lo tiene. *Create more* deja otra lista para el siguiente.
+- **Todo lo de al lado de su página se cambia ahí mismo**: estado, personas (también los agentes que admita el repositorio),
+  labels, tipo, milestone, los campos de tu organización y los avisos que te llegan. Se ve al momento y, si GitHub lo rechaza,
+  vuelve a como estaba y dice por qué.
+- **Cerrar como duplicado**, eligiendo de cuál por sus palabras, su número o su dirección; y deshacerlo.
+- **Comentarios**: borrarlos, ocultarlos con su motivo, volver a enseñarlos y fijar uno arriba del *issue*. Los ocultos salen plegados,
+  también en los PRs.
+- **Nadie pisa lo de nadie**: si otra persona cambió el texto mientras lo editabas, se avisa antes de guardar y se pueden
+  comparar los dos.
+- **Las reacciones se ven al pulsarlas.**
+
 ## 0.24.0 — Encontrar cualquier *issue*
 
 - **La búsqueda se completa sola**, con todos los filtros que GitHub tiene para los *issues* y los valores de tu repositorio:

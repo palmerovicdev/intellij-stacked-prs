@@ -5,6 +5,10 @@ import com.upstack.stack.GitHubRepo
 
 /** What GitHub answers for the page of a pull request (PullRequestDetailPanel). */
 internal object OverviewSamples {
+    /** What GitHub answers when the text of something is asked for. */
+    fun text(body: String, title: String? = null): String =
+        """{"data":{"node":{${if (title == null) "" else "\"title\":${kotlinx.serialization.json.JsonPrimitive(title)},"}"body":${kotlinx.serialization.json.JsonPrimitive(body)}}}}"""
+
     val github = GitHubRepo("github.com", "acme", "shop")
 
     private const val NO_REACTIONS = """"reactionGroups":[{"content":"THUMBS_UP","viewerHasReacted":false,"reactors":{"totalCount":0}}]"""

@@ -3,6 +3,8 @@ package com.upstack.ui
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBFont
@@ -48,6 +50,14 @@ internal interface ConversationHost {
     /** The comments being written over, in their place. */
     val edits: CommentEdits
     fun react(id: String, content: String, add: Boolean)
+    /** Takes the comment [id] away. */
+    fun delete(kind: CommentKind, id: String)
+    /** Hides the comment [id] for [reason]; null shows it again. */
+    fun hide(id: String, reason: String?)
+    /** What was asked of them and GitHub does not say yet. */
+    val guesses: CommentGuesses
+    /** Two texts, one next to the other. */
+    fun compare(theirs: String, mine: String)
 
     /** What the issue or the pull request at [address] is, if it was read. */
     fun nameOf(address: String): Named?
@@ -89,9 +99,13 @@ internal class PageConversation(private val page: ConversationHost) {
         }
     }
 
-    /** [quote]: answers it with what it says. */
-    fun comment(comment: PrComment, author: String?, quote: () -> Unit): JComponent {
+    /** The hidden ones that were opened here. */
+    private val opened = HashSet<String>()
+
+    /** [quote]: answers it with what it says. [more]: what else its menu has. */
+    fun comment(comment: PrComment, author: String?, more: List<MenuItem> = emptyList(), pinned: Boolean = false, quote: () -> Unit): JComponent {
         val badges = listOfNotNull(
+            if (pinned) Chip.status(message("issue.comment.pinned"), StackColors.CURRENT) else null,
             comment.review?.takeIf { it != ReviewState.COMMENTED }?.let { state ->
                 Chip.status(message("page.review.state.${state.name.lowercase()}"), when (state) {
                     ReviewState.APPROVED -> StackColors.READY
@@ -99,12 +113,11 @@ internal class PageConversation(private val page: ConversationHost) {
                     else -> StackColors.DRAFT
                 })
             },
-            comment.hidden?.let { Chip.status(message("page.comment.hidden", it), StackColors.DRAFT) },
         )
         return box(entry(
             Entry(comment.id, comment.kind, comment.body, comment.url, comment.author, comment.bot, comment.association, comment.createdAt,
-                comment.editedAt, comment.canEdit, comment.reactions),
-            author, badges, emptyList(), quote,
+                comment.editedAt, comment.canEdit, comment.reactions, comment.hidden, comment.canDelete, comment.canHide),
+            author, badges, emptyList(), quote, more = more,
         ))
     }
 
@@ -152,10 +165,10 @@ internal class PageConversation(private val page: ConversationHost) {
         thread: ReviewThread, author: String?, code: List<HunkLine>, reply: Reply, resolve: JComponent, copy: (ReviewComment) -> JComponent? = { null },
     ): JComponent {
         val content = column(gap = 10)
-        thread.comments.forEachIndexed { index, comment ->
+        thread.comments.filter { it.id !in page.guesses.gone }.forEachIndexed { index, comment ->
             val view = entry(
                 Entry(comment.id, CommentKind.CODE, comment.body, comment.url, comment.author, comment.author?.endsWith("[bot]") == true, comment.association,
-                    comment.createdAt, comment.editedAt, comment.canEdit, comment.reactions),
+                    comment.createdAt, comment.editedAt, comment.canEdit, comment.reactions, comment.hidden, comment.canDelete, comment.canHide),
                 author, emptyList(), code, { appendQuote(reply.area, comment.body) }, copy(comment),
             )
             content.add(if (index == 0) view else JPanel(BorderLayout()).apply {
@@ -173,13 +186,16 @@ internal class PageConversation(private val page: ConversationHost) {
     private class Entry(
         val id: String, val kind: CommentKind, val body: String, val url: String, val author: String?, val bot: Boolean,
         val association: String?, val at: Instant?, val editedAt: Instant?, val canEdit: Boolean, val reactions: List<Reaction>,
+        val hidden: String?, val canDelete: Boolean, val canHide: Boolean,
     )
 
-    private fun entry(entry: Entry, prAuthor: String?, badges: List<JComponent>, code: List<HunkLine>, quote: () -> Unit, copy: JComponent? = null): JComponent {
+    private fun entry(entry: Entry, prAuthor: String?, badges: List<JComponent>, code: List<HunkLine>, quote: () -> Unit, copy: JComponent? = null, more: List<MenuItem> = emptyList()): JComponent {
         val name = entry.author ?: message("review.thread.deleted.author")
         val who = WrapRow(textLabel(name, page.avatar(name)).apply { font = JBFont.label().asBold() }, AgeLabel(entry.at, page.now()))
         if (entry.editedAt != null) who.add(AgeLabel(entry.editedAt, page.now()) { message("page.comment.edited", it) })
         badges.forEach(who::add)
+        val hidden = page.guesses.hidden(entry.id, entry.hidden)
+        if (hidden != null) who.add(Chip.status(if (hidden.isEmpty()) message("page.comment.hidden.only") else message("page.comment.hidden", hidden), StackColors.DRAFT))
         val role = when {
             entry.bot -> message("page.role.bot")
             entry.author != null && entry.author == prAuthor -> message("page.role.author")
@@ -189,16 +205,24 @@ internal class PageConversation(private val page: ConversationHost) {
         val end = row(*listOfNotNull(
             role?.let { Chip.status(it, StackColors.DRAFT) },
             copy,
-            iconLink(AllIcons.Actions.More, message("page.more"), Help(message("help.page.more", name))) { showMenu(it, menu(entry, quote)) },
+            iconLink(AllIcons.Actions.More, message("page.more"), Help(message("help.page.more", name))) { showMenu(it, menu(entry, hidden != null, quote) + more) },
         ).toTypedArray<JComponent>())
         val content = column(ends(who, end))
         page.edits[entry.id]?.let { editor ->
-            editor.onGitHub(null, entry.body)
+            editor.onGitHub(InlineEditor.Text(null, entry.body))
             content.add(editor)
             return content
         }
-        body(entry, code).forEach(content::add)
-        content.add(reactions(entry.id, entry.reactions))
+        fun said() { body(entry, code).forEach(content::add); content.add(reactions(entry.id, entry.reactions)) }
+        // What was hidden is read only by who asks for it.
+        if (hidden == null || entry.id in opened) said()
+        else content.add(textLink(message("page.comment.hidden.show"), Help(message("help.page.comment.hidden.show"))) {
+            opened += entry.id
+            content.remove(content.componentCount - 1)
+            said()
+            content.revalidate()
+            content.repaint()
+        })
         return content
     }
 
@@ -220,7 +244,8 @@ internal class PageConversation(private val page: ConversationHost) {
         MarkdownView(text, page.web, page::nameOf, if (canTick) { task, checked -> page.tick(kind, id, task, checked) } else null)
 
     /** The reactions there are, each a click to add or take back one's own, and a face to pick another. */
-    fun reactions(id: String, reactions: List<Reaction>): JComponent {
+    fun reactions(id: String, now: List<Reaction>): JComponent {
+        val reactions = page.guesses.reactions(id, now)
         fun help(content: String, add: Boolean) = Help(message(if (add) "help.page.react.add" else "help.page.react.remove", Reaction.EMOJIS[content] ?: content),
             listOf(Help.gh(GhCommands.react(page.target.github, id, content, add))))
         val line = WrapRow()
@@ -237,14 +262,30 @@ internal class PageConversation(private val page: ConversationHost) {
         return line
     }
 
-    private fun menu(entry: Entry, quote: () -> Unit): List<MenuItem> = listOfNotNull(
+    private fun menu(entry: Entry, hidden: Boolean, quote: () -> Unit): List<MenuItem> = listOfNotNull(
         MenuItem(message("page.menu.link"), Help(message("help.page.menu.link", entry.url)), AllIcons.Actions.Copy) { copy(entry.url) },
         MenuItem(message("page.menu.markdown"), Help(message("help.page.menu.markdown")), AllIcons.Actions.Copy) { copy(entry.body) },
         MenuItem(message("page.menu.quote"), Help(message("help.page.menu.quote")), AllIcons.General.Balloon, run = quote),
         if (entry.canEdit) MenuItem(message("page.menu.edit"), Help(message("help.page.menu.edit"),
             listOf(Help.gh(GhCommands.editComment(page.target.github, entry.kind, entry.id, "BODY")))), AllIcons.Actions.Edit) { page.edits.start(entry.kind, entry.id, entry.body) } else null,
         MenuItem(message("page.open.github"), Help(message("help.page.open", entry.url)), AllIcons.Ide.External_link_arrow) { BrowserUtil.browse(entry.url) },
+        when {
+            !entry.canHide -> null
+            hidden -> MenuItem(message("page.menu.show"), Help(message("help.page.menu.show"), listOf(Help.gh(GhCommands.hideComment(page.target.github, entry.id, null)))),
+                AllIcons.Actions.Show, section = "") { page.hide(entry.id, null) }
+            else -> MenuItem(message("page.menu.hide"), Help(message("help.page.menu.hide")), AllIcons.Actions.ToggleVisibility, section = "", children = GhCommands.HIDE_REASONS.map { reason ->
+                MenuItem(message("page.hide.${reason.lowercase()}"), Help(message("help.page.menu.hide.as"), listOf(Help.gh(GhCommands.hideComment(page.target.github, entry.id, reason))))) {
+                    opened -= entry.id
+                    page.hide(entry.id, reason)
+                }
+            }) {}
+        },
+        if (entry.canDelete) MenuItem(message("page.menu.delete"), Help(message("help.page.menu.delete"), listOf(Help.gh(GhCommands.deleteComment(page.target.github, entry.kind, entry.id)))),
+            AllIcons.Actions.GC, section = if (entry.canHide) null else "") { if (confirmsDeleting()) page.delete(entry.kind, entry.id) } else null,
     )
+
+    private fun confirmsDeleting(): Boolean = MessageDialogBuilder.yesNo(message("page.delete.title"), message("page.delete.text"))
+        .yesText(message("page.delete.yes")).ask(null as Project?)
 
     private fun copy(text: String) = CopyPasteManager.getInstance().setContents(StringSelection(text))
 

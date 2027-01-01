@@ -125,7 +125,7 @@ internal object PrFlows {
             fun change(names: Set<String>) = GhCommands.editLabels(target.url, names - current, current - names)
             val selected = withContext(Dispatchers.EDT) {
                 val choices = StackJson.parseRepoLabels(all.stdout).map { Choice(it.name, it.color, it.description) }
-                val dialog = PickDialog(project, message("labels.title", target.number), choices, current, single = false) { change(it) }
+                val dialog = PickDialog(project, message("labels.title", target.number), choices, current, single = false, ::change)
                 dialog.show()
                 if (dialog.isOK && dialog.chosen != current) dialog.chosen else null
             } ?: return@launch

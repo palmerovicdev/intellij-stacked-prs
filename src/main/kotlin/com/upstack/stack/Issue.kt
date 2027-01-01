@@ -44,11 +44,11 @@ data class IssueState(val open: Boolean, val reason: String?, val status: String
 }
 
 /** Another issue, as its line in this one says it. [repository]: `owner/name`, when it was asked. */
-data class IssueLink(val number: Int, val title: String, val url: String, val repository: String?, val state: IssueState) {
+data class IssueLink(val number: Int, val title: String, val url: String, val repository: String?, val state: IssueState, val id: String = "") {
     companion object {
         internal fun parse(node: JsonObject): IssueLink? = IssueLink(
             node.int("number") ?: return null, node.string("title") ?: return null, node.string("url") ?: return null,
-            node.obj("repository")?.string("nameWithOwner"), IssueState.parse(node),
+            node.obj("repository")?.string("nameWithOwner"), IssueState.parse(node), node.string("id").orEmpty(),
         )
     }
 }
@@ -68,7 +68,8 @@ data class IssueRow(
             node.string("id") ?: return null, node.int("number") ?: return null, node.string("title") ?: return null,
             node.string("url") ?: return null, IssueState.parse(node), node.login("author"),
             node.instant("createdAt"), node.instant("updatedAt"), node.nodes("labels").mapNotNull(::label),
-            node.nodes("assignees").mapNotNull { it.string("login") }, node.obj("milestone")?.let(PullRequestOverview::link),
+            // An agent is only among the second ones.
+            (node.nodes("assignees") + node.nodes("assignedActors")).mapNotNull { it.string("login") }.distinct(), node.obj("milestone")?.let(PullRequestOverview::link),
             node.obj("comments")?.int("totalCount") ?: 0, node.bool("isPinned") == true, node.obj("issueType")?.let(::label),
             node.obj("subIssuesSummary").let { (it?.int("completed") ?: 0) to (it?.int("total") ?: 0) },
             (node.obj("issueDependenciesSummary")?.int("blockedBy") ?: 0) > 0,
@@ -90,12 +91,32 @@ data class IssueRow(
 
 private fun JsonObject.login(key: String): String? = obj(key)?.string("login")
 
+/** What whoever looks can change. The server says it of each thing, or only whether it can be written. */
+data class IssueRights(
+    val edit: Boolean, val close: Boolean, val reopen: Boolean, val labels: Boolean, val assign: Boolean, val milestone: Boolean,
+    val status: Boolean, val type: Boolean, val fields: Boolean, val delete: Boolean,
+) {
+    companion object {
+        internal fun parse(issue: JsonObject): IssueRights {
+            fun can(what: String) = issue.bool("viewerCan$what")
+            val edit = can("Update") == true
+            return IssueRights(edit, can("Close") == true, can("Reopen") == true, can("Label") ?: edit, can("Assign") ?: edit, can("SetMilestone") ?: edit,
+                can("SetStatus") == true, can("Type") == true, can("SetFields") == true, can("Delete") == true)
+        }
+    }
+}
+
 /** An issue with all its page has. */
 data class Issue(
     val row: IssueRow, val viewer: String?, val body: String, val editor: String?, val editedAt: Instant?, val locked: Boolean,
     val reactions: List<Reaction>, val participants: List<String>, val participantCount: Int,
-    val canEdit: Boolean, val canClose: Boolean, val canReopen: Boolean,
+    val can: IssueRights,
     val parent: IssueLink?, val children: List<IssueLink>, val blockedBy: List<IssueLink>, val blocking: List<IssueLink>,
+    val related: List<IssueLink>, val duplicateOf: IssueLink?,
+    /** `SUBSCRIBED`, `UNSUBSCRIBED` or `IGNORED`; null where it is not known. */
+    val subscription: String?,
+    /** The comment that is over the others. */
+    val pinnedComment: String?,
     val events: IssueEvents,
 ) {
     val comments: List<PrComment> get() = events.all.mapNotNull { it.comment }
@@ -113,8 +134,10 @@ data class Issue(
                 data.login("viewer"), issue.string("body").orEmpty(), issue.login("editor"), issue.instant("lastEditedAt"),
                 issue.bool("locked") == true, Reaction.parse(issue["reactionGroups"]),
                 issue.nodes("participants").mapNotNull { it.string("login") }, issue.obj("participants")?.int("totalCount") ?: 0,
-                issue.bool("viewerCanUpdate") == true, issue.bool("viewerCanClose") == true, issue.bool("viewerCanReopen") == true,
+                IssueRights.parse(issue),
                 issue.obj("parent")?.let(IssueLink::parse), links("subIssues"), blockedBy, links("blocking"),
+                links("relatesTo"), issue.obj("duplicateOf")?.let(IssueLink::parse), issue.string("viewerSubscription"),
+                issue.obj("pinnedIssueComment")?.obj("issueComment")?.string("id"),
                 issue.obj("timelineItems")?.let(IssueEvents::parse) ?: return null,
             )
         }

@@ -14,11 +14,13 @@ internal class BannerSlot : JPanel(BorderLayout()) {
     var text: String? = null
         private set
 
-    init { isOpaque = false }
+    /** Empty, it takes no room: not even the gap of who lays it out. */
+    init { isOpaque = false; isVisible = false }
 
     /** [dismiss]: it can be taken away; false for what goes away by itself. An option takes it away too, as it was done. */
     fun show(text: String, status: EditorNotificationPanel.Status = EditorNotificationPanel.Status.Info, vararg options: Option, dismiss: Boolean = true) {
         this.text = text
+        isVisible = true
         removeAll()
         add(InlineBanner(text, status).showCloseButton(false).apply {
             options.forEach { option -> addAction(option.text, null) { if (dismiss) clear(); option.run() } }
@@ -31,6 +33,7 @@ internal class BannerSlot : JPanel(BorderLayout()) {
     fun clear() {
         if (text == null) return
         text = null
+        isVisible = false
         removeAll()
         revalidate()
         repaint()

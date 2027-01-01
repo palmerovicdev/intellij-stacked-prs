@@ -1,7 +1,10 @@
 package com.upstack.flow
 
+import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.SearchTextField
+import com.intellij.ui.UiInterceptors
+import com.intellij.util.ui.UIUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.Subject
 import com.upstack.flow.IssueSamples.github
@@ -9,6 +12,7 @@ import com.upstack.flow.OverviewSamples.answerPage
 import com.upstack.gh.CloseReason
 import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
+import com.upstack.gh.IssueChange
 import com.upstack.gh.IssueCommands
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.Extended
@@ -17,9 +21,23 @@ import com.upstack.stack.IssueGroup
 import com.upstack.stack.IssueReader
 import com.upstack.stack.IssueSearch
 import com.upstack.stack.IssueView
+import com.upstack.stack.ContactLink
+import com.upstack.stack.FieldKind
+import com.upstack.stack.IssueCategory
+import com.upstack.stack.IssueDraft
+import com.upstack.stack.IssueField
+import com.upstack.stack.IssueSetup
+import com.upstack.stack.IssueStatus
+import com.upstack.stack.IssueTemplate
+import com.upstack.stack.PrLabel
 import com.upstack.stack.Operation
 import com.upstack.stack.Reference
+import com.upstack.ui.FieldDialog
 import com.upstack.ui.FilterChip
+import com.upstack.ui.IssueDrafts
+import com.upstack.ui.NewIssue
+import com.upstack.ui.NewIssueDialog
+import com.upstack.ui.PickDialog
 import com.upstack.ui.GitHubLinks
 import com.upstack.ui.IssueDetailPanel
 import com.upstack.ui.IssueEditors
@@ -292,6 +310,7 @@ class IssuesFlowTest : FlowTestCase() {
         val close = IssueCommands.close(IssueSamples.URL, CloseReason.COMPLETED, "Done")
         val edit = IssueCommands.edit(IssueSamples.URL, "Prices", null)
         listOf(comment, close, edit).forEach { gh.respond(it) }
+        gh.respond(GhCommands.textOf(github, "I_7"), stdout = OverviewSamples.text(body, "Prices are slow"))
         val page = loaded()
         onEdt { page.composerArea.text = "Hello" }
         click(page, message("page.comment"))
@@ -304,6 +323,168 @@ class IssuesFlowTest : FlowTestCase() {
         click(page, message("page.edit.ok"))
         waitUntil("the text is not sent with the title") { edit in gh.writes() }
         assertEquals(listOf(comment, close, edit), gh.writes())
+        awaitQuiet()
+    }
+
+    fun `test what somebody wrote meanwhile is seen before writing over it`() {
+        answerIssue()
+        val edit = IssueCommands.edit(IssueSamples.URL, "Prices are slow", "Mine")
+        gh.respond(edit)
+        gh.respond(GhCommands.textOf(github, "I_7"), stdout = OverviewSamples.text("Theirs", "Prices are slow"))
+        val page = loaded()
+        onEdt { page.editDescription(); requireNotNull(page.descriptionEditor).composer.text = "Mine" }
+        click(page, message("page.edit.ok"))
+        waitUntil("it says that there is another text") { onEdt { page.descriptionEditor?.isStale == true } }
+        awaitIdle()
+        assertEquals("nothing was written", emptyList<Any>(), gh.writes())
+        assertEquals("and nothing was lost", "Mine", onEdt { page.descriptionEditor?.newBody })
+        // The page reads the text the samples have; what was seen last is what GitHub says.
+        onEdt { page.descriptionEditor!!.onGitHub(com.upstack.ui.InlineEditor.Text("Prices are slow", "Theirs")) }
+        click(page, message("page.edit.ok"))
+        waitUntil("saving again does it") { gh.writes() == listOf(edit) }
+        awaitQuiet()
+    }
+
+    // ---------------------------------------------------------------- what is changed of it
+
+    private fun answerWith(args: List<String>, refused: Boolean = false, hold: Boolean = true) =
+        gh.respond(args, exit = if (refused) 1 else 0, stderr = if (refused) "HTTP 403" else "", hold = hold)
+
+    private val setup = IssueSetup(true, true, listOf(IssueStatus("S1", "In progress", IssueCategory.STARTED), IssueStatus("S2", "Done", IssueCategory.COMPLETED),
+        IssueStatus("S3", "Duplicate", IssueCategory.DUPLICATE)), listOf(PrLabel("Bug", "RED"), PrLabel("Task", "BLUE")),
+        listOf(IssueField("F1", "Effort", FieldKind.NUMBER, emptyList())), emptyList(), emptyList(), emptyList())
+
+    fun `test a comment is hidden, shown and deleted, seen at once and back if it is refused`() {
+        answerIssue(IssueSamples.issue(comments = listOf(IssueSamples.comment("IC1", "me", "First comment", "2026-12-21T10:00:00Z", ""","viewerCanDelete":true,"viewerCanMinimize":true"""))))
+        val hide = answerWith(GhCommands.hideComment(github, "IC1", "OUTDATED"), refused = true)
+        val delete = answerWith(GhCommands.deleteComment(github, CommentKind.COMMENT, "IC1"))
+        val page = loaded()
+        onEdt { page.hide("IC1", "OUTDATED") }
+        waitUntil("it is folded") { texts(page).let { message("page.comment.hidden", "outdated") in it && "First comment" !in it } }
+        click(page, message("page.comment.hidden.show"))
+        assertTrue("it can be read", "First comment" in texts(page))
+        hide.release()
+        waitUntil("it says why it was refused") { onEdt { page.problem }?.contains("HTTP 403") == true }
+        waitUntil("and it is as it was") { message("page.comment.hidden", "outdated") !in texts(page) }
+        awaitIdle()
+        onEdt { page.delete(CommentKind.COMMENT, "IC1") }
+        waitUntil("it is not there") { onEdt { page.shownItems == listOf("E2") } }
+        delete.release()
+        awaitQuiet()
+    }
+
+    fun `test a reaction counts at once, and only once`() {
+        answerIssue()
+        val react = answerWith(GhCommands.react(github, "IC1", "HEART", true))
+        val page = loaded()
+        onEdt { page.react("IC1", "HEART", true) }
+        waitUntil("it is there") { "❤️ 1" in texts(page) }
+        onEdt { page.react("IC1", "HEART", true) }
+        react.release()
+        waitUntil("it is as GitHub says") { "❤️ 1" !in texts(page) }
+        awaitQuiet()
+        assertEquals(1, gh.writes().size)
+    }
+
+    fun `test only what changes of its labels is written, and it is seen at once`() {
+        answerIssue()
+        gh.respond(GhCommands.repoLabels(github), stdout = """[{"name":"bug","color":"ff0000","description":""},{"name":"slow","color":"00ff00","description":"Takes long"}]""")
+        val args = IssueCommands.edit(IssueSamples.URL, IssueChange(addLabels = listOf("slow"), removeLabels = listOf("bug")))
+        val edit = answerWith(args, refused = true)
+        val page = loaded()
+        answer(PickDialog::class.java) { it.pick("bug", false); it.pick("slow", true); it.close(DialogWrapper.OK_EXIT_CODE) }
+        onEdt { page.editLabels() }
+        waitUntil("it is seen") { onEdt { page.current?.row?.labels } == listOf(PrLabel("slow", "00ff00")) }
+        edit.release()
+        waitUntil("refused, it goes back") { onEdt { page.current?.row?.labels } == listOf(PrLabel("bug", "ff0000")) }
+        assertEquals(listOf(args), gh.writes().filter { it[0] == "issue" })
+        awaitQuiet()
+    }
+
+    fun `test a status is set, one of them closes it, and a duplicate asks of which`() {
+        answerIssue()
+        val done = answerWith(IssueCommands.setStatus(github, "I_7", "S2"))
+        val page = loaded()
+        fun items() = onEdt { page.statusItems(setup, page.current!!) }
+        assertEquals(listOf("In progress", "Done", "Duplicate"), items().map { it.text })
+        onEdt { items().first { it.text == "Done" }.run() }
+        waitUntil("it is seen") { onEdt { page.current?.row?.state?.let { !it.open && it.text == "Done" } == true } }
+        done.release()
+        awaitQuiet()
+
+        gh.respond(names, stdout = IssueSamples.name(5, "Slow API"))
+        val twice = IssueCommands.closeAsDuplicate(IssueSamples.URL, "https://github.com/acme/shop/issues/5")
+        gh.respond(twice)
+        gh.respond(list(IssueView.RECENT).map { it.replace("first: ${UpstackSettings.DEFAULT_PAGE_SIZE}", "first: 30") }, stdout = IssueSamples.list(listOf(7, 9), null))
+        answer(PickDialog::class.java) { dialog ->
+            dialog.typingMs = 10
+            dialog.search.text = "#5"
+            fun found() = (0 until dialog.list.model.size).map { dialog.list.model.getElementAt(it).name }
+            val end = System.currentTimeMillis() + 5_000
+            while (found() != listOf("#5") && System.currentTimeMillis() < end) UIUtil.dispatchAllInvocationEvents()
+            assertEquals("it is found by its number", listOf("#5"), found())
+            dialog.pick("#5", true)
+            dialog.close(DialogWrapper.OK_EXIT_CODE)
+        }
+        onEdt { items().first { it.text == "Duplicate" }.run() }
+        waitUntil({ "it is closed: ${gh.writes()}" }) { twice in gh.writes() }
+        awaitQuiet()
+    }
+
+    fun `test a type, a field and its notifications`() {
+        answerIssue()
+        val type = IssueCommands.edit(IssueSamples.URL, IssueChange(type = "Task"))
+        val field = IssueCommands.setField(github, "I_7", "F1", FieldKind.NUMBER, listOf("2.5"))
+        val quiet = IssueCommands.subscribe(github, "I_7", "IGNORED")
+        listOf(type, field, quiet).forEach { gh.respond(it) }
+        val page = loaded()
+        onEdt { page.typeItems(setup, page.current!!).first { it.text == "Task" }.run() }
+        answer(FieldDialog::class.java) { it.input.text = "much"; assertNotNull(it.doValidate()); it.input.text = "2.5"; assertNull(it.doValidate()); it.close(DialogWrapper.OK_EXIT_CODE) }
+        onEdt { page.chooseField(page, setup.fields.single()) }
+        waitUntil("both are written") { gh.writes().toSet() == setOf(type, field) }
+        awaitIdle()
+        onEdt { page.subscribe("IGNORED") }
+        waitUntil("and the last one") { quiet in gh.writes() }
+        awaitQuiet()
+    }
+
+    // ---------------------------------------------------------------- a new one
+
+    private fun <T : DialogWrapper> answer(type: Class<T>, act: (T) -> Unit) = UiInterceptors.register(object : UiInterceptors.UiInterceptor<T>(type) {
+        override fun doIntercept(component: T) { Disposer.register(testRootDisposable, component.disposable); act(component) }
+    })
+
+    fun `test a new issue stays written until GitHub has it, and then it opens`() {
+        answerIssue()
+        val draft = IssueDraft("Prices are slow", "Very", labels = listOf("bug"))
+        val create = IssueCommands.create(github, draft)
+        gh.respond(create, exit = 1, stderr = "HTTP 502", times = 1)
+        gh.respond(create, stdout = "${IssueSamples.URL}\n")
+        val dialog = onEdt { NewIssueDialog(project, github, IssueDraft()).also { Disposer.register(testRootDisposable, it.disposable) } }
+        onEdt { assertFalse("it needs a title", dialog.isOKActionEnabled); dialog.take(draft.copy(title = "", body = "")); dialog.titleField.text = draft.title; dialog.composer.text = draft.body }
+        assertEquals("closing the window does not lose it", draft, onEdt { IssueDrafts.of(project, github) })
+        onEdt { dialog.send() }
+        waitUntil("it says why") { onEdt { dialog.problem }?.contains("HTTP 502") == true }
+        awaitIdle()
+        assertEquals("and it is still written", draft.title, onEdt { dialog.titleField.text })
+        onEdt { dialog.send() }
+        waitUntil("its page opens") { onEdt { editorManager().openFiles.any { it.name == "#7" } } }
+        assertNull("there is nothing to keep", onEdt { IssueDrafts.of(project, github) })
+        awaitQuiet()
+        onEdt { editorManager().openFiles.forEach(editorManager()::closeFile) }
+    }
+
+    fun `test another one of the same kind, and what the repository starts them from`() {
+        val draft = IssueDraft("One", "", people = listOf("ana"))
+        gh.respond(IssueCommands.create(github, draft), stdout = "${IssueSamples.URL}\n")
+        val dialog = onEdt { NewIssueDialog(project, github, draft).also { Disposer.register(testRootDisposable, it.disposable); it.more.isSelected = true } }
+        onEdt { dialog.send() }
+        waitUntil("it says that it is created") { onEdt { dialog.problem } == message("issue.new.done", "7") }
+        assertEquals("" to true, onEdt { dialog.titleField.text to !dialog.isDisposed })
+        awaitIdle()
+        val starts = onEdt { NewIssue.starts(project, github, setup.copy(blank = false, templates = listOf(IssueTemplate("Bug report", "Something fails", "Bug: ", "Steps", null, emptyList(), emptyList())),
+            contacts = listOf(ContactLink("Forum", "Ask there", "https://forum.example")))) }
+        assertEquals("without a template none can be written", listOf("Bug report", "Forum", message("issue.new.web")), starts.map { it.text })
         awaitQuiet()
     }
 

@@ -15,16 +15,16 @@ internal object IssueSamples {
         """{"data":{"open":{"issueCount":5},"closed":{"issueCount":2},"search":{"issueCount":$found,
            "pageInfo":{"hasNextPage":${next != null},"endCursor":"${next.orEmpty()}"},"nodes":[${rows.joinToString(",")}]}}}"""
 
-    fun comment(id: String, author: String, body: String, at: String): String =
+    fun comment(id: String, author: String, body: String, at: String, more: String = ""): String =
         """{"__typename":"IssueComment","id":"$id","body":"$body","url":"$URL#$id","author":{"__typename":"User","login":"$author"},"authorAssociation":"MEMBER",
-           "viewerCanUpdate":${author == "me"},"createdAt":"$at"}"""
+           "viewerCanUpdate":${author == "me"},"createdAt":"$at"$more}"""
 
     fun issue(
         title: String = "Prices are slow", body: String = "- [ ] one\\n- [x] two\\n- #5", state: String = "OPEN", before: String? = null,
         comments: List<String> = listOf(comment("IC1", "ana", "First comment", "2026-12-21T10:00:00Z"), comment("IC2", "me", "Mine", "2026-12-21T12:00:00Z")),
     ): String = """{"data":{"viewer":{"login":"me"},"repository":{"issue":{
         "id":"I_7","number":7,"title":"$title","url":"$URL","state":"$state","stateReason":null,"body":"$body","createdAt":"2026-12-21T09:00:00Z",
-        "author":{"__typename":"User","login":"ana"},"locked":false,"viewerCanUpdate":true,"viewerCanClose":true,"viewerCanReopen":true,
+        "author":{"__typename":"User","login":"ana"},"locked":false,"viewerSubscription":"SUBSCRIBED","viewerCanUpdate":true,"viewerCanClose":true,"viewerCanReopen":true,
         "status":${if (state == "OPEN") """{"id":"S","name":"In progress","category":{"key":"started"}}""" else "null"},
         "labels":{"nodes":[{"name":"bug","color":"ff0000"}]},"assignees":{"nodes":[{"login":"ana"}]},"milestone":null,"comments":{"totalCount":${comments.size}},
         "participants":{"totalCount":1,"nodes":[{"login":"ana"}]},"issueType":{"name":"Bug","color":"RED"},

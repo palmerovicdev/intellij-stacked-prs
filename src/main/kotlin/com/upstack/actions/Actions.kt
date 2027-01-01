@@ -33,6 +33,7 @@ import com.upstack.stack.Position
 import com.upstack.stack.PrState
 import com.upstack.stack.PrText
 import com.upstack.stack.PublishPlans
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
 import com.upstack.stack.StackService
@@ -42,6 +43,7 @@ import com.upstack.stack.repo
 import com.upstack.ui.DeleteLayerDialog
 import com.upstack.ui.Help
 import com.upstack.ui.Helps
+import com.upstack.ui.NewIssue
 import com.upstack.ui.PageTab
 import com.upstack.ui.mergeBlockText
 import com.upstack.ui.showHelp
@@ -147,6 +149,14 @@ internal class RefreshAction : ToolbarAction(AllIcons.Actions.Refresh) {
     override fun actionPerformed(e: AnActionEvent) {
         e.project?.let { StackService.getInstance(it).requestRefresh() }
     }
+}
+
+/** *New Issue…*, from anywhere: with *Find Action* or with a key of one's own. */
+internal class NewIssueAction : UpstackAction(AllIcons.General.Add) {
+    override fun help(e: AnActionEvent): Help = NewIssue.help()
+    private fun repo(e: AnActionEvent): GitHubRepo? = e.project?.let(StackService::getInstance)?.let { service -> service.repository()?.let(service::githubOf) }?.takeUnless { it.isSshAlias }
+    override fun updateState(e: AnActionEvent) { e.presentation.isEnabledAndVisible = repo(e) != null }
+    override fun actionPerformed(e: AnActionEvent) { NewIssue.start(e.project ?: return, repo(e) ?: return) }
 }
 
 internal class InitStackAction : ToolbarAction(AllIcons.General.Add) {

@@ -15,6 +15,8 @@ data class ReviewComment(
     /** Who the author is to the repository (`MEMBER`, `CONTRIBUTOR`…), as GitHub calls it. */
     val association: String? = null, val editedAt: Instant? = null,
     val canEdit: Boolean = false, val reactions: List<Reaction> = emptyList(),
+    /** Why it is hidden on GitHub; null when it is not. */
+    val hidden: String? = null, val canDelete: Boolean = false, val canHide: Boolean = false,
 )
 
 data class ReviewThread(
@@ -93,6 +95,7 @@ object ReviewThreads {
                 comment.string("diffHunk"), comment.instant("createdAt"),
                 comment.string("authorAssociation"), comment.instant("lastEditedAt"),
                 comment.bool("viewerCanUpdate") == true, Reaction.parse(comment["reactionGroups"]),
+                PullRequestOverview.hidden(comment), comment.bool("viewerCanDelete") == true, comment.bool("viewerCanMinimize") == true,
             )
         }
     }

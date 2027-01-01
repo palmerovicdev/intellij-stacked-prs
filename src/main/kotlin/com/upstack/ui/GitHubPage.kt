@@ -169,6 +169,10 @@ internal abstract class GitHubPage(
     override fun nameOf(address: String): Named? = writes.nameOf(address)
     override fun shown(id: String, body: String): String = writes.shown(id, body)
     override fun tick(kind: CommentKind, id: String, task: Task, checked: Boolean) = writes.tick(kind, id, task, checked)
+    override fun delete(kind: CommentKind, id: String) = writes.delete(kind, id)
+    override fun hide(id: String, reason: String?) = writes.hide(id, reason)
+    override val guesses: CommentGuesses get() = writes.guesses
+    override fun compare(theirs: String, mine: String) = writes.compare(theirs, mine)
 
     // ---------------------------------------------------------------- its frame
 
@@ -302,12 +306,12 @@ internal abstract class GitHubPage(
     protected fun showDescription() {
         val text = written ?: return
         val body = shown(text.id, text.body)
-        descriptionSlot.show(listOf(text, body, descriptionEditor, writes.names)) { description(text, body) }
+        descriptionSlot.show(listOf(text, descriptionEditor, writes.stamp(listOf(text.id to text.body)))) { description(text, body) }
     }
 
     private fun description(text: Written, body: String): JComponent {
         descriptionEditor?.let { editor ->
-            editor.onGitHub(text.title, text.body)
+            editor.onGitHub(InlineEditor.Text(text.title, text.body))
             return box(editor)
         }
         val writer = text.author ?: message("review.thread.deleted.author")
@@ -329,8 +333,8 @@ internal abstract class GitHubPage(
         val text = written ?: return
         showComments()
         val editor = descriptionEditor ?: InlineEditor(web, text.title, text.body, { title, body -> textArgs(title, body.takeIf { it != text.body.trim() }) },
-            onSave = { editor -> write(DESCRIPTION, operation("description"), editor.args) { descriptionEditor = null } },
-            onCancel = { descriptionEditor = null; render() }, other = otherWays(),
+            onSave = { editor -> writes.save(DESCRIPTION, operation("description"), text.id, editor) { descriptionEditor = null } },
+            onCancel = { descriptionEditor = null; render() }, compare = ::compare, other = otherWays(),
         ).also { descriptionEditor = it }
         render()
         editor.scrollRectToVisible(Rectangle(0, 0, editor.width, editor.height))

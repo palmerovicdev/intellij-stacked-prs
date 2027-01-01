@@ -1,6 +1,12 @@
 package com.upstack.gh
 
+import com.upstack.stack.FieldKind
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.Issue
+import com.upstack.stack.IssueDraft
+import com.upstack.stack.IssueRow
+import com.upstack.stack.PrLabel
+import com.upstack.stack.PrLink
 import com.upstack.stack.Reference
 
 /** Why an issue is closed, as `gh issue close` takes it. */
@@ -47,10 +53,13 @@ object IssueCommands {
             "nodes { ... on Issue { ${row(extended)}} } }$counted }"))
     }
 
-    /** The types, the statuses and the fields of the repository: where there are some. Only reads. */
-    fun setup(repo: GitHubRepo): List<String> = onRepository(repo, "issueTypes(first: 50) { nodes { name color } } planningStatuses(first: 50) { nodes { name category { key } } } " +
-        "issueFields(first: 50) { nodes { " + listOf("SingleSelect", "MultiSelect", "Text", "Number", "Date").joinToString(" ") {
-            "... on IssueField$it { name ${if ("Select" in it) "options { name } " else ""}}" } + " } }")
+    /** What the repository offers for its issues: templates and, where there are some, types, statuses and fields. Only reads. */
+    fun setup(repo: GitHubRepo, extended: Boolean = true): List<String> = onRepository(repo, "isBlankIssuesEnabled contactLinks { name about url } " +
+        "issueTemplates { name about title body ${if (extended) "type { name } " else ""}labels(first: 20) { nodes { name } } assignees(first: 10) { nodes { login } } } " +
+        if (!extended) "" else "viewerCanCreateIssues issueTypes(first: 50) { nodes { name color } } planningStatuses(first: 50) { nodes { id name category { key } } } " +
+            "suggestedActors(first: 50, capabilities: [CAN_BE_ASSIGNED]) { nodes { __typename login } } " +
+            "issueFields(first: 50) { nodes { __typename " + listOf("SingleSelect", "MultiSelect", "Text", "Number", "Date").joinToString(" ") {
+                "... on IssueField$it { id name ${if ("Select" in it) "options { id name } " else ""}}" } + " } }")
 
     /** The open projects of the repository. Only reads, with a login that can. */
     fun projects(repo: GitHubRepo): List<String> =
@@ -66,7 +75,10 @@ object IssueCommands {
     fun issue(repo: GitHubRepo, number: Int, extended: Boolean = true): List<String> {
         val related = "nodes { $LINK repository { nameWithOwner } $STATUS }"
         val new = "$STATUS isPinned issueType { name color } parent { $LINK repository { nameWithOwner } $STATUS } " +
-            "subIssuesSummary { total completed } subIssues(first: 100) { $related } blockedBy(first: 50) { $related } blocking(first: 50) { $related } "
+            "subIssuesSummary { total completed } subIssues(first: 100) { $related } blockedBy(first: 50) { $related } blocking(first: 50) { $related } " +
+            "relatesTo(first: 50) { $related } duplicateOf { $LINK repository { nameWithOwner } $STATUS } pinnedIssueComment { issueComment { id } } " +
+            "assignedActors(first: 20) { nodes { ... on User { login } ... on Bot { login } } } $VALUES viewerSubscription " +
+            listOf("Label", "Assign", "SetMilestone", "SetStatus", "Type", "SetFields", "Delete").joinToString("") { "viewerCan$it " }
         return onIssue(repo, number, "viewer { login } ", "$LINK body createdAt updatedAt closedAt lastEditedAt locked " +
             "author { __typename login } editor { login } $REACTIONS labels(first: 100) { nodes { name color } } " +
             "assignees(first: 20) { nodes { login } } milestone { title url } comments { totalCount } " +
@@ -88,7 +100,8 @@ object IssueCommands {
         return onIssue(repo, number, "", "updatedAt lastEditedAt state locked reactionGroups { reactors { totalCount } } " +
             "comments(last: 100) { totalCount nodes { id updatedAt isMinimized reactionGroups { reactors { totalCount } } } } timelineItems(last: 1) { totalCount } " +
             "closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { number title state isDraft } }" +
-            if (extended) " isPinned status { id } parent { number title state } subIssues(first: 100) { $few } blockedBy(first: 50) { $few } blocking(first: 50) { $few }" else "")
+            if (extended) " isPinned status { id } parent { number title state } subIssues(first: 100) { $few } blockedBy(first: 50) { $few } blocking(first: 50) { $few } " +
+                "relatesTo(first: 50) { $few } viewerSubscription pinnedIssueComment { issueComment { id } }" else "")
     }
 
     private fun onIssue(repo: GitHubRepo, number: Int, more: String, fields: String, fragment: String = "", before: String? = null): List<String> {
@@ -104,7 +117,7 @@ object IssueCommands {
         val named = "{ ... on Issue { number title url } ... on PullRequest { number title url } } "
         val person = "assignee { ... on User { login } ... on Bot { login } } "
         return "totalCount pageInfo { hasPreviousPage startCursor } nodes { __typename ... on Node { id } " +
-            "... on IssueComment { body url createdAt author { __typename login } authorAssociation lastEditedAt viewerCanUpdate isMinimized minimizedReason $REACTIONS } " +
+            "... on IssueComment { body url createdAt author { __typename login } authorAssociation lastEditedAt viewerCanUpdate isMinimized minimizedReason viewerCanDelete viewerCanMinimize $REACTIONS } " +
             on("LabeledEvent", "label { name color } ") + on("UnlabeledEvent", "label { name color } ") +
             on("AssignedEvent", person) + on("UnassignedEvent", person) +
             on("ClosedEvent", "stateReason closer { __typename ... on PullRequest { number title url } ... on Commit { abbreviatedOid messageHeadline url } } ") +
@@ -149,11 +162,99 @@ object IssueCommands {
     fun edit(url: String, title: String, body: String?): List<String> =
         listOf("issue", "edit", url, "--title", title) + if (body == null) emptyList() else listOf("--body", body)
 
+    /** The same [change] in all of [urls], of one repository. gh says which ones GitHub refused, and changes the rest. */
+    fun edit(urls: List<String>, change: IssueChange): List<String> = listOf("issue", "edit") + urls + change.flags
+    fun edit(url: String, change: IssueChange): List<String> = edit(listOf(url), change)
+
     fun comment(url: String, body: String): List<String> = listOf("issue", "comment", url, "--body", body)
 
     /** [comment]: said before closing it. */
     fun close(url: String, reason: CloseReason, comment: String?): List<String> =
-        listOf("issue", "close", url, "--reason", reason.flag) + if (comment.isNullOrBlank()) emptyList() else listOf("--comment", comment)
+        listOf("issue", "close", url, "--reason", reason.flag) + said(comment)
 
-    fun reopen(url: String): List<String> = listOf("issue", "reopen", url)
+    /** [of]: the address of the one it repeats. */
+    fun closeAsDuplicate(url: String, of: String, comment: String? = null): List<String> = listOf("issue", "close", url, "--duplicate-of", of) + said(comment)
+
+    fun reopen(url: String, comment: String? = null): List<String> = listOf("issue", "reopen", url) + said(comment)
+
+    private fun said(comment: String?): List<String> = if (comment.isNullOrBlank()) emptyList() else listOf("--comment", comment)
+
+    /** [of]: the id of the one it was a duplicate of. */
+    fun unmarkDuplicate(repo: GitHubRepo, id: String, of: String): List<String> = write(repo, listOf("id" to id, "of" to of),
+        "mutation(\$id: ID!, \$of: ID!) { unmarkIssueAsDuplicate(input: {duplicateId: \$id, canonicalId: \$of}) { clientMutationId } }")
+
+    fun setStatus(repo: GitHubRepo, id: String, status: String): List<String> = write(repo, listOf("id" to id, "status" to status),
+        "mutation(\$id: ID!, \$status: ID!) { setIssueStatus(input: {issueId: \$id, statusId: \$status}) { clientMutationId } }")
+
+    /** [values]: the ids of the chosen options, or what is written; none takes it out. */
+    fun setField(repo: GitHubRepo, id: String, field: String, kind: FieldKind, values: List<String>): List<String> {
+        val given = mutableListOf("id" to id, "field" to field)
+        val variables = StringBuilder("\$id: ID!, \$field: ID!")
+        fun one(type: String, name: String, value: String): String {
+            given += "value" to value
+            variables.append(", \$value: $type!")
+            return "$name: \$value"
+        }
+        val value = if (values.isEmpty()) "delete: true" else when (kind) {
+            FieldKind.ONE -> one("ID", "singleSelectOptionId", values.single())
+            FieldKind.TEXT -> one("String", "textValue", values.single())
+            FieldKind.DATE -> one("String", "dateValue", values.single().trim())
+            // gh has no way to give a number with decimals as one.
+            FieldKind.NUMBER -> "numberValue: ${values.single().trim().toDouble()}"
+            FieldKind.SEVERAL -> values.withIndex().joinToString(", ", "multiSelectOptionIds: [", "]") { (at, option) ->
+                given += "v$at" to option
+                variables.append(", \$v$at: ID!")
+                "\$v$at"
+            }
+        }
+        return write(repo, given, "mutation($variables) { setIssueFieldValue(input: {issueId: \$id, issueFields: [{fieldId: \$field, $value}]}) { clientMutationId } }")
+    }
+
+    /** [state]: `SUBSCRIBED`, `UNSUBSCRIBED` or `IGNORED`. It needs the scope `notifications`. */
+    fun subscribe(repo: GitHubRepo, id: String, state: String): List<String> = write(repo, listOf("id" to id, "state" to state),
+        "mutation(\$id: ID!, \$state: SubscriptionState!) { updateSubscription(input: {subscribableId: \$id, state: \$state}) { clientMutationId } }")
+
+    /** Puts a comment over the others, or takes it back to its place. */
+    fun pinComment(repo: GitHubRepo, id: String, pin: Boolean): List<String> = write(repo, listOf("id" to id),
+        "mutation(\$id: ID!) { ${if (pin) "pin" else "unpin"}IssueComment(input: {issueCommentId: \$id}) { clientMutationId } }")
+
+    /** A new issue. It prints its address. */
+    fun create(repo: GitHubRepo, draft: IssueDraft): List<String> = listOf("issue", "create", "--repo", repo.cliName, "--title", draft.title.trim(), "--body", draft.body) +
+        draft.labels.flatMap { listOf("--label", it) } + draft.people.flatMap { listOf("--assignee", IssueChange.person(it)) } +
+        (if (draft.milestone == null) emptyList() else listOf("--milestone", draft.milestone)) + if (draft.type == null) emptyList() else listOf("--type", draft.type)
+
+    private fun write(repo: GitHubRepo, fields: List<Pair<String, String>>, text: String): List<String> =
+        listOf("api", "graphql", "--hostname", repo.host) + fields.flatMap { (name, value) -> listOf("-f", "$name=$value") } + listOf("-f", "query=$text")
+}
+
+/** What changes of an issue besides its text: what is not named stays as it is. */
+data class IssueChange(
+    val addLabels: Collection<String> = emptyList(), val removeLabels: Collection<String> = emptyList(),
+    /** `@me` is who is logged in. */
+    val addPeople: Collection<String> = emptyList(), val removePeople: Collection<String> = emptyList(),
+    /** Empty takes it out, as the type. */
+    val milestone: String? = null, val type: String? = null,
+) {
+    internal val flags: List<String> get() = buildList {
+        fun many(flag: String, all: Collection<String>) = all.forEach { add(flag); add(it) }
+        fun one(name: String, value: String?) { if (value == null) return; if (value.isEmpty()) add("--remove-$name") else { add("--$name"); add(value) } }
+        many("--add-label", addLabels); many("--remove-label", removeLabels)
+        many("--add-assignee", addPeople.map(::person)); many("--remove-assignee", removePeople.map(::person))
+        one("milestone", milestone); one("type", type)
+    }
+
+    /** [issue] once GitHub takes it, to see it at once. [viewer]: who is logged in. */
+    fun on(issue: Issue): Issue = issue.copy(row = on(issue.row, issue.viewer))
+
+    fun on(row: IssueRow, viewer: String?): IssueRow = row.copy(
+        labels = (row.labels.filter { it.name !in removeLabels } + addLabels.map { PrLabel(it, "") }).distinctBy { it.name },
+        assignees = (row.assignees.filter { it !in removePeople } + addPeople.map { if (it == "@me") viewer ?: it else it }).distinct(),
+        milestone = when { milestone == null -> row.milestone; milestone.isEmpty() -> null; else -> PrLink(milestone, row.url) },
+        type = when { type == null -> row.type; type.isEmpty() -> null; else -> PrLabel(type, "") },
+    )
+
+    companion object {
+        /** What gh calls each one: Copilot has a name of its own. */
+        internal fun person(login: String): String = if (login == "copilot-swe-agent") "@copilot" else login
+    }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 
 /** The reads of the screens: how many at once, and equal ones only once. */
@@ -76,6 +77,8 @@ class GhReadsFlowTest : FlowTestCase() {
         val waiting = listOf(read("api", "slow"), read("api", "slow"))
         waitUntil("it starts") { started("api") == 1 }
         waiting.forEach { it.cancel(null) }
+        // Until they are gone the next one would join them, with their limit.
+        runBlocking { waiting.joinAll() }
         reads.limitMs = 300
         try {
             val result = runBlocking { read("api", "slow").await() }

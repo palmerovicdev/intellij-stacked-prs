@@ -5,6 +5,8 @@ import com.intellij.ide.DataManager
 import com.intellij.ide.ui.UISettings
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.wm.WindowManager
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.JBColor
 import com.intellij.ui.RoundedLineBorder
@@ -348,6 +350,11 @@ internal fun showMenu(anchor: JComponent, items: List<MenuItem>, at: Point? = nu
         null, group, DataManager.getInstance().getDataContext(anchor), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true,
     ).apply { if (at == null) showUnderneathOf(anchor) else show(RelativePoint(anchor, at)) }
 }
+
+/** As the other, in the middle of the window, where there is nothing to open it from. */
+internal fun showMenu(project: Project, title: String, items: List<MenuItem>) = JBPopupFactory.getInstance().createActionGroupPopup(
+    title, menuGroup(items), DataManager.getInstance().getDataContext(WindowManager.getInstance().getFrame(project)?.rootPane), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true,
+).showCenteredInCurrentWindow(project)
 
 private fun menuGroup(items: List<MenuItem>): DefaultActionGroup = DefaultActionGroup().apply {
     for (item in items) {

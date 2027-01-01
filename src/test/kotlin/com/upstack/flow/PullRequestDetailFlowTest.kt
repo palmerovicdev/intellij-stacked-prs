@@ -491,6 +491,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         val command = GhCommands.editPr(Samples.URL_B, null, read.title, "New text")
         gh.respond(command, exit = 1, stderr = "error connecting", times = 1)
         gh.respond(command)
+        gh.respond(GhCommands.textOf(github, read.id), stdout = OverviewSamples.text(read.body, read.title))
         val panel = loaded()
         onEdt { panel.editDescription() }
         val editor = onEdt { panel.descriptionEditor!! }
@@ -525,6 +526,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         assertEquals(emptyList<List<String>>(), gh.writes())
         val command = GhCommands.editComment(github, CommentKind.CODE, "C1", "Please rename it")
         gh.respond(command)
+        gh.respond(GhCommands.textOf(github, "C1"), stdout = OverviewSamples.text("Please rename this"))
         onEdt { panel.edits.start(CommentKind.CODE, "C1", "Please rename this"); panel.edits["C1"]!!.composer.text = "Please rename it" }
         click(panel, "Save")
         waitUntil("it is saved and read again") { onEdt { panel.edits["C1"] } == null }

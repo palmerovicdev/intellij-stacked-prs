@@ -38,6 +38,7 @@ data class PrComment(
     /** Why it is hidden on GitHub (`outdated`, `spam`…); null when it is not. */
     val hidden: String?,
     val reactions: List<Reaction>,
+    val canDelete: Boolean = false, val canHide: Boolean = false,
 )
 
 /**
@@ -170,10 +171,15 @@ data class PullRequestOverview(
                 node.obj("author")?.string("login"), node.obj("author")?.string("__typename") == "Bot",
                 node.instant("submittedAt") ?: node.instant("createdAt"), node.string("authorAssociation"), node.instant("lastEditedAt"),
                 node.bool("viewerCanUpdate") == true, review,
-                if (node.bool("isMinimized") == true) node.string("minimizedReason")?.lowercase().orEmpty() else null,
-                Reaction.parse(node["reactionGroups"]),
+                hidden(node), Reaction.parse(node["reactionGroups"]),
+                // A review that was sent stays.
+                kind != CommentKind.REVIEW && node.bool("viewerCanDelete") == true, node.bool("viewerCanMinimize") == true,
             )
         }
+
+        /** Why it is hidden. */
+        internal fun hidden(node: JsonObject): String? =
+            if (node.bool("isMinimized") == true) node.string("minimizedReason")?.lowercase()?.replace('_', ' ').orEmpty() else null
 
         private fun deployment(node: JsonObject): PrDeployment? {
             val status = node.obj("latestStatus")

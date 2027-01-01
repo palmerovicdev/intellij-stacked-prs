@@ -50,6 +50,11 @@ Here's everything it does. It's a long list, sorry 😅
 
 [📷 17-find-any-issue.png]
 
+- **New Issue** with your templates, labels, people, type and milestone. The window doesn't block the code and keeps your text until GitHub has it.
+- **Status, assignees, labels, type, milestone**: change them beside the page. Close as a duplicate, hide, delete or pin comments.
+
+[📷 18-write-and-organize.png]
+
 ## Starting a stack
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before anything runs. The base can be **any branch**, local or remote only, even a layer of another stack.

@@ -656,12 +656,32 @@ Thread.start("upstack-shots") {
             edt { setIcons(shownPage) }
             for (int i = 0; i < 40 && !(edt { field(shownPage, "page").visible }); i++) pause(500)
             pause(2500)
+            // Made again with the initials: some picture may have been asked before.
+            edt { def slot = field(shownPage, "sideSlot"); def was = slot.getClass().getDeclaredField("shown"); was.accessible = true; was.set(slot, null); method(shownPage, "render").invoke(shownPage) }
+            pause(500)
             say("issue: ${edt { field(shownPage, 'status').text }}")
             geom("issue-page", edt { rectIn(shownPage, frame.rootPane) })
             shot("34-issue-page", frame)
             edt { field(shownPage, "tabs").selectedIndex = 1 }
             pause(800)
             shot("35-issue-activity", frame)
+            edt { field(shownPage, "tabs").selectedIndex = 0 }
+            // A new one, with its text and its properties.
+            def drafts = cls("com.upstack.stack.IssueDraft").declaredConstructors.find { it.parameterCount == 6 }
+            drafts.accessible = true
+            def draft = drafts.newInstance("Say the rate a refund used", "Support cannot tell which rate was applied when a customer asks.\n\n- [ ] Show it in the refund dialog\n- [ ] Keep it in the audit log\n\nFollows #470.",
+                ["payments"], ["sam-rivera"], null, "Feature")
+            def news = cls("com.upstack.ui.NewIssue").getField("INSTANCE").get(null)
+            def repository = edt { method(issuesPanel, "github").invoke(issuesPanel) }
+            later { def m = news.getClass().declaredMethods.find { it.name == "open" && it.parameterCount == 5 }; m.accessible = true; m.invoke(news, project, repository, draft, false, null) }
+            def made = dialogTitled("New Issue")
+            if (made != null) {
+                pause(2500)
+                edt { made.setSize(760, 560); made.validate(); made.rootPane.requestFocusInWindow() }
+                pause(1000)
+                shot("38-new-issue", made)
+                closeDialog(made)
+            }
         }
 
         step("checks tab") {

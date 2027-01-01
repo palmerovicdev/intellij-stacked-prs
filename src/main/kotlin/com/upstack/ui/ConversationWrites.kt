@@ -1,5 +1,8 @@
 package com.upstack.ui
 
+import com.intellij.diff.DiffContentFactory
+import com.intellij.diff.DiffManager
+import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
@@ -18,6 +21,7 @@ import com.upstack.gh.GhResult
 import com.upstack.stack.GhCall
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.Named
+import com.upstack.stack.Reaction
 import com.upstack.stack.References
 import com.upstack.stack.Task
 import com.upstack.stack.Tasks
@@ -65,7 +69,8 @@ internal class ConversationWrites(
     private val busy = HashSet<String>()
     private val resolving = HashSet<String>()
     private val replies = HashMap<String, PageConversation.Reply>()
-    override val edits = CommentEdits(this, redraw) { id, args, done -> write(id, message("op.page.edit", target.number.toString()), args, done = done) }
+    override val edits = CommentEdits(this, redraw) { id, editor, done -> save(id, message("op.page.edit", target.number.toString()), id, editor, done) }
+    override val guesses = CommentGuesses()
     val conversation = PageConversation(this)
 
     override val web: String = with(target.github) { "https://$host/$owner/$name" }
@@ -106,7 +111,45 @@ internal class ConversationWrites(
     }
 
     override fun react(id: String, content: String, add: Boolean) =
-        write("$id/$content", message("op.page.react", target.number.toString()), GhCommands.react(target.github, id, content, add))
+        guessed("$id/$content", "react", GhCommands.react(target.github, id, content, add), guesses.reacted, id to content, add)
+
+    override fun delete(kind: CommentKind, id: String) = guessed("$id/delete", "delete", GhCommands.deleteComment(target.github, kind, id), guesses.gone, id, true)
+
+    override fun hide(id: String, reason: String?) =
+        guessed("$id/hide", if (reason == null) "show" else "hide", GhCommands.hideComment(target.github, id, reason), guesses.hidden, id, reason?.lowercase()?.replace('_', ' '))
+
+    /** What it does is seen at once, and goes back if GitHub refuses it. */
+    private fun <K, V> guessed(key: String, operation: String, args: List<String>, all: MutableMap<K, V>, about: K, now: V) {
+        if (isBusy(key)) return
+        all[about] = now
+        write(key, message("op.page.$operation", target.number.toString()), args, ended = { all -= about })
+    }
+
+    /** Everything that changes how the texts [all], by their id, are shown: what shows them is made again when it is another. */
+    fun stamp(all: List<Pair<String, String>>): Any {
+        val ids = all.map { it.first }
+        return listOf(all.map { (id, body) -> shown(id, body) }, edits.among(ids), names, guesses.of(ids))
+    }
+
+    /**
+     * Writes over the text [id] with what [editor] has, unless somebody changed it since it was read: then the editor says so,
+     * and saving again does it. Nobody's text is lost without being seen.
+     */
+    fun save(key: String, title: String, id: String, editor: InlineEditor, done: () -> Unit) {
+        val args = editor.args
+        var other: InlineEditor.Text? = null
+        write(key, title, GhCommands.textOf(target.github, id), then = { read ->
+            val now = textIn(read.stdout)
+            other = now?.takeUnless(editor::expects)
+            if (other == null) listOf(GhCall(args)) else emptyList()
+        }) { other?.let(editor::onGitHub) ?: done() }
+    }
+
+    override fun compare(theirs: String, mine: String) {
+        val content = DiffContentFactory.getInstance()
+        DiffManager.getInstance().showDiff(project, SimpleDiffRequest(message("page.compare.title", target.number.toString()),
+            content.create(project, theirs), content.create(project, mine), message("page.compare.theirs"), message("page.compare.mine")))
+    }
 
     // ---------------------------------------------------------------- checks
 
@@ -147,7 +190,7 @@ internal class ConversationWrites(
     private fun send(kind: CommentKind, id: String, all: Ticks) {
         var done = false
         write("$id/$TICKS", message("op.page.tick", target.number.toString()), GhCommands.textOf(target.github, id), then = { read ->
-            val now = textIn(read.stdout)
+            val now = textIn(read.stdout)?.body
             // Without a text, it was deleted meanwhile: its checks are not there any more.
             val (text, lost) = synchronized(all) { all.sent = all.wanted.size; if (now == null) null to all.sent else change(now, all.wanted) }
             all.lost = lost
@@ -161,7 +204,8 @@ internal class ConversationWrites(
         }
     }
 
-    private fun textIn(answer: String): String? = (parseJson(answer) as? JsonObject)?.obj("data")?.obj("node")?.string("body")
+    private fun textIn(answer: String): InlineEditor.Text? =
+        (parseJson(answer) as? JsonObject)?.obj("data")?.obj("node")?.let { node -> node.string("body")?.let { InlineEditor.Text(node.string("title"), it) } }
 
     /**
      * Runs [args] on GitHub. [key]: what cannot be asked again until it ends. With [holds], that is when what GitHub has
@@ -195,6 +239,25 @@ internal class ConversationWrites(
     }
 }
 
+/** What was asked about comments and GitHub does not say yet: it is shown as if it did. */
+internal class CommentGuesses {
+    val gone = HashMap<String, Boolean>()
+    /** Why each one is hidden now; null: it is not any more. */
+    val hidden = HashMap<String, String?>()
+    val reacted = HashMap<Pair<String, String>, Boolean>()
+
+    fun hidden(id: String, now: String?): String? = if (id in hidden) hidden[id] else now
+
+    fun reactions(id: String, now: List<Reaction>): List<Reaction> = Reaction.EMOJIS.keys.mapNotNull { content ->
+        val one = now.firstOrNull { it.content == content }
+        val add = reacted[id to content] ?: return@mapNotNull one
+        if (add == (one?.mine == true)) return@mapNotNull one
+        Reaction(content, (one?.count ?: 0) + if (add) 1 else -1, add).takeIf { it.count > 0 }
+    }
+
+    fun of(ids: Collection<String>): Any = listOf(gone.keys.filter { it in ids }, hidden.filterKeys { it in ids }, reacted.filterKeys { it.first in ids })
+}
+
 /** What the checks of a text are kept under, next to its identifier. */
 private const val TICKS = "checks"
 
@@ -215,7 +278,7 @@ internal class ConversationPopup(private val writes: ConversationWrites, threadI
     fun show(thread: ReviewThread?) {
         if (thread == null) { popup?.cancel(); return }
         val work = writes.workOn(thread.id)
-        val now = listOf(thread, work, writes.edits.among(thread.comments.map { it.id }), thread.comments.map { writes.shown(it.id, it.body) }, writes.names)
+        val now = listOf(thread, work, writes.stamp(thread.comments.map { it.id to it.body }))
         if (shown == now) return
         shown = now
         val reply = writes.replyOf(thread.id)

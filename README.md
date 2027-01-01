@@ -111,6 +111,10 @@ is approved, why did the rebase stop.
   Save the result as a view with a name, or copy it as a GitHub search.
 - Double-click one to open it in its own editor tab: description, comments, everything that happened, the pull requests that
   close it, its parent, its sub-issues and what blocks it. Comment, edit, close or reopen it there.
+- **New Issue** starts from the templates of the repository, with its people, labels, type and milestone. What you write is
+  kept until GitHub has it.
+- **Status, assignees, labels, type, milestone and fields** change beside the page, at once. Close as a duplicate, hide or delete
+  a comment, or pin one to the top.
 - **Tick the checks where you read them**, in issues and pull requests. The text is read again right before and only that check
   changes, so nobody's edit is lost.
 - `#12`, `GH-12`, `owner/repo#12` and GitHub addresses open in the IDE. Hover them for their title and state.
@@ -118,6 +122,8 @@ is approved, why did the rebase stop.
 ![The Issues tab with seven open issues, their status, labels and sub-issues; next to it, the editor tab of issue #470, Refunds in any currency: in progress, with a list of checks, two of them ticked, and on the right its assignees, labels, sub-issues and the pull requests that close it](docs/marketplace/16-issues-without-the-browser.png)
 
 ![The Issues tab grouped by status, with the labels of the repository offered under the search while label: is being written; next to it, the menu of views with the ready-made ones, one saved by the user, Save This View and Copy as GitHub Search](docs/marketplace/17-find-any-issue.png)
+
+![The page of issue #470 with its status, assignees, labels and type, each with the button that changes it; next to it, the New Issue window with a title, a text with two checks, its assignee, label and type, and the gh issue create command](docs/marketplace/18-write-and-organize.png)
 
 ### Start a stack, add layers
 

@@ -193,6 +193,18 @@ def page_threads():
 
 
 # ---------------------------------------------------------------- the issues
+def issue_setup():
+    """What the repository offers for its issues."""
+    statuses = [("Backlog", "backlog"), ("Todo", "planned"), ("In progress", "started"), ("In review", "started"), ("Done", "completed"), ("Not planned", "not_planned"), ("Duplicate", "duplicate")]
+    template = lambda name, about, title, body, kind, labels: {"name": name, "about": about, "title": title, "body": body, "type": {"name": kind},
+                                                               "labels": {"nodes": [{"name": l} for l in labels]}, "assignees": {"nodes": []}}
+    return {"viewerCanCreateIssues": True, "isBlankIssuesEnabled": True, "contactLinks": [],
+            "issueTemplates": [template("Bug report", "Something does not work as it should.", "", "### What happens\n\n\n### What should happen\n", "Bug", ["payments"])],
+            "issueTypes": {"nodes": [{"name": n, "color": c} for n, c in (("Bug", "RED"), ("Feature", "BLUE"), ("Task", "YELLOW"))]},
+            "planningStatuses": {"nodes": [{"id": f"S{i}", "name": n, "category": {"key": k}} for i, (n, k) in enumerate(statuses)]},
+            "suggestedActors": {"nodes": []}, "issueFields": {"nodes": []}}
+
+
 def issue_link(number, title, state):
     return {"id": f"I_{number}", "number": number, "title": title, "url": f"https://github.com/{REPO}/issues/{number}", "state": state,
             "stateReason": "COMPLETED" if state == "CLOSED" else None, "repository": {"nameWithOwner": REPO}}
@@ -206,7 +218,7 @@ def issue_row(issue):
                 labels={"nodes": [{"name": n, "color": DATA["labels"][n]["color"]} for n in issue["labels"]]},
                 assignees={"nodes": [{"login": l} for l in issue["assignees"]]}, isPinned=issue.get("pinned", False),
                 closedByPullRequestsReferences={"nodes": [node(*pulls[n]) for n in issue.get("pulls", []) if n in pulls]},
-                status={"id": status[1], "name": status[0], "category": {"key": status[1]}} if status else None, issueType=None,
+                status={"id": status[1], "name": status[0], "category": {"key": status[1]}} if status else None, issueType={"name": "Feature", "color": "BLUE"} if issue.get("children") else None,
                 subIssuesSummary={"total": all_, "completed": done_}, issueDependenciesSummary={"blockedBy": 1 if issue.get("blocked") else 0})
 
 
@@ -220,7 +232,8 @@ def issue_page(number):
                       "source": {"number": 482, "title": "Convert refunds to the currency of the order", "url": f"https://github.com/{REPO}/pull/482"}})
     events.insert(0, {"__typename": "AssignedEvent", "id": "A1", "createdAt": ago(189), "actor": who, "assignee": {"login": "sam-rivera"}})
     row.update(body=extra["body"], lastEditedAt=None, editor=None, locked=False, reactionGroups=[{"content": "THUMBS_UP", "viewerHasReacted": True, "reactors": {"totalCount": 3}}],
-               viewerCanUpdate=True, viewerCanClose=True, viewerCanReopen=True, parent=None, subIssues=links(extra["children"]), blockedBy=links([]), blocking=links(extra["blocking"]),
+               viewerCanUpdate=True, viewerCanClose=True, viewerCanReopen=True, viewerSubscription="SUBSCRIBED", parent=None,
+               **{f"viewerCan{what}": True for what in ("Label", "Assign", "SetMilestone", "SetStatus", "Type", "SetFields")}, subIssues=links(extra["children"]), blockedBy=links([]), blocking=links(extra["blocking"]),
                participants={"totalCount": len(extra["participants"]), "nodes": [{"login": l} for l in extra["participants"]]},
                timelineItems={"totalCount": len(events), "pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": events})
     return {"data": {"viewer": {"login": DATA["account"]["login"]}, "repository": {"issue": row}}}
@@ -296,6 +309,8 @@ if args[:2] == ["api", "graphql"]:
         done(json.dumps({"data": {"search": found, "open": {"issueCount": len(DATA["issues"])}, "closed": {"issueCount": 212}}}) + "\n")
     if "issue(number: $number)" in query:
         done(json.dumps(issue_page(asked()) if "viewerCanClose" in query else {"data": {"repository": {"issue": {"updatedAt": "2026-10-20T09:00:00Z"}}}}) + "\n")
+    if "issueTemplates(" in query or "issueTemplates {" in query:
+        done(json.dumps({"data": {"repository": issue_setup()}}) + "\n")
     if "pullRequests(states" in query:
         layers = published()
         nodes = []

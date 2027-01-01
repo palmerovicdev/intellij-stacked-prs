@@ -494,6 +494,18 @@ def _():
         shot("36-issues-complete", x, y, w, high, s=s, left=M, top=200) + \
         shot("37-issues-views", x, y, w, high, s=s, left=M + w * s + 40, top=200)
 
+# 18 --------------------------------------------------------------- writing them
+@slide("18-write-and-organize", glow=(BLUE, PURPLE))
+def _():
+    x, y, w, h = island(name="issue-page")
+    s = min((H - 2 * 40) / h, 560 / w)
+    dw, dh = size("38-new-issue")
+    right = M + w * s + 40
+    d = min(1.0, (W - M - right) / dw)
+    return header_side("Write and<br>organize", "A new issue with its labels, type and people. Then its status, its assignees and its comments, each where you read it.", right, W - M - right, 84) + \
+        shot("34-issue-page", x, y, w, h, s=s, left=M, top=(H - h * s) / 2) + \
+        dialog("38-new-issue", "New Issue", d, right, H - dh * d - 28 - 44)
+
 
 if __name__ == "__main__":
     only = set(sys.argv[1:])

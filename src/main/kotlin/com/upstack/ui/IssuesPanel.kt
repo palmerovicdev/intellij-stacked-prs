@@ -20,7 +20,6 @@ import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.PrFlows
 import com.upstack.actions.StackFlows
 import com.upstack.actions.Subject
 import com.upstack.gh.Environment
@@ -91,6 +90,8 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
         addActionListener { loadMore() }
     }
 
+    private val newIssue: JButton = iconButton(AllIcons.General.Add, message("issue.new")) { startNew() }.apply { showHelp(NewIssue.help()) }
+
     private var asked: Asked? = null
     private var shown: IssueList? = null
     private var load: Job? = null
@@ -148,7 +149,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
         val searchRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             border = JBUI.Borders.empty(6, 6, 2, 6)
             add(input, BorderLayout.CENTER)
-            add(iconButton(AllIcons.Actions.Refresh, message("prs.refresh")) { refused.clear(); read() }, BorderLayout.EAST)
+            add(row(newIssue, iconButton(AllIcons.Actions.Refresh, message("prs.refresh")) { refused.clear(); read() }, gap = 2), BorderLayout.EAST)
         }
         cards.registerKeyboardAction({ cards.selectedValue?.let(::open) }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED)
         object : DoubleClickListener() {
@@ -220,8 +221,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
     }
 
     private suspend fun choices(repo: GitHubRepo, name: String): IssueRead<List<FilterValue>> {
-        val directory = PrFlows.workDirFor(service, Subject("", 1, repo))
-        val read = try { memory.reader(repo) { GhReads.getInstance(project).readKept(directory, it) }.choices(name) }
+        val read = try { IssueProperties.reader(project, repo).choices(name) }
             catch (_: GhNotFoundException) { IssueRead.Failure(message("state.gh.missing")) }
         if (read is IssueRead.Success) memory.keepChoices(repo, name, read.value)
         return read
@@ -315,6 +315,8 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
     private fun open(issue: IssueRow) {
         IssueEditors.show(project, Subject(issue.url, issue.number, References.parse(issue.url)?.repo ?: return))
     }
+
+    private fun startNew() { github()?.let { NewIssue.start(project, it, newIssue) } }
 
     private fun menu(issue: IssueRow): List<MenuItem> = listOf(
         MenuItem(message("issues.menu.open"), Help(message("help.issues.open")), AllIcons.Actions.Edit) { open(issue) },
@@ -446,7 +448,7 @@ internal class IssuesPanel(private val project: Project) : SimpleToolWindowPanel
         when {
             now.view.needsStatuses && !memory.hasStatuses(now.github.host) -> showEmpty(message("issues.no.statuses"), IssueFilters.nameOf(IssueView.OPEN)) { look(text, IssueView.OPEN) }
             now.text.isNotEmpty() -> showEmpty(message("issues.empty.search"), message("issues.clear")) { look("") }
-            else -> showEmpty(message("issues.empty"))
+            else -> showEmpty(message("issues.empty"), message("issue.new")) { startNew() }
         }
     }
 

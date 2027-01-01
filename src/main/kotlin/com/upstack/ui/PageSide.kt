@@ -113,14 +113,16 @@ internal class PageSide(private val page: PrPage, private val onToggle: (SidePar
         return list
     }
 
-    private fun edit(key: String, command: List<String>, action: () -> Unit): JComponent = iconLink(
-        AllIcons.General.GearPlain, message("page.side.edit", message("page.side.$key")), Help(message("help.page.edit.$key"), listOf(Help.gh(command))),
-    ) { action() }
+    private fun edit(key: String, command: List<String>, action: () -> Unit): JComponent =
+        gear(message("page.side.$key"), Help(message("help.page.edit.$key"), listOf(Help.gh(command)))) { action() }
 
-    private fun onGitHub(key: String, pr: PullRequestOverview): JComponent = iconLink(
-        AllIcons.General.GearPlain, message("page.side.edit", message("page.side.$key")), Help(message("help.page.edit.$key", pr.url)),
-    ) { BrowserUtil.browse(pr.url) }
+    private fun onGitHub(key: String, pr: PullRequestOverview): JComponent =
+        gear(message("page.side.$key"), Help(message("help.page.edit.$key", pr.url))) { BrowserUtil.browse(pr.url) }
 }
+
+/** What changes the part [name] of the side of a page. */
+internal fun gear(name: String, help: Help, action: (JComponent) -> Unit): JComponent =
+    iconLink(AllIcons.General.GearPlain, message("page.side.edit", name), help, action)
 
 /** A part of the side of a page: its name, what changes it and what it has, or [empty]. */
 internal fun sideSection(title: String, gear: JComponent?, content: List<JComponent>, empty: String): JComponent = column(

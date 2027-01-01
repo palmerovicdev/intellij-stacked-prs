@@ -140,7 +140,16 @@ cualquier momento.
 - **La página de un *issue*** se abre en el editor con doble clic o Intro. *Overview* tiene la descripción, los comentarios y
   lo principal que pasó entre ellos; *Activity*, todo, lo último primero. Al lado: personas, labels, milestone, los PRs que lo
   cierran, a cuál pertenece, sus sub-issues, qué lo bloquea y a cuáles bloquea. Se comenta, se cita, se edita, se cierra
-  (como hecho o como no previsto) y se reabre. Lo que aún se cambia en GitHub (personas, labels, relaciones) lo abre su engranaje.
+  (como hecho, como no previsto o como duplicado de otro) y se reabre. El engranaje de cada propiedad la cambia ahí mismo; solo se
+  escribe la diferencia, se ve al momento y vuelve atrás si GitHub no la acepta. Un estado de los que cierran cierra el *issue*.
+  Las relaciones todavía se cambian en GitHub.
+- ***New Issue…*** está junto a *Refresh* en la pestaña. Con plantillas en el repositorio, primero se elige una; las que son
+  formularios se abren en GitHub. Intro en el título pasa al texto y ⌘↩ lo crea. Lo escrito se guarda por repositorio: cerrar la
+  ventana no lo pierde, *Discard* sí. El estado y los campos se ponen después, en su página.
+- **Ocultar un comentario** pide el motivo, como GitHub, y cualquiera puede desplegarlo. **Borrarlo** no se puede deshacer y por eso
+  pregunta. **Fijar** uno lo pone el primero; solo hay uno fijado por *issue*.
+- **Al guardar un texto se vuelve a leer antes**: si otra persona lo cambió, no se escribe nada, se avisa y *Compare* enseña los
+  dos. Guardar otra vez deja el tuyo.
 - **Las casillas de una descripción o de un comentario se marcan con un clic**, si puedes editar ese texto. Justo antes se
   vuelve a leer y solo cambia el carácter de esa casilla; varias seguidas van juntas. Si la línea ya no está o dice otra cosa, no
   se escribe nada y se avisa.
@@ -279,6 +288,11 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Checkout de una de esas capas | `git checkout <rama>`, o `gh pr checkout <url>` si la rama no está en local |
 | Lista, página y nombres de los *issues* | `gh api graphql --hostname <host> …` (solo lee; se ve entero al pasar el ratón por *Refresh*) |
 | Valores de los filtros de *issues*: labels, personas, milestones, tipos, estados, campos, proyectos y equipos | `gh api graphql --hostname <host> …` y `gh label list` (solo leen, la primera vez que se usa cada filtro) |
+| Crear un *issue* | `gh issue create --repo OWNER/REPO --title … --body … [--label …] [--assignee …] [--milestone …] [--type …]` |
+| Personas, labels, tipo y milestone de un *issue* | `gh issue edit <url> --add-label … --remove-label … --add-assignee … --milestone … --type …` (solo lo que cambia) |
+| Cerrar como duplicado | `gh issue close <url> --duplicate-of <url>` |
+| Estado, campos y avisos de un *issue*; fijar un comentario; quitar un duplicado | `gh api graphql --hostname <host> -f id=<issue> … -f query=…` con `setIssueStatus`, `setIssueFieldValue`, `updateSubscription`, `pinIssueComment` o `unmarkIssueAsDuplicate` |
+| Borrar u ocultar un comentario | `gh api graphql --hostname <host> -f id=<comentario> -f query=…` con `deleteIssueComment`, `deletePullRequestReviewComment`, `minimizeComment` o `unminimizeComment` |
 | Comentar, editar, cerrar o reabrir un *issue* | `gh issue comment <url> --body …`, `gh issue edit <url> --title … [--body …]`, `gh issue close <url> --reason completed` (o `"not planned"`), `gh issue reopen <url>` |
 | Comentarios de revisión de un PR | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (solo lee) |
 | Resolver / reabrir una conversación | `gh api graphql --hostname <host> -f threadId=<hilo> -f query=…resolveReviewThread…` (o `unresolveReviewThread`) |

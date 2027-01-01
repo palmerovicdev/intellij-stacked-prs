@@ -388,7 +388,7 @@ object GhCommands {
 
     /** Only the pull request page uses them. */
     private const val THREAD_COMMENT_EXTRAS =
-        "authorAssociation lastEditedAt viewerCanUpdate reactionGroups { content viewerHasReacted reactors { totalCount } }"
+        "authorAssociation lastEditedAt viewerCanUpdate isMinimized minimizedReason viewerCanDelete viewerCanMinimize reactionGroups { content viewerHasReacted reactors { totalCount } }"
 
     private const val REVIEW_THREADS_QUERY =
         "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
@@ -480,7 +480,18 @@ object GhCommands {
     /** The text of [id] as it is now: what is read right before changing a part of it. Only reads. */
     fun textOf(repo: GitHubRepo, id: String): List<String> = mutation(repo, id,
         "query(\$id: ID!) { node(id: \$id) { " + listOf("Issue", "PullRequest", "IssueComment", "PullRequestReview", "PullRequestReviewComment")
-            .joinToString(" ") { "... on $it { body }" } + " } }")
+            .joinToString(" ") { "... on $it { ${if (it == "Issue" || it == "PullRequest") "title " else ""}body }" } + " } }")
+
+    /** Takes the comment [id] away for good. */
+    fun deleteComment(repo: GitHubRepo, kind: CommentKind, id: String): List<String> = mutation(repo, id,
+        "mutation(\$id: ID!) { ${if (kind == CommentKind.CODE) "deletePullRequestReviewComment" else "deleteIssueComment"}(input: {id: \$id}) { clientMutationId } }")
+
+    /** Hides the comment [id] for [reason], one of [HIDE_REASONS]; null shows it again. */
+    fun hideComment(repo: GitHubRepo, id: String, reason: String?): List<String> = mutation(repo, id, "mutation(\$id: ID!) { " +
+        (if (reason == null) "unminimizeComment(input: {subjectId: \$id})" else "minimizeComment(input: {subjectId: \$id, classifier: $reason})") + " { clientMutationId } }")
+
+    /** Why a comment can be hidden, as GitHub names it. */
+    val HIDE_REASONS: List<String> = listOf("OUTDATED", "RESOLVED", "DUPLICATE", "OFF_TOPIC", "LOW_QUALITY", "SPAM", "ABUSE")
 
     /** [content]: GitHub's name of the reaction (`THUMBS_UP`). */
     fun react(repo: GitHubRepo, subjectId: String, content: String, add: Boolean): List<String> =
@@ -503,7 +514,7 @@ object GhCommands {
 
     private const val REACTIONS = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
     private const val COMMENT_FIELDS =
-        "id body url author { __typename login } authorAssociation lastEditedAt viewerCanUpdate isMinimized minimizedReason $REACTIONS"
+        "id body url author { __typename login } authorAssociation lastEditedAt viewerCanUpdate isMinimized minimizedReason viewerCanDelete viewerCanMinimize $REACTIONS"
 
     private const val REDUCED_OVERVIEW_QUERY =
         "query(\$owner: String!, \$name: String!, \$number: Int!) { viewer { login } " +

@@ -8,7 +8,7 @@ data class Reference(val repo: GitHubRepo, val number: Int)
 
 /** What a [Reference] is. */
 sealed interface Named {
-    data class AnIssue(val title: String, val url: String, val state: IssueState) : Named
+    data class AnIssue(val title: String, val url: String, val state: IssueState, val id: String = "") : Named
     data class APullRequest(val title: String, val url: String, val state: PullRequestState, val draft: Boolean) : Named
 
     /** It is not there, or this login cannot see it. */
@@ -25,7 +25,7 @@ sealed interface Named {
         internal fun parse(node: JsonObject): Named? {
             val title = node.string("title") ?: return null
             val url = node.string("url") ?: return null
-            if (node.string("__typename") != "PullRequest") return AnIssue(title, url, IssueState.parse(node))
+            if (node.string("__typename") != "PullRequest") return AnIssue(title, url, IssueState.parse(node), node.string("id").orEmpty())
             return APullRequest(title, url, PullRequestState.entries.firstOrNull { it.name == node.string("state") } ?: return null, node.bool("isDraft") == true)
         }
     }

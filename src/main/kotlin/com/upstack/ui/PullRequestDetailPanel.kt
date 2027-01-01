@@ -324,13 +324,13 @@ internal class PullRequestDetailPanel(
 
     private fun renderItems(read: PullRequestOverview) {
         val viewer = read.viewer
-        val comments = read.comments.filter {
+        val comments = read.comments.filter { it.id !in guesses.gone }.filter {
             when (filter) {
                 Filter.ALL -> true
                 Filter.UNRESOLVED -> false
                 Filter.MINE -> viewer != null && it.author == viewer
             }
-        }.map { CardList.Card(it.id, it.createdAt, listOf(it, shown(it.id, it.body), read.author, edits.among(listOf(it.id)), writes.names)) { conversation.comment(it, read.author) { quote(it.body) } } }
+        }.map { CardList.Card(it.id, it.createdAt, listOf(it, read.author, writes.stamp(listOf(it.id to it.body)))) { conversation.comment(it, read.author) { quote(it.body) } } }
         val shown = threads.orEmpty().filter { thread ->
             when (filter) {
                 Filter.ALL -> true
@@ -343,7 +343,7 @@ internal class PullRequestDetailPanel(
             val working = writes.workOn(thread.id)
             // As on GitHub, a resolved conversation starts closed. One that was open stays so if someone else resolves it.
             val open = expanded.getOrPut(thread.id) { !thread.resolved }
-            CardList.Card(thread.id, thread.comments.firstOrNull()?.createdAt, listOf(thread, thread.comments.map { shown(it.id, it.body) }, open, working, read.author, edits.among(thread.comments.map { it.id }), writes.names)) {
+            CardList.Card(thread.id, thread.comments.firstOrNull()?.createdAt, listOf(thread, open, working, read.author, writes.stamp(thread.comments.map { it.id to it.body }))) {
                 conversation.thread(thread, read.author, open, working, reply, { showDiff(thread.path) }) { expanded[thread.id] = !open; render() }
             }
         }

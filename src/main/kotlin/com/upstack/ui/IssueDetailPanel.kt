@@ -1,7 +1,6 @@
 package com.upstack.ui
 
 import com.intellij.icons.AllIcons
-import com.intellij.ide.BrowserUtil
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.project.Project
 import com.intellij.ui.components.JBTabbedPane
@@ -12,14 +11,19 @@ import com.upstack.actions.Subject
 import com.upstack.gh.CloseReason
 import com.upstack.gh.CommentKind
 import com.upstack.gh.GhNotFoundException
+import com.upstack.gh.GhResult
+import com.upstack.gh.IssueChange
 import com.upstack.gh.IssueCommands
+import com.upstack.stack.GhCall
 import com.upstack.stack.Issue
+import com.upstack.stack.IssueCategory
 import com.upstack.stack.IssueEvent
-import com.upstack.stack.IssueLink
+import com.upstack.stack.IssueField
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.IssueRead
-import com.upstack.stack.OpenPullRequest
-import com.upstack.stack.PullRequestState
+import com.upstack.stack.IssueSetup
+import com.upstack.stack.IssueState
+import com.upstack.stack.IssueStatus
 import kotlinx.coroutines.launch
 import java.awt.Color
 import java.time.Instant
@@ -40,6 +44,12 @@ internal class IssueDetailPanel(
     private val reader = memory.reader(target.github, runGh)
     /** What GitHub said last. A read that fails keeps the one before. */
     private var issue: Issue? = null
+    /** What was changed here and GitHub does not say yet, by what it changes. */
+    private val changes = LinkedHashMap<String, (Issue) -> Issue>()
+    /** What is shown: what GitHub said, with what was changed here. */
+    internal val current: Issue? get() = issue?.let { changes.values.fold(it) { now, change -> change(now) } }
+    internal val properties = IssueProperties(project, target.github) { showProblem(message("page.write.failed", operation("read"), it)) }
+    private val side = IssueSide(this, ::fold)
     private var readingEarlier = false
     private var folded = PropertiesComponent.getInstance(project).getBoolean(FOLDED)
 
@@ -71,6 +81,8 @@ internal class IssueDetailPanel(
         lay(tabs, reads)
         memory.page(target.url)?.let { issue = it.issue; readAt = it.readAt; render() }
         start()
+        // Its menus open at once with what the repository offers.
+        scope.launch { if (properties.setup(quiet = true) != null) render() }
     }
 
     fun show(tab: IssueTab) { tabs.selectedIndex = tab.ordinal }
@@ -108,15 +120,15 @@ internal class IssueDetailPanel(
 
     override fun render() {
         if (disposed) return
-        val read = issue ?: return
+        val read = current ?: return
         val row = read.row
-        headerSlot.show(listOf(row.title, row.state, row.type, row.author, row.createdAt, read.locked, read.canEdit)) { header(read) }
+        headerSlot.show(listOf(row.title, row.state, row.type, row.author, row.createdAt, read.locked, read.can.edit)) { header(read) }
         showDescription()
         page.sideFolded = folded
-        sideSlot.show(listOf(read.copy(body = "", events = read.events.copy(all = emptyList())), folded, writes.running)) { side(read) }
+        sideSlot.show(listOf(read.copy(body = "", events = read.events.copy(all = emptyList())), folded, writes.running, properties.known)) { side.build(read, folded, writes.running) }
         headSlot.show(row.comments) { textLabel(message("page.tile.comments")).apply { font = JBFont.h4().asBold() } }
         for (slot in earlierSlots) slot.show(listOf(read.events.before, read.events.total - read.events.all.size, readingEarlier)) { earlier(read) }
-        list.show(read.events.all.filter { it.main }.map { event -> card(event, row.author) })
+        list.show(read.events.all.filter { it.main && it.id !in guesses.gone }.sortedBy { it.id != read.pinnedComment }.map { event -> card(event, read) })
         // The newest first: what one looks for is what has just happened.
         activity.show(read.events.all.asReversed().map { CardList.Card(it.id, it.at, it) { line(it) } })
         val title = message("issue.tab.activity").let { if (read.events.total == 0) it else "$it ${read.events.total}" }
@@ -126,10 +138,20 @@ internal class IssueDetailPanel(
         refreshAges()
     }
 
-    private fun card(event: IssueEvent, author: String?): CardList.Card {
+    private fun card(event: IssueEvent, read: Issue): CardList.Card {
         val comment = event.comment ?: return CardList.Card(event.id, event.at, event) { line(event) }
-        return CardList.Card(event.id, event.at, listOf(comment, shown(comment.id, comment.body), author, edits.among(listOf(comment.id)), writes.names)) {
-            conversation.comment(comment, author) { quote(comment.body) }
+        val pinned = comment.id == read.pinnedComment
+        val author = read.row.author
+        return CardList.Card(event.id, event.at, listOf(comment, author, pinned, read.can.edit, writes.stamp(listOf(comment.id to comment.body)))) {
+            conversation.comment(comment, author, if (read.can.edit) listOf(pin(comment.id, pinned)) else emptyList(), pinned) { quote(comment.body) }
+        }
+    }
+
+    private fun pin(id: String, pinned: Boolean): MenuItem {
+        val args = IssueCommands.pinComment(target.github, id, !pinned)
+        val key = if (pinned) "unpin" else "pin"
+        return MenuItem(message("issue.comment.$key"), Help(message("help.issue.comment.$key"), listOf(Help.gh(args))), AllIcons.General.Pin_tab) {
+            change(key, args) { it.copy(pinnedComment = id.takeIf { !pinned }) }
         }
     }
 
@@ -162,71 +184,20 @@ internal class IssueDetailPanel(
             AgeLabel(row.createdAt, now()) { message("page.opened", it) },
             if (read.locked) textLabel(message("issue.locked"), AllIcons.Nodes.Padlock) else null,
         ).toTypedArray<JComponent>())
-        return column(ends(WrappingText("${row.title} #${row.number}", textFont = JBFont.h3().asBold()), if (read.canEdit) editLink() else null), about, gap = 4)
+        return column(ends(WrappingText("${row.title} #${row.number}", textFont = JBFont.h3().asBold()), if (read.can.edit) editLink() else null), about, gap = 4)
             .apply { border = JBUI.Borders.empty(8, 12) }
     }
 
-    // ---------------------------------------------------------------- the side
-
-    private fun side(read: Issue): JComponent {
-        val row = read.row
-        val content = column(gap = 14)
-        content.add(row(sideToggle(folded, message("help.issue.side")) {
-            folded = !folded
-            PropertiesComponent.getInstance(project).setValue(FOLDED, folded)
-            render()
-        }))
-        if (folded) return content
-        val own = with(target.github) { "$owner/$name" }
-        fun links(key: String, all: List<IssueLink>, more: String = "") {
-            if (all.isNotEmpty()) content.add(sideSection(message("issue.side.$key") + more, null, all.map { issueLink(it, own) }, ""))
-        }
-        content.add(sideSection(message("page.side.assignees"), onGitHub("assignees"), row.assignees.map { textLabel(it, avatar(it)) }, message("page.side.none")))
-        content.add(sideSection(message("page.side.labels"), onGitHub("labels"),
-            if (row.labels.isEmpty()) emptyList() else listOf(WrapRow(*row.labels.map { Chip.label(it.name, it.color) }.toTypedArray())), message("page.side.none")))
-        content.add(sideSection(message("page.side.milestone"), onGitHub("milestone"), listOfNotNull(row.milestone?.let { webLink(it.title, it.url) }), message("page.milestone.none")))
-        links("parent", listOfNotNull(read.parent))
-        links("children", read.children, "  ${row.children.first}/${row.children.second}")
-        links("blocked", read.blockedBy)
-        links("blocking", read.blocking)
-        content.add(sideSection(message("page.side.development"), onGitHub("development"), row.pulls.map(::pull), message("issue.side.no.pulls")))
-        content.add(sideSection(message(if (read.participantCount == 1) "page.side.participant" else "page.side.participants", read.participantCount.toString()), null,
-            listOf(WrapRow(*read.participants.map { login ->
-                textLabel("", avatar(login)).apply { toolTipText = Help(login).html; accessibleContext.accessibleName = login }
-            }.toTypedArray())), ""))
-        content.add(actions(read))
-        return content
-    }
-
-    private fun pull(pr: OpenPullRequest): JComponent = pageLink("#${pr.number} ${pr.title}", pr.url).apply {
-        icon = DotsIcon(when (pr.state) {
-            PullRequestState.MERGED -> StackColors.MERGED
-            PullRequestState.CLOSED -> StackColors.CLOSED
-            PullRequestState.OPEN -> if (pr.draft) StackColors.DRAFT else StackColors.READY
-        })
-    }
-
-    private fun onGitHub(key: String): JComponent = iconLink(AllIcons.General.GearPlain, message("page.side.edit", message("page.side.$key")),
-        Help(message("help.issue.side.edit", target.url))) { BrowserUtil.browse(target.url) }
-
-    private fun actions(read: Issue): JComponent {
-        val list = column(gap = 8)
-        val free = !writes.isBusy(STATE)
-        if (read.row.state.open && read.canClose) for (reason in CloseReason.entries) {
-            val key = reason.name.lowercase()
-            list.add(textLink(message("issue.action.close.$key"), Help(message("help.issue.action.close.$key"), listOf(Help.gh(IssueCommands.close(target.url, reason, null)))),
-                AllIcons.Actions.Close) { close(reason, "") }.apply { isEnabled = free })
-        }
-        if (!read.row.state.open && read.canReopen) list.add(textLink(message("issue.action.reopen"),
-            Help(message("help.issue.action.reopen"), listOf(Help.gh(IssueCommands.reopen(target.url)))), AllIcons.Actions.Restart) { toggleState() }.apply { isEnabled = free })
-        list.add(webLink(message("page.open.github"), target.url).apply { icon = AllIcons.Ide.External_link_arrow })
-        return list
+    private fun fold() {
+        folded = !folded
+        PropertiesComponent.getInstance(project).setValue(FOLDED, folded)
+        render()
     }
 
     // ---------------------------------------------------------------- writing
 
     override val written: Written? get() = issue?.let {
-        Written(CommentKind.ISSUE, it.row.id, it.row.title, it.body, it.row.author, it.row.createdAt, it.editor, it.editedAt, it.canEdit, it.reactions)
+        Written(CommentKind.ISSUE, it.row.id, it.row.title, it.body, it.row.author, it.row.createdAt, it.editor, it.editedAt, it.can.edit, it.reactions)
     }
 
     override fun textArgs(title: String, body: String?): List<String> = IssueCommands.edit(target.url, title, body)
@@ -235,28 +206,116 @@ internal class IssueDetailPanel(
     override fun texts(): List<String> = listOfNotNull(issue?.body) + issue?.comments.orEmpty().map { it.body }
 
     override fun updateComments() {
-        val read = issue ?: return
+        val read = current ?: return
         val wrote = comments.isWritten
         val toggle = when {
-            read.row.state.open && read.canClose -> CommentBox.Toggle(message(if (wrote) "page.close.comment" else "issue.action.close.completed"),
+            read.row.state.open && read.can.close -> CommentBox.Toggle(message(if (wrote) "page.close.comment" else "issue.action.close.completed"),
                 Help(message(if (wrote) "help.issue.action.close.comment" else "help.issue.action.close.completed"),
                     listOf(Help.gh(IssueCommands.close(target.url, CloseReason.COMPLETED, "BODY".takeIf { wrote })))))
-            !read.row.state.open && read.canReopen -> CommentBox.Toggle(message("issue.action.reopen"),
-                Help(message("help.issue.action.reopen"), listOf(Help.gh(IssueCommands.reopen(target.url)))))
+            !read.row.state.open && read.can.reopen -> CommentBox.Toggle(message(if (wrote) "issue.reopen.comment" else "issue.action.reopen"),
+                Help(message(if (wrote) "help.issue.reopen.comment" else "help.issue.action.reopen"), listOf(Help.gh(IssueCommands.reopen(target.url, "BODY".takeIf { wrote })))))
             else -> null
         }
         comments.show(canComment, commentArgs("BODY"), toggle)
     }
 
     override fun toggleState() {
-        val read = issue ?: return
-        if (read.row.state.open) close(CloseReason.COMPLETED, comments.composer.text.trim())
-        else write(STATE, operation("reopen"), IssueCommands.reopen(target.url))
+        val read = current ?: return
+        val comment = comments.composer.text.trim()
+        if (read.row.state.open) close(CloseReason.COMPLETED, comment) else reopen(comment)
     }
 
-    private fun close(reason: CloseReason, comment: String) = write(STATE, operation("close"), IssueCommands.close(target.url, reason, comment)) {
-        comments.composer.text = afterSending(comments.composer.text, comment)
+    internal fun close(reason: CloseReason, comment: String = "") = changeState("close", comment, IssueCommands.close(target.url, reason, comment), IssueCategory.valueOf(reason.name))
+
+    internal fun reopen(comment: String = "") = changeState("reopen", comment, IssueCommands.reopen(target.url, comment), IssueCategory.PLANNED)
+
+    /** The comment stays in its box if it is refused. */
+    private fun changeState(operation: String, comment: String, args: List<String>, category: IssueCategory, then: List<String>? = null) {
+        if (writes.isBusy(STATE)) return
+        val status = properties.known?.statuses?.firstOrNull { it.category == category }
+        changes[STATE] = { it.copy(row = it.row.copy(state = IssueState(category !in IssueProperties.CLOSED, category.name, status?.name, status?.category))) }
+        writes.write(STATE, operation(operation), args, waits = false, then = then?.let { next -> { _: GhResult -> listOf(GhCall(next)) } }, ended = { changes -= STATE }) {
+            if (comment.isNotEmpty()) comments.composer.text = afterSending(comments.composer.text, comment)
+        }
     }
+
+    /** Runs [args], which changes the part [key] of the issue: [change] shows it at once, and it goes back if GitHub refuses it. */
+    internal fun change(key: String, args: List<String>, change: (Issue) -> Issue) {
+        if (writes.isBusy(key)) return
+        changes[key] = change
+        writes.write(key, operation(key), args, ended = { changes -= key })
+    }
+
+    internal fun change(key: String, change: IssueChange) = change(key, IssueCommands.edit(target.url, change)) { now ->
+        change.on(now).let { it.copy(row = it.row.copy(labels = it.row.labels.map { one -> if (one.color.isEmpty()) properties.label(one.name) else one })) }
+    }
+
+    // ---------------------------------------------------------------- its properties
+
+    /** What is being chosen: not two windows for a double click. */
+    private val choosing = HashSet<String>()
+
+    private fun choose(key: String, ask: suspend (Issue) -> Unit) {
+        val read = current ?: return
+        if (writes.isBusy(key) || !choosing.add(key)) return
+        scope.launch { ask(read) }.invokeOnCompletion { choosing -= key }
+    }
+
+    /** Asks which ones, and writes only the difference. */
+    private fun pick(key: String, what: String, before: (Issue) -> Collection<String>, changeOf: (add: Set<String>, remove: Set<String>) -> IssueChange) = choose(key) { read ->
+        val had = before(read).toSet()
+        fun change(now: Set<String>) = changeOf(now - had, had - now)
+        properties.pick(what, operation(key), had) { IssueCommands.edit(target.url, change(it)) }?.let { change(key, change(it)) }
+    }
+
+    internal fun editLabels() = pick("labels", "label", { it.row.labels.map { one -> one.name } }) { add, remove -> IssueChange(addLabels = add, removeLabels = remove) }
+    internal fun editAssignees() = pick("assignees", "assignee", { it.row.assignees }) { add, remove -> IssueChange(addPeople = add, removePeople = remove) }
+    internal fun editMilestone() = pick("milestone", "milestone", { listOfNotNull(it.row.milestone?.title) }) { add, _ -> IssueChange(milestone = add.firstOrNull().orEmpty()) }
+    internal fun assignSelf() = change("assignees", IssueChange(addPeople = listOf("@me")))
+
+    internal fun chooseType(anchor: JComponent) = choose("type") { read ->
+        val setup = properties.setup() ?: return@choose
+        showMenu(anchor, typeItems(setup, read))
+    }
+
+    internal fun typeItems(setup: IssueSetup, read: Issue): List<MenuItem> = IssueChange(type = "").let { change ->
+        properties.types(setup, read.row.type?.name, { IssueCommands.edit(target.url, change.copy(type = it)) }) { change("type", change.copy(type = it)) }
+    }
+
+    internal fun chooseStatus(anchor: JComponent) = choose("status") { read ->
+        val setup = properties.setup() ?: return@choose
+        showMenu(anchor, statusItems(setup, read))
+    }
+
+    internal fun statusItems(setup: IssueSetup, read: Issue): List<MenuItem> = properties.statuses(setup, read.row.state.status, ::statusArgs) { status ->
+        if (status.category == IssueCategory.DUPLICATE) closeAsDuplicate()
+        else change("status", statusArgs(status)) { it.copy(row = it.row.copy(state = IssueState(status.category !in IssueProperties.CLOSED, status.category.name, status.name, status.category))) }
+    }
+
+    private fun statusArgs(status: IssueStatus): List<String> =
+        if (status.category == IssueCategory.DUPLICATE) IssueCommands.closeAsDuplicate(target.url, "ISSUE") else IssueCommands.setStatus(target.github, issue?.row?.id.orEmpty(), status.id)
+
+    internal fun chooseField(anchor: JComponent, field: IssueField) = choose(field.id) { read ->
+        fun args(values: List<String>) = IssueCommands.setField(target.github, read.row.id, field.id, field.kind, values)
+        properties.field(anchor, field, read.row.fields[field.name], ::args) { values, said ->
+            changes[field.id] = { it.copy(row = it.row.copy(fields = if (values.isEmpty()) it.row.fields - field.name else it.row.fields + (field.name to said))) }
+            writes.write(field.id, operation("field"), args(values), ended = { changes -= field.id })
+        }
+    }
+
+    internal fun closeAsDuplicate() = choose(STATE) {
+        val of = properties.issues(operation("duplicate"), single = true, except = setOf(target.url)) { IssueCommands.closeAsDuplicate(target.url, it.firstOrNull() ?: "ISSUE") }?.single() ?: return@choose
+        changeState("duplicate", "", IssueCommands.closeAsDuplicate(target.url, of.url), IssueCategory.DUPLICATE)
+    }
+
+    /** It is not one any more: it opens again. */
+    internal fun notDuplicate() {
+        val read = current ?: return
+        val of = read.duplicateOf ?: return
+        changeState("not.duplicate", "", IssueCommands.unmarkDuplicate(target.github, read.row.id, of.id), IssueCategory.PLANNED, then = IssueCommands.reopen(target.url))
+    }
+
+    internal fun subscribe(state: String) = change("notifications", IssueCommands.subscribe(target.github, issue?.row?.id.orEmpty(), state)) { it.copy(subscription = state) }
 
     private companion object {
         const val FOLDED = "upstack.issue.page.folded"
