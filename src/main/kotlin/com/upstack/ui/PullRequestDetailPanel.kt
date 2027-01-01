@@ -37,6 +37,7 @@ import com.upstack.stack.OverviewChecks
 import com.upstack.stack.OverviewRead
 import com.upstack.stack.PrComment
 import com.upstack.stack.PrLink
+import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.PullRequestOverviewReader
 import com.upstack.stack.PullRequestProjects
@@ -146,6 +147,8 @@ internal class PullRequestDetailPanel(
     private var checks: List<OverviewCheck>? = null
     private var projects: List<PrLink>? = null
     private var projectsRead = false
+    private var readAt: Instant? = null
+    private val memory = PullRequestMemory.getInstance(project)
 
     private var loadJob: Job? = null
     private var mergeJob: Job? = null
@@ -222,6 +225,7 @@ internal class PullRequestDetailPanel(
         add(JBScrollPane(page, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER)
             .apply { border = JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()) }, BorderLayout.CENTER)
         add(ends(status, refresh).apply { border = JBUI.Borders.empty(2, 12) }, BorderLayout.SOUTH)
+        memory.page(pr.url)?.let(::showRemembered)
         reload(withProjects = true)
         scope.launch {
             while (true) {
@@ -247,11 +251,25 @@ internal class PullRequestDetailPanel(
             GhCommands.pullRequestProjects(github, number)).map(Help::gh)
     }
 
+    /** What its tab had when it was closed, until GitHub answers. */
+    private fun showRemembered(page: PullRequestMemory.Page) {
+        overview = page.overview
+        threads = page.threads
+        checks = page.checks
+        projects = page.projects
+        projectsRead = page.projectsRead
+        readAt = page.readAt
+        target = targetOf(openPullRequest(page.overview))
+        render()
+    }
+
+    private fun clock(time: Instant): String = TIME.format(time.atZone(java.time.ZoneId.systemDefault()))
+
     /** [quiet]: the one of every 30 seconds, which says nothing while it reads. */
     private fun reload(quiet: Boolean = false, withProjects: Boolean = false) {
         val version = ++generation
         loadJob?.cancel(null)
-        if (!quiet) status.text = message("page.loading")
+        if (!quiet) status.text = readAt?.let { message("page.again", clock(it)) } ?: message("page.loading")
         loadJob = scope.launch {
             val github = openedWith.github
             val number = openedWith.number
@@ -288,8 +306,13 @@ internal class PullRequestDetailPanel(
                 problems += message("page.failed.timeout")
             }
             if (version != generation) return@launch
-            overview?.let { target = targetOf(openPullRequest(it)) }
-            status.text = if (problems.isEmpty()) message("page.updated", TIME.format(now().atZone(java.time.ZoneId.systemDefault())))
+            val time = now()
+            if (problems.isEmpty()) readAt = time
+            overview?.let {
+                target = targetOf(openPullRequest(it))
+                memory.keep(pr.url, PullRequestMemory.Page(it, threads, checks, projects, projectsRead, readAt ?: time))
+            }
+            status.text = if (problems.isEmpty()) message("page.updated", clock(time))
             else message("page.failed", problems.first().lineSequence().first())
             status.toolTipText = if (problems.isEmpty()) null else Help(problems.joinToString("\n")).html
             status.icon = if (problems.isEmpty()) null else AllIcons.General.Warning

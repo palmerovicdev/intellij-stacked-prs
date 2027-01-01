@@ -3,6 +3,15 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.17.1 — La IDE ya no se frena con la página de un PR abierta
+
+- **La IDE iba muy lenta con la pestaña de un PR abierta**, también sin tocarla. Al pintar cada texto
+  se pedía recolocar la página entera, que se volvía a medir y a pintar, sin fin. Con un PR grande, la
+  interfaz estaba ocupada el 88 % del tiempo; ahora, nada. Además, cada avatar se recortaba y escalaba
+  en cada pintada, y cada párrafo medía la ventana completa de la IDE.
+- **Cerrar la pestaña de un PR y volver a abrirla** enseña al momento lo que tenía, y lee GitHub por
+  detrás. Antes empezaba de cero.
+
 ## 0.17.0 — Repetir un job, parar una ejecución, y pilas que no se sueltan
 
 - **Checks: repetir un solo job y parar la ejecución.** *Re-run this job* (`gh run rerun --job`) en

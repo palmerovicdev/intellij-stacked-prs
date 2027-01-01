@@ -52,6 +52,7 @@ import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.Container
+import java.awt.Dialog
 import java.awt.Dimension
 import java.awt.FocusTraversalPolicy
 import java.awt.Font
@@ -119,7 +120,12 @@ internal open class WrappingText(
             setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null)
             // Otro ancho, otras lineas: si ya no caben, la ventana crece hacia abajo.
             addComponentListener(object : ComponentAdapter() {
-                override fun componentResized(e: ComponentEvent) = fitWindow()
+                private var fittedWidth = -1
+                override fun componentResized(e: ComponentEvent) {
+                    if (width == fittedWidth) return
+                    fittedWidth = width
+                    fitWindow()
+                }
             })
         }
         icon?.let { add(JLabel(it).apply { verticalAlignment = SwingConstants.TOP }, BorderLayout.WEST) }
@@ -131,7 +137,9 @@ internal open class WrappingText(
 
     private fun fitWindow() {
         revalidate()
-        val window = SwingUtilities.getWindowAncestor(this) ?: return
+        // Solo un dialogo crece. En una pestana del editor la ventana es la de la IDE: medirla entera por cada texto de
+        // la pagina la frenaba, y nunca hay que cambiarle el tamano.
+        val window = SwingUtilities.getWindowAncestor(this) as? Dialog ?: return
         val height = window.preferredSize.height
         if (height > window.height) window.setSize(window.width, height)
     }

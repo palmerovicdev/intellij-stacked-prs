@@ -31,6 +31,8 @@ class MissingBranchFlowTest : FlowTestCase() {
         git("branch", "feat/c")
         git("switch", "feat/a")
         git("branch", "-D", "feat/b")
+        // Nobody watches the files in a test: without this, the IDE sometimes still has the deleted branch.
+        repository.update()
         viewRule = gh.respond(VIEW, stdout = view(listOf("feat/a", "feat/b", "feat/c")))
     }
 
@@ -110,6 +112,7 @@ class MissingBranchFlowTest : FlowTestCase() {
     fun `test the top layer without a pull request is taken out without restoring it`() {
         deleteMiddleLayer()
         git("branch", "-D", "feat/c")
+        repository.update()
         viewRule.remove()
         gh.respond(VIEW, stdout = view(listOf("feat/a", "feat/c")))
         val state = awaitState<StackState.Loaded> { it.missing.singleOrNull()?.branch == "feat/c" }

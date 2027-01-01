@@ -12,6 +12,7 @@ import com.intellij.util.ui.UIUtil
 import com.upstack.stack.ReviewMarkdown
 import java.awt.Color
 import java.awt.Dimension
+import java.awt.Font
 import java.awt.Rectangle
 import javax.swing.JEditorPane
 import javax.swing.event.HyperlinkEvent
@@ -46,12 +47,27 @@ internal class MarkdownView(markdown: String, repository: String? = null) : JEdi
     val shownText: String
         get() = document.getText(0, document.length).trim()
 
+    /** What was measured last. Each layout asks several times, and measuring lays the whole text out again. */
+    private var measured: Measured? = null
+
+    private data class Measured(val width: Int, val font: Font, val length: Int, val height: Int)
+
+    // Another theme or another size of letter makes its views again. It is also called while the class is being made.
+    override fun updateUI() {
+        super.updateUI()
+        measured = null
+    }
+
     override fun getPreferredSize(): Dimension {
         val insets = insets
         val available = (if (width > 0) width else JBUI.scale(MIN_WIDTH)) - insets.left - insets.right
+        measured?.takeIf { it.width == available && it.font == font && it.length == document.length }?.let {
+            return Dimension(JBUI.scale(MIN_WIDTH), it.height + insets.top + insets.bottom)
+        }
         val root = getUI().getRootView(this)
         root.setSize(available.coerceAtLeast(1).toFloat(), Int.MAX_VALUE.toFloat())
         val height = ceil(root.getPreferredSpan(View.Y_AXIS)).toInt()
+        measured = Measured(available, font, document.length, height)
         return Dimension(JBUI.scale(MIN_WIDTH), height + insets.top + insets.bottom)
     }
 

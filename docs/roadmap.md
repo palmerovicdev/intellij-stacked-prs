@@ -74,6 +74,7 @@ hecha y el plugin salga al Marketplace (P40).
 | La página de un PR se abre en una pestaña del editor (una por PR), no en la ventana Stacks                                                              | `0.16.2`                |
 | Merge desde la página de un PR, y aprobaciones de *code owners* en su resumen                                                                           | `0.16.3`                |
 | Repetir un solo job y parar una ejecución; pilas que no se quedan sin seguir; gh-stack 0.3.0                                                              | `0.17.0`                |
+| La página de un PR abierta ya no frena el IDE, y al reabrirla se ve al momento lo último leído                                                            | `0.17.1`                |
 
 ---
 

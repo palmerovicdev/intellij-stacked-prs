@@ -255,6 +255,24 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         waitUntil("it loads") { onEdt { panel.isLoaded } }
     }
 
+    fun `test closing the tab and opening it again shows what was there while it reads`() {
+        val rules = gh.answerPage()
+        val first = loaded()
+        onEdt { Disposer.dispose(first) }
+        awaitQuiet()
+        rules.forEach { it.remove() }
+        val held = gh.respond(GhCommands.pullRequestOverview(github, 12), stdout = OverviewSamples.overview(title = "New title"), hold = true)
+        gh.answerPage()
+        val again = open()
+        assertTrue("before GitHub answers", onEdt { again.isLoaded })
+        val shown = texts(again)
+        for (text in listOf("API changes #12", "First comment", "Please rename this", "Maintainers", "Roadmap", "2 passed")) assertTrue("“$text” in $shown", text in shown)
+        assertTrue(onEdt { again.statusText }, onEdt { again.statusText }.contains("Reading it again"))
+        held.release()
+        waitUntil("what changed meanwhile comes") { "New title #12" in texts(again) }
+        assertFalse(onEdt { again.statusText }.contains("Reading it again"))
+    }
+
     fun `test projects the login cannot read say how to`() {
         gh.respond(GhCommands.pullRequestProjects(github, 12), exit = 1, stderr = "Your token has not been granted the required scopes")
         gh.answerPage()

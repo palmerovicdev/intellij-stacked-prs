@@ -94,6 +94,7 @@ cualquier momento.
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
   Ese lateral se pliega entero con *Details*, y *Activity* también por separado; se recuerda para los demás PRs.
   Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea.
+  Al cerrarla y volver a abrirla se ve al momento lo que tenía, mientras se lee de nuevo.
   Cada pestaña abierta vuelve a leer GitHub cada 30 segundos y al pulsar *Refresh*; lo que se está
   escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
   como enlaces, no se pueden subir archivos, y los proyectos y los issues enlazados se cambian en

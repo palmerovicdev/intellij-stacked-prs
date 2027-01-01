@@ -103,6 +103,13 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.17.1 &mdash; The IDE no longer slows down while a pull request page is open</h3>
+            <ul>
+              <li><b>The whole IDE was slow while the tab of a pull request was open</b>, even if nobody touched it:
+                painting its texts asked for a new layout, which painted them again, without end. Fixed.</li>
+              <li><b>Closing the tab of a pull request and opening it again</b> shows at once what it had, and reads
+                GitHub behind. It used to start from nothing.</li>
+            </ul>
             <h3>0.17.0 &mdash; Re-run one job, stop a run, and stacks that stay tracked</h3>
             <ul>
               <li><b>Checks.</b> <b>Re-run this job</b> runs again only one, whether it failed or not
