@@ -53,7 +53,7 @@ is approved, why did the rebase stop.
   pull requests GitHub can't merge as they are (**Conflicts**, **Behind**).
 - Hover a layer for its position in the stack, review, CI, files changed, labels and link.
   On top, a summary: `5 layers on main · 1 draft · 1 not published`.
-- Click a layer's **Checks** badge (or right-click it → **Checks…**) to see every check of
+- Click a layer's **Checks** badge (or right-click it → **Show Checks**) to see every check of
   its pull request as GitHub shows a run: the checks on the left (failed first, with who runs
   them and how long they took) and the selected one on the right. A GitHub Actions check lists
   the steps of its job (`gh run view <run> --json jobs`); click a step to open its own lines of
@@ -174,22 +174,23 @@ is approved, why did the rebase stop.
   the same changes its pull request shows. If the layer below moved on, it compares from
   their common commit, so new work below doesn't look as if the layer removed it.
 - **The page of a pull request has tabs**, as on GitHub: **Overview**, **Changes**, **Checks** and
-  **Threads**, each with its count. A tab reads nothing until it is opened. From a layer of the stack,
-  the last three open in windows.
-- **Review Changes and Comments…** shows the changes: the files on top, with their state, their lines
+  **Threads**, each with its count. A tab reads nothing until it is opened. A layer of the
+  stack opens the same page. The big button of **Overview** is the next step to merge it, and when there is none it says why.
+- **Show Pull Request Changes** shows the changes: the files on top, with their state, their lines
   and a filter, and the diff of the selected one, in one or two columns, whole or only what changes.
   **Viewed** marks a file on GitHub, with the same marks as the browser, and goes to the next one.
   Conversations are under their lines; click one to answer or resolve it there, and **Next
   conversation** goes through the unresolved ones. **Comment…**, or the **+** in the gutter, comments on a
   line or on the selected ones, and can suggest a change. GitHub takes comments only on the lines that
   change and the three around them.
-- **Add to Review** keeps a comment under its line until **Submit Review…** sends them all together. Until
+- **Add to Review** keeps a comment under its line until **Submit Review…** sends them all together, in a
+  window that lets you go on reading. Until
   then only you see it. If new commits move its lines it follows them, and if they are gone it says so.
 - **Right-click a card** in the Pull Requests tab to open it, review its changes and checks,
   **Merge…**, **Submit Review…**, check out its branch or its whole stack, edit title, labels,
   reviewers and assignees, copy its link or branch, or close it. A pull request in a stack merges
   with every one below it (`gh stack merge`). Merging and closing always confirm first.
-- **Copy Review Comments…** lists the review conversations of a pull request one by one,
+- **Show Review Threads** lists the review conversations of a pull request one by one,
   grouped by file, the unresolved ones first (filters for resolved, all, outdated and any text).
   The selected one shows its file and lines, the code it is on with the commented lines marked,
   and every comment as GitHub shows it (Markdown: bold, `code`, lists, quotes, links; an image is
@@ -313,7 +314,7 @@ It needs:
 | Mark Ready / Convert to Draft | `gh pr ready <url>` / `gh pr ready <url> --undo` |
 | Change Pull Request Base | `gh pr edit <url> --base <layer below>` |
 | Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
-| Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations, viewed marks and exact Git blobs (read only) |
+| Show Pull Request Changes | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations, viewed marks and exact Git blobs (read only) |
 | Viewed, in the changes | `gh api graphql --hostname <host> -f id=PR_ID -f path=FILE -f query=…markFileAsViewed…` (or `unmarkFileAsViewed`) |
 | Comment… on lines | `gh api --method POST repos/OWNER/REPO/pulls/<pr>/comments -f commit_id=… -f path=… -F line=… -f side=RIGHT -f body=…` (with `start_line` and `start_side` for several lines) |
 | Open Pull Request (Pull Requests tab) | the reads of the page of a pull request (read only) |
@@ -325,11 +326,11 @@ It needs:
 | Pull Requests tab | `gh api graphql -f owner=OWNER -f name=REPO -f query=…pullRequests…` (read only) |
 | Layers of a pull request's stack (**1/4**) | `gh api graphql --hostname <host> -f owner=OWNER -f name=REPO -F number=<pr> -f query=…stack…` (read only) |
 | Check out one of those layers | `git checkout <branch>`, or `gh pr checkout <url>` if the branch isn't local |
-| Copy Review Comments… | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (read only) |
+| Show Review Threads | `gh api graphql --hostname <host> --paginate --slurp -f owner=OWNER -f name=REPO -F number=<pr> -f query=…reviewThreads…` (read only) |
 | Resolve / Unresolve conversation | `gh api graphql --hostname <host> -f threadId=<thread> -f query=…resolveReviewThread…` (or `unresolveReviewThread`) |
 | Labels…, final layer | `gh pr edit <url> --add-label … --remove-label …` |
 | Edit Title and Description… | `gh pr view <url> --json body` (read only), then `gh pr edit <url> --title …` (with `--body …` if the description changed) |
-| Checks… (or the Checks badge) | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (read only) |
+| Show Checks (or the Checks badge) | `gh pr checks <pr> --repo OWNER/REPO --json name,state,bucket,link,workflow,description,startedAt,completedAt` (read only) |
 | Steps of a check | `gh run view <run> --repo OWNER/REPO --json jobs` (read only; GitHub Actions) |
 | Log of a step, Copy failure, copy a step | `gh run view --job <job> --repo OWNER/REPO --log` (read only; GitHub Actions) |
 | Re-run | `gh run rerun <run> --failed --repo OWNER/REPO` (GitHub Actions only) |

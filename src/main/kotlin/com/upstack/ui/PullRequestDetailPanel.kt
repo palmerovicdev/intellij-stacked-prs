@@ -14,8 +14,6 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.IdeFrame
 import com.intellij.ui.EditorNotificationPanel
-import com.intellij.ui.InlineBanner
-import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextArea
@@ -33,7 +31,11 @@ import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
+import com.upstack.gh.Environment
+import com.upstack.actions.StackFlows
+import com.upstack.stack.StackState
 import com.upstack.stack.CheckStatus
+import com.upstack.stack.NextStep
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.OverviewCheck
 import com.upstack.stack.OverviewChecks
@@ -93,7 +95,9 @@ internal interface PrPage : ConversationHost {
     fun editLabels()
     fun editMilestone()
     fun setDraft(draft: Boolean)
-    fun merge()
+    /** The step to merge it, and what it runs. */
+    fun take(step: NextStep)
+    fun commandsOf(step: NextStep): List<String>
     /** Shows or hides who only commented, here and at the side. */
     fun toggleOtherReviewers()
     fun close(comment: String)
@@ -177,7 +181,6 @@ internal class PullRequestDetailPanel(
     private val folded = SidePart.entries.filterTo(HashSet()) { PropertiesComponent.getInstance(project).getBoolean(FOLDED + it.name) }
 
     // What was accepted in a dialog and has not reached GitHub: it is there again when it is opened.
-    private var reviewDraft: ReviewDraft? = null
     override val edits: CommentEdits get() = writes.edits
     /** While the title and the description are written over. */
     internal var descriptionEditor: InlineEditor? = null
@@ -197,7 +200,7 @@ internal class PullRequestDetailPanel(
     private val composer = MarkdownComposer(message("page.compose.placeholder"), web)
     private val commentButton = JButton(message("page.comment"))
     private val closeButton = JButton()
-    private val bannerHolder = JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.empty(0, 12) }
+    private val banner = BannerSlot().apply { border = JBUI.Borders.empty(0, 12) }
     private val status = textLabel(message("page.loading")).apply { font = JBFont.small() }
     private val page: PagePanel
     private val tabs = JBTabbedPane()
@@ -212,8 +215,8 @@ internal class PullRequestDetailPanel(
     internal fun titleOf(tab: PageTab): String = tabs.getTitleAt(tab.ordinal)
     /** The view of [tab], once it has been opened. */
     internal fun viewOf(tab: PageTab): PageView? = views[tab]
-    internal var problem: String? = null
-        private set
+    /** What the banner says. */
+    internal val problem: String? get() = banner.text
     internal val composerArea: JBTextArea get() = composer.area
     internal fun replyArea(threadId: String): JBTextArea = writes.replyOf(threadId).area
     /** The conversations and comments listed, by id, in order. */
@@ -240,14 +243,16 @@ internal class PullRequestDetailPanel(
         page = PagePanel(top, sideSlot, bottom).apply { isVisible = false }
         val refresh = JButton(message("checks.refresh")).apply {
             showHelp(Help(message("help.page.refresh", (REFRESH_MILLIS / 1000).toString()), readCommands()))
-            addActionListener { reload(withProjects = true) }
+            addActionListener {
+                reload(withProjects = true)
+                views[tab]?.refreshAction?.takeIf { it.isEnabled }?.actionPerformed(null)
+            }
         }
-        add(JPanel(BorderLayout()).apply { add(headerSlot, BorderLayout.CENTER); add(bannerHolder, BorderLayout.SOUTH) }, BorderLayout.NORTH)
+        add(JPanel(BorderLayout()).apply { add(headerSlot, BorderLayout.CENTER); add(banner, BorderLayout.SOUTH) }, BorderLayout.NORTH)
         // Its scroll bar always there: coming and going it would change the width, and with it one column or two.
         val overviewTab = JPanel(BorderLayout()).apply {
             add(JBScrollPane(page, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER)
                 .apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
-            add(ends(status, refresh).apply { border = JBUI.Borders.empty(2, 12) }, BorderLayout.SOUTH)
         }
         tabs.tabComponentInsets = JBUI.emptyInsets()
         PageTab.entries.forEach { tab ->
@@ -256,6 +261,7 @@ internal class PullRequestDetailPanel(
         }
         tabs.addChangeListener { open(tab) }
         add(tabs, BorderLayout.CENTER)
+        add(ends(status, refresh).apply { border = JBUI.Borders.empty(2, 12) }, BorderLayout.SOUTH)
         memory.page(pr.url)?.let(::showRemembered)
         reload(withProjects = true)
         scope.launch {
@@ -323,12 +329,12 @@ internal class PullRequestDetailPanel(
             return
         }
         val view = when (tab) {
-            PageTab.CHANGES -> ReviewChangesPanel(project, target, file, inPage = true, ::submitReview) { thread ->
+            PageTab.CHANGES -> ReviewChangesPanel(project, target, file, ::submitReview) { thread ->
                 show(PageTab.THREADS)
                 thread?.let { (views[PageTab.THREADS] as? ReviewCommentsPanel)?.showThread(it.id) }
             }
-            PageTab.CHECKS -> ChecksPanel(project, target, inPage = true, known = checks?.map { it.check })
-            else -> ReviewCommentsPanel(project, target, inPage = true, known = threads) { show(PageTab.CHANGES, it) }
+            PageTab.CHECKS -> ChecksPanel(project, target, known = checks?.map { it.check })
+            else -> ReviewCommentsPanel(project, target, known = threads) { show(PageTab.CHANGES, it) }
         }
         views[tab] = view
         Disposer.register(this, view)
@@ -411,7 +417,10 @@ internal class PullRequestDetailPanel(
                     val projectsResult = readProjects?.await()
                     if (version != generation) return@withTimeout
                     when (read) {
-                        is OverviewRead.Success -> overview = read.overview
+                        is OverviewRead.Success -> {
+                            if (overview?.state == PullRequestState.OPEN && read.overview.state == PullRequestState.MERGED) offerAfterMerge(read.overview)
+                            overview = read.overview
+                        }
                         is OverviewRead.Failure -> problems += read.message
                     }
                     val parsed = OverviewChecks.parse(checksResult.stdout)
@@ -444,6 +453,7 @@ internal class PullRequestDetailPanel(
             else message("page.failed", problems.first().lineSequence().first())
             status.toolTipText = if (problems.isEmpty()) null else Help(problems.joinToString("\n")).html
             status.icon = if (problems.isEmpty()) null else AllIcons.General.Warning
+            if (problems.any { "gh auth login" in it }) offerLogIn()
             afterRead.toList().also { afterRead.clear() }.forEach { it() }
             render()
             feedViews()
@@ -547,10 +557,8 @@ internal class PullRequestDetailPanel(
             val current = openPullRequest(read)
             about.add(Chip.stack(position).apply {
                 stackHelp(current)?.let { showHelp(it) }
-                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-                addMouseListener(object : java.awt.event.MouseAdapter() {
-                    override fun mouseClicked(e: java.awt.event.MouseEvent) = showStack(current, e)
-                })
+                accessibleContext.accessibleName = message("prs.stack.layers")
+                onPress { showStack(current, this) }
             })
         }
         about.add(textLabel(author, avatar(author)))
@@ -578,10 +586,10 @@ internal class PullRequestDetailPanel(
         Notifier.info(project, message("page.branch.copied", name))
     }
 
-    private fun showStack(current: OpenPullRequest, event: java.awt.event.MouseEvent) {
+    private fun showStack(current: OpenPullRequest, under: JComponent) {
         val repository = service.repositoryFor(openedWith.github) ?: return
         StackNavigator(current, { PrFlows.checkoutLayer(project, repository, it) }, { PrFlows.checkoutLayerCommand(repository, it) }, memory, runGh)
-            .popup(openedWith.github).show(RelativePoint(event))
+            .popup(openedWith.github).showUnderneathOf(under)
     }
 
     private fun description(read: PullRequestOverview): JComponent {
@@ -626,7 +634,7 @@ internal class PullRequestDetailPanel(
         val written = composer.text.isNotBlank()
         val free = !writes.isBusy(COMMENT) && !writes.isBusy(PrPage.STATE)
         commentButton.isEnabled = written && free
-        commentButton.showHelp(Help(message("help.page.comment"), listOf(Help.gh(GhCommands.commentOnPr(read.url, "BODY")))))
+        commentButton.showHelp(Help(message("help.page.comment"), listOf(Help.gh(GhCommands.commentOnPr(read.url, "BODY"))), if (free && !written) message("off.nothing.written") else null))
         composer.area.isEditable = free
         val open = read.state == PullRequestState.OPEN
         closeButton.isVisible = if (open) read.canClose else read.state == PullRequestState.CLOSED && read.canReopen
@@ -677,14 +685,21 @@ internal class PullRequestDetailPanel(
     /** What is not in a card can be asked again as soon as GitHub answers. */
     private fun write(key: String, title: String, args: List<String>, done: () -> Unit = {}) = writes.write(key, title, args, holds = false, done = done)
 
-    private fun showProblem(text: String?) {
-        problem = text
-        bannerHolder.removeAll()
-        if (text != null) bannerHolder.add(InlineBanner(text, EditorNotificationPanel.Status.Error).showCloseButton(false).apply {
-            addAction(message("comments.banner.dismiss"), null) { showProblem(null) }
-        })
-        bannerHolder.revalidate()
-        bannerHolder.repaint()
+    private fun showProblem(text: String?) = if (text == null) banner.clear() else banner.show(text, EditorNotificationPanel.Status.Error)
+
+    /** Without a session nothing can be read: what fixes it is to log in, not the error of gh. */
+    private fun offerLogIn() {
+        val host = Environment.loginHost(openedWith.github)
+        banner.show(message("error.signed.out", host), EditorNotificationPanel.Status.Warning,
+            BannerSlot.Option(message("action.log.in")) { if (StackFlows.logIn(project, host)) reload(withProjects = true) })
+    }
+
+    /** It was merged while the page was open: what is left is to bring it here. */
+    private fun offerAfterMerge(read: PullRequestOverview) {
+        val stack = service.state.value as? StackState.Loaded
+        val here = stack?.takeIf { it.repo.github == openedWith.github && it.snapshot.layers.any { layer -> layer.pr?.number == read.number } }
+        val options = listOfNotNull(here?.let { BannerSlot.Option(message("action.Upstack.Sync.text")) { StackFlows.sync(project) } })
+        banner.show(message("page.banner.merged", read.base), EditorNotificationPanel.Status.Info, *options.toTypedArray())
     }
 
     private fun operation(key: String): String = message("op.page.$key", openedWith.number.toString())
@@ -716,16 +731,17 @@ internal class PullRequestDetailPanel(
 
     private fun submitReview() {
         val read = overview ?: return
-        // Not two dialogs for a double click: with comments that wait it takes a moment to open.
-        if (writes.isBusy(REVIEW) || !picking.add(REVIEW)) return
+        if (writes.isBusy(REVIEW)) return
+        // One window for each pull request: asked again, it comes to the front.
         scope.launch {
-            val review = ListPrFlows.askReview(project, target, read, reviewDraft) ?: return@launch
-            reviewDraft = review.draft
+            val review = ListPrFlows.askReview(project, target, read) ?: return@launch
             write(REVIEW, operation("review"), review.args) {
-                reviewDraft = null
                 review.sent(project, target)
+                // From another tab what comes next is not seen.
+                val options = if (tab == PageTab.OVERVIEW) emptyList() else listOf(BannerSlot.Option(message("page.banner.overview")) { show(PageTab.OVERVIEW) })
+                banner.show(message("page.banner.reviewed"), EditorNotificationPanel.Status.Info, *options.toTypedArray())
             }
-        }.invokeOnCompletion { picking -= REVIEW }
+        }
     }
 
     override fun editReviewers() {
@@ -768,7 +784,35 @@ internal class PullRequestDetailPanel(
 
     override fun setDraft(draft: Boolean) = PrFlows.setDraft(project, target, draft)
 
-    override fun merge() {
+    override fun take(step: NextStep) = when (step) {
+        NextStep.MERGE -> merge()
+        NextStep.MARK_READY -> setDraft(false)
+        NextStep.SEE_CHECKS -> show(PageTab.CHECKS)
+        NextStep.SEE_THREADS -> show(PageTab.THREADS)
+        NextStep.ASK_REVIEW -> editReviewers()
+        NextStep.REVIEW -> submitReview()
+        NextStep.UPDATE_BRANCH -> write(PrPage.STATE, operation("update"), GhCommands.updateBranch(openedWith.url))
+        NextStep.CHECK_OUT -> checkOut()
+    }
+
+    override fun commandsOf(step: NextStep): List<String> = when (step) {
+        NextStep.MERGE -> emptyList()
+        NextStep.MARK_READY -> listOf(Help.gh(GhCommands.markReady(openedWith.url)))
+        NextStep.SEE_CHECKS -> commandsOf(PageTab.CHECKS)
+        NextStep.SEE_THREADS -> commandsOf(PageTab.THREADS)
+        NextStep.ASK_REVIEW -> listOf(Help.gh(GhCommands.editReviewers(openedWith.url, listOf("LOGIN"), emptyList())))
+        NextStep.REVIEW -> listOf("gh pr review ${openedWith.url} --approve | --request-changes | --comment --body BODY")
+        NextStep.UPDATE_BRANCH -> listOf(Help.gh(GhCommands.updateBranch(openedWith.url)))
+        NextStep.CHECK_OUT -> target.listPr?.let { pr -> service.repositoryFor(openedWith.github)?.let { listOf(PrFlows.checkoutLayerCommand(it, pr)) } }.orEmpty()
+    }
+
+    private fun checkOut() {
+        val repository = service.repositoryFor(openedWith.github)
+            ?: return showProblem(message("checkout.no.repository", openedWith.github.cliName))
+        PrFlows.checkoutLayer(project, repository, target.listPr ?: return)
+    }
+
+    private fun merge() {
         // Not two windows for a double click: the first one takes a moment to open.
         if (mergeJob?.isActive != true) mergeJob = ListPrFlows.merge(project, target)
     }

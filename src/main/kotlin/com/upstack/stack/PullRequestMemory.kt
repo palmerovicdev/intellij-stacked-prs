@@ -4,7 +4,11 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import com.upstack.gh.GhResult
+import com.upstack.gh.ReviewVerdict
 import java.time.Instant
+
+/** A review that did not reach GitHub. */
+class ReviewDraft(val verdict: ReviewVerdict, val text: String)
 
 /**
  * What the page of each pull request read last, while the project is open: closing its tab and opening it again
@@ -28,6 +32,15 @@ class PullRequestMemory {
     private val files = Latest<String>(FILES)
     private val logs = Latest<GhResult>(LOGS)
     private val stacks = Latest<PullRequestStack>(PAGES)
+
+    private val drafts = HashMap<String, ReviewDraft>()
+
+    /** The review of [url] that was being written: closing its window, or GitHub refusing it, does not lose it. */
+    @Synchronized
+    fun draft(url: String): ReviewDraft? = drafts[url]
+
+    @Synchronized
+    fun keep(url: String, draft: ReviewDraft?) { if (draft == null) drafts -= url else drafts[url] = draft }
 
     @Synchronized
     fun page(url: String): Page? = pages[url]

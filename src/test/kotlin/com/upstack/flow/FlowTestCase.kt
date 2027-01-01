@@ -15,6 +15,8 @@ import com.intellij.testFramework.EdtTestUtil
 import com.intellij.testFramework.HeavyPlatformTestCase
 import com.intellij.testFramework.LoggedErrorProcessor
 import com.intellij.ui.UiInterceptors
+import com.intellij.openapi.util.Disposer
+import com.upstack.ui.PullRequestDetailPanel
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.GitHubRepo
 import com.upstack.actions.PrTarget
@@ -272,14 +274,28 @@ abstract class FlowTestCase : HeavyPlatformTestCase() {
      * FileEditorManager.getInstance as a static call: Kotlin compiled against 2026.3 resolves the Companion,
      * which 2026.2 does not have. The static method exists in both.
      */
-    /** The target of [pr] outside the Pull Requests list: its checks, changes and conversations open in windows. */
-    internal fun inWindow(pr: OpenPullRequest) = PrTarget(
+    /** The target of [pr] outside the Pull Requests list. */
+    internal fun offList(pr: OpenPullRequest) = PrTarget(
         pr.url, pr.number, requireNotNull(GitHubRepo.fromPullRequestUrl(pr.url)), null, null, pr.details, pr.head, pr.title, pr.base,
     )
 
     /** The answer with the texts of several files, asked at once. */
     protected fun blobs(vararg texts: String): String = """{"data":{"repository":{${texts.withIndex().joinToString(",") { (at, text) ->
         "\"f$at\":{\"__typename\":\"Blob\",\"isBinary\":false,\"isTruncated\":false,\"text\":\"$text\"}" }}}}}"""
+
+    /** Waits for the page of #12 in the editor, and closes it at the end. */
+    internal fun inItsPage(check: (PullRequestDetailPanel) -> Unit) {
+        val editors = editorManager()
+        waitUntil({ "its page opens: ${onEdt { editors.openFiles.map { it.name } }}" }) { onEdt { editors.openFiles.any { it.name == "#12" } } }
+        val file = onEdt { editors.openFiles.single { it.name == "#12" } }
+        val panel = onEdt { editors.getEditors(file).single().component as PullRequestDetailPanel }
+        waitUntil("the page is read") { onEdt { panel.isLoaded } }
+        assertEquals("its tab is selected", file, onEdt { editors.selectedFiles.single() })
+        check(panel)
+        awaitQuiet()
+        onEdt { editors.closeFile(file) }
+        waitUntil("the page is disposed with its tab") { onEdt { Disposer.isDisposed(panel) } }
+    }
 
     protected fun editorManager(): FileEditorManager =
         FileEditorManager::class.java.getMethod("getInstance", Project::class.java).invoke(null, project) as FileEditorManager

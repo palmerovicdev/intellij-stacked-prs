@@ -44,6 +44,7 @@ internal class FilterChip<T : Any>(
         isOpaque = false
         font = UIUtil.getLabelFont()
         isFocusable = true
+        followFocus()
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
@@ -137,6 +138,7 @@ internal class FilterChip<T : Any>(
         x += metrics.stringWidth(text) + JBUI.scale(GAP)
         val chevron = AllIcons.General.ChevronDown
         chevron.paintIcon(this, g, x, (height - chevron.iconHeight) / 2)
+        paintFocus(g)
     }
 
     private fun toggle() {

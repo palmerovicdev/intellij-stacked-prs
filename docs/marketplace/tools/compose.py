@@ -459,9 +459,12 @@ def _():
     s = min((H - 2 * 40) / h, 700 / w)
     top = (H - h * s) / 2
     right = M + w * s + 44
-    return header_side("Review the<br>changes here", "Comments wait under their lines until you submit your review. Mark "
-                       "files as viewed, and answer each conversation in its place.", right, W - M - right, 190) + \
-        shot("29-page-waiting", x, y, w, h, s=s, left=M, top=top)
+    col = W - M - right
+    dw, dh = size("32-submit-review")
+    return header_side("Review the<br>changes here", "Comments wait under their lines. Write your review with the code "
+                       "in sight and send it all together.", right, col, 96) + \
+        shot("29-page-waiting", x, y, w, h, s=s, left=M, top=top) + \
+        dialog("32-submit-review", "Submit Review of #482", min(1.0, col / dw), right, 350)
 
 
 if __name__ == "__main__":

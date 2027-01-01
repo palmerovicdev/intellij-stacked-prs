@@ -2,6 +2,7 @@ package com.upstack.ui
 
 import com.intellij.icons.AllIcons
 import com.intellij.ide.DataManager
+import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.application.ModalityState
@@ -25,6 +26,7 @@ import com.intellij.ui.ListSpeedSearch
 import com.intellij.ui.PopupHandler
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SearchTextField
+import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.panels.HorizontalLayout
@@ -33,6 +35,8 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.actions.PrFlows
+import com.upstack.actions.StackFlows
+import com.upstack.gh.Environment
 import com.upstack.gh.GhAnswers
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
@@ -118,6 +122,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private var load: Job? = null
     private var nextCursor: String? = null
     private var loadedPages = 0
+    /** Why the last read failed; null while it reads and when it did not. */
+    private var problem: String? = null
     private var lastRead = System.nanoTime()
     /** A pull request changed while the list was not on screen: however recent, it is read again. */
     private var outOfDate = false
@@ -146,7 +152,9 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val refresh = object : JButton(AllIcons.Actions.Refresh) {
             override fun getPreferredSize(): Dimension = Dimension(icon.iconWidth + JBUI.scale(8), icon.iconHeight + JBUI.scale(8))
             override fun getMaximumSize(): Dimension = preferredSize
+            override fun paintComponent(g: java.awt.Graphics) { super.paintComponent(g); paintFocus(g) }
         }.apply {
+            followFocus()
             toolTipText = message("prs.refresh")
             accessibleContext.accessibleName = message("prs.refresh")
             isOpaque = false
@@ -162,7 +170,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
             override fun textChanged(e: DocumentEvent) = filterRows()
         })
         StatusFilter.entries.forEach(statusFilter::addItem)
-        statusFilter.addActionListener { refresh(clear = true) }
+        kept<StatusFilter>("status")?.let { statusFilter.selectedItem = it }
+        statusFilter.addActionListener { remember("status", statusFilter.selectedItem); refresh(clear = true) }
         authors.addItem(message("prs.author.all"))
         authors.addActionListener { if (!fillingAuthors) filterRows() }
         labels.addItem(LabelOption(null))
@@ -171,9 +180,11 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         assignees.addItem(AssigneeOption(unassigned = true))
         assignees.addActionListener { if (!fillingAssignees) filterRows() }
         SortOrder.entries.forEach(sortOrder::addItem)
-        sortOrder.addActionListener { filterRows() }
+        kept<SortOrder>("sort")?.let { sortOrder.selectedItem = it }
+        sortOrder.addActionListener { remember("sort", sortOrder.selectedItem); filterRows() }
         ReviewFilter.entries.forEach(reviewFilter::addItem)
-        reviewFilter.addActionListener { filterRows() }
+        kept<ReviewFilter>("review")?.let { reviewFilter.selectedItem = it }
+        reviewFilter.addActionListener { remember("review", reviewFilter.selectedItem); filterRows() }
         // The search field with Refresh beside it, as the lists of IntelliJ have their toolbar.
         val searchRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             border = JBUI.Borders.empty(6, 6, 2, 6)
@@ -222,7 +233,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 if (event.clickCount != 1 || !SwingUtilities.isLeftMouseButton(event)) return
                 list.reviewCommentsAt(event.point)?.let { pr ->
                     list.setSelectedValue(pr, false)
-                    currentTarget()?.let { PrFlows.showReviewComments(project, it) }
+                    currentTarget()?.let { PrFlows.showPage(project, it, PageTab.THREADS) }
                     event.consume()
                     return
                 }
@@ -234,7 +245,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 }
                 val pr = list.checksAt(event.point) ?: return
                 list.setSelectedValue(pr, false)
-                currentTarget()?.let { PrFlows.showChecks(project, it) }
+                currentTarget()?.let { PrFlows.showPage(project, it, PageTab.CHECKS) }
                 event.consume()
             }
         })
@@ -314,7 +325,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         val filtered = allPrs.filter { pr ->
             (author == null || pr.author?.equals(author, ignoreCase = true) == true) &&
                 (label == null || pr.details?.hasLabel(label) == true) &&
-                (review == ReviewFilter.ALL || pr.details?.review == review.decision) &&
+                (review == ReviewFilter.ALL || (if (review == ReviewFilter.MINE) pr.waitsForMe else pr.details?.review == review.decision)) &&
                 (assignee == null || when {
                     assignee.unassigned -> assigneesByPr[pr.number].isNullOrEmpty()
                     assignee.name != null -> assigneesByPr[pr.number].orEmpty().any { it.equals(assignee.name, ignoreCase = true) }
@@ -330,8 +341,42 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         }
         model.replaceAll(ordered)
         ordered.firstOrNull { it.url == selectedUrl }?.let { list.setSelectedValue(it, false) }
-        list.emptyText.text = if (query.isEmpty() && author == null && label == null && assignee?.name == null && assignee?.unassigned != true && review == ReviewFilter.ALL) "" else message("prs.search.empty")
+        val filters = query.isNotEmpty() || author != null || label != null || assignee?.name != null || assignee?.unassigned == true || review != ReviewFilter.ALL
+        if (filters && allPrs.isNotEmpty()) showEmpty(message("prs.search.empty"), message("prs.filters.clear")) { clearFilters() }
+        else if (problem == null) showEmpty("")
     }
+
+    /** What the list says when it is empty, and what can be done about it. */
+    private fun showEmpty(text: String, link: String? = null, run: () -> Unit = {}) {
+        list.emptyText.clear()
+        list.emptyText.text = text
+        if (link != null) list.emptyText.appendSecondaryText(link, SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES) { run() }
+    }
+
+    internal fun clearFilters() {
+        search.text = ""
+        listOf(authors, labels, assignees, reviewFilter).forEach { if (it.itemCount > 0) it.selectedIndex = 0 }
+        filterRows()
+    }
+
+    /** It could not be read: says so where the rows go if there are none, with what can fix it. */
+    private fun failed(text: String) {
+        problem = text
+        status.text = text
+        status.toolTipText = Help(text).html
+        val host = shownGithub
+        if ("gh auth login" in text && host != null) {
+            val name = Environment.loginHost(host)
+            status.text = message("error.signed.out", name)
+            showEmpty(message("error.signed.out", name), message("action.log.in")) { if (StackFlows.logIn(project, name)) refresh() }
+        } else showEmpty(text.lineSequence().first(), message("prs.again")) { refresh() }
+    }
+
+    /** What was chosen last time in this project: who, label and assignee are of a repository, and are not kept. */
+    private fun remember(key: String, choice: Enum<*>?) = PropertiesComponent.getInstance(project).setValue(KEPT + key, choice?.name)
+
+    private inline fun <reified T : Enum<T>> kept(key: String): T? =
+        PropertiesComponent.getInstance(project).getValue(KEPT + key)?.let { name -> enumValues<T>().firstOrNull { it.name == name } }
 
     private fun updateAuthors(reset: Boolean = false) {
         val selected = authors.selectedItem?.takeUnless { reset || authors.selectedIndex == 0 }
@@ -411,6 +456,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
 
     private enum class ReviewFilter(private val textKey: String, val decision: ReviewDecision?, val icon: Icon) {
         ALL("prs.review.all", null, AllIcons.General.Filter),
+        /** They asked who is signed in, and they have not answered yet. */
+        MINE("prs.review.mine", null, AllIcons.General.User),
         APPROVED("prs.review.approved", ReviewDecision.APPROVED, DotsIcon(StackColors.READY)),
         CHANGES_REQUESTED("prs.review.changes", ReviewDecision.CHANGES_REQUESTED, DotsIcon(StackColors.CLOSED)),
         REVIEW_REQUIRED("prs.review.required", ReviewDecision.REVIEW_REQUIRED, DotsIcon(StackColors.DRAFT));
@@ -467,7 +514,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
             updateAuthors(reset = true)
             updateLabels(reset = true)
             updateAssignees(reset = true)
-            reviewFilter.selectedIndex = 0
+            // The first list keeps the one chosen the last time.
+            if (clear || shownRoot != null) reviewFilter.selectedIndex = 0
         }
         shownRoot = root
         shownGithub = github
@@ -532,7 +580,9 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
 
     private fun fetch(repository: GitRepository, github: GitHubRepo, after: String?, pages: Int = 1) {
         outOfDate = false
+        problem = null
         status.text = message("prs.loading")
+        status.toolTipText = null
         loadMoreButton.isEnabled = false
         lastRead = System.nanoTime()
         val filter = statusFilter.selectedItem ?: StatusFilter.OPEN
@@ -570,14 +620,14 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                     (failure ?: OpenPullRequestRead.Success(prs, assignees, cursor)) to count
                 }
             } catch (_: GhNotFoundException) {
-                status.text = message("state.gh.missing")
+                failed(message("state.gh.missing"))
                 updateLoadMore()
                 lastRead = System.nanoTime()
                 return@launch
             }
             lastRead = System.nanoTime()
             if (result is OpenPullRequestRead.Failure) {
-                status.text = if (result.invalid) message("prs.invalid") else message("prs.failed", result.message)
+                failed(if (result.invalid) message("prs.invalid") else message("prs.failed", result.message))
                 updateLoadMore()
                 return@launch
             }
@@ -629,4 +679,8 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     override fun dispose() = scope.cancel()
+
+    private companion object {
+        const val KEPT = "upstack.prs."
+    }
 }

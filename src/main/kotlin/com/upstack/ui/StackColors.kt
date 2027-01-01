@@ -99,6 +99,7 @@ internal class Chip(text: String, fg: Color, private val fill: Color, private va
             g2.dispose()
         }
         super.paintComponent(g)
+        paintFocus(g)
     }
 
     companion object {

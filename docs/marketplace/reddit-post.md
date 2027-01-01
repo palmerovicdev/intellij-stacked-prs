@@ -25,7 +25,7 @@ Here's everything it does. It's a long list, sorry 😅
 - A **Pull Requests** tab with every PR of the repo as a card: review, CI, conflicts, size, labels and review conversations. Search, filters and sorting included.
 - A PR that's in a stack shows **1/4**, like on GitHub. Click it to see all the layers and check out any of them, **even if you don't have that stack locally**. Great for reviewing someone else's.
 - Double-click a PR and you get **its GitHub page in an editor tab**: what it still needs to merge, checks, description, every comment and review conversation, reviewers, labels… Comment, reply, resolve, approve, merge or close it right there. It refreshes every 30 seconds and never touches what you're typing.
-- **Copy Review Comments…**: the conversations one by one, with their code, to resolve them or copy them as Markdown into your assistant.
+- **Show Review Threads**: the conversations one by one, with their code, to resolve them or copy them as Markdown into your assistant.
 - **Checks**: click the badge to see each step of a GitHub Actions job with its log, copy the failure, re-run everything that failed or **just that job**, or stop the run.
 - **Right-click a PR** to review, edit, check out or **merge** it. In a stack, the window shows which ones go in with it.
 

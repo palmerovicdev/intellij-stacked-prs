@@ -103,6 +103,16 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.22.0 &mdash; The next step, always in sight</h3>
+            <ul>
+              <li><b>The big button of a pull request is what comes next:</b> mark it ready, see the failed check or the open threads, ask for a review or submit yours, update the branch, check it out or merge.</li>
+              <li><b>Whatever is off says why</b>, in menus and buttons.</li>
+              <li><b>A layer of the stack opens the page of its pull request</b>, with its checks, changes and threads. No more separate windows.</li>
+              <li><b>Submit Review&hellip; no longer covers the code:</b> keep reading and commenting while it is open. Close it and your text is still there while the project is open.</li>
+              <li><b>Waiting for my review</b> is a filter of the list, and the status, order and review filters are remembered.</li>
+              <li>When the list fails or is empty, the way out is right there: try again, clear the filters or log in.</li>
+              <li>One <i>Refresh</i> for the whole page, and everything you can click answers the keyboard and shows its focus.</li>
+            </ul>
             <h3>0.21.0 &mdash; One way to do each thing</h3>
             <ul>
               <li><b>People, teams, milestones and labels are picked the same way:</b> search, move with the arrows and mark with Enter or Space. What is added and taken out is always shown before applying.</li>

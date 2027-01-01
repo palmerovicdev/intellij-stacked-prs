@@ -58,6 +58,12 @@ internal class PrTarget(
 ) {
     val details: PrDetails? get() = selection?.details ?: listDetails
 
+    /** What its page starts with: all the list knows or, from a layer or the native menus, what there is until it is read. */
+    val page: OpenPullRequest get() = listPr ?: OpenPullRequest(
+        number, details?.title ?: listTitle ?: "", url, listBranch ?: selection?.layer?.branch ?: "", listBase ?: details?.baseRef ?: "",
+        details?.isDraft ?: false, details = details,
+    )
+
     companion object {
         fun fromPullRequest(pr: OpenPullRequest): PrTarget? {
             val github = GitHubRepo.fromPullRequestUrl(pr.url) ?: return null

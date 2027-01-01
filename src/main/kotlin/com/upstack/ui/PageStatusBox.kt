@@ -12,6 +12,7 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.mergePrHelp
 import com.upstack.stack.CheckStatus
 import com.upstack.stack.MergeStatus
+import com.upstack.stack.NextStep
 import com.upstack.stack.OverviewCheck
 import com.upstack.stack.PrReviewer
 import com.upstack.stack.PullRequestOverview
@@ -24,22 +25,16 @@ import java.awt.BasicStroke
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
-import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.GridBagLayout
 import java.awt.GridLayout
-import java.awt.event.KeyEvent
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
 import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
-import javax.swing.KeyStroke
 import javax.swing.ScrollPaneConstants
-import javax.swing.SwingUtilities
 
 /** What the box at the top of the page opens under its tiles. */
 internal enum class StatusPart { CHECKS, COMMENTS, APPROVALS }
@@ -78,7 +73,7 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
             add(text, BorderLayout.CENTER)
             if (data.pr.state == PullRequestState.OPEN) {
                 // In the middle of the height and as tall as a button is.
-                add(JPanel(GridBagLayout()).apply { isOpaque = false; add(mergeButton(status, data.pr)) }, BorderLayout.EAST)
+                add(JPanel(GridBagLayout()).apply { isOpaque = false; add(stepButton(status, data)) }, BorderLayout.EAST)
             }
         }
         val tiles = JPanel(GridLayout(1, 3)).apply {
@@ -98,12 +93,19 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
         })
     }
 
-    /** Off while something stops the merge, with what it is. Auto-merge is in the menu of the list. */
-    private fun mergeButton(status: MergeStatus, pr: PullRequestOverview): JButton = JButton(message("page.merge.button")).apply {
-        // While GitHub has not said, the window reads it again before merging.
-        isEnabled = status == MergeStatus.READY || status == MergeStatus.UNKNOWN
-        showHelp(if (isEnabled) mergePrHelp(page.target) else Help(message("page.merge.${status.name.lowercase()}.detail", pr.base)))
-        addActionListener { page.merge() }
+    /** The next step to merge it; with none from here, the merge, off and with what stops it. Auto-merge is in the menu of the list. */
+    private fun stepButton(status: MergeStatus, data: Data): JButton {
+        val step = NextStep.of(status, data.pr, data.threads)
+        return JButton(message("page.step.${(step ?: NextStep.MERGE).name.lowercase()}")).apply {
+            isEnabled = step != null
+            showHelp(when (step) {
+                null -> Help(mergePrHelp(page.target).text, off = message("page.merge.${status.name.lowercase()}.detail", data.pr.base))
+                // While GitHub has not said whether it can, the window reads it again before merging.
+                NextStep.MERGE -> mergePrHelp(page.target)
+                else -> Help(message("help.page.step.${step.name.lowercase()}"), page.commandsOf(step))
+            })
+            addActionListener { step?.let(page::take) }
+        }
     }
 
     // ---------------------------------------------------------------- tiles
@@ -159,8 +161,6 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
         JPanel(BorderLayout(0, JBUI.scale(6))) {
         init {
             isOpaque = false
-            isFocusable = true
-            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             val selected = open == part
             // One strip: lines between the tiles, and none under the open one, which goes on in its list.
             border = javax.swing.BorderFactory.createCompoundBorder(
@@ -172,18 +172,15 @@ internal class PageStatusBox(private val page: PrPage, private val onOpen: (Stat
             add(Bar(segments), BorderLayout.SOUTH)
             getAccessibleContext().accessibleName = "$title, $detail"
             showHelp(Help(message("help.page.tile.${part.name.lowercase()}")))
-            addMouseListener(object : MouseAdapter() {
-                override fun mouseClicked(e: MouseEvent) { if (SwingUtilities.isLeftMouseButton(e)) toggle() }
-            })
-            for (key in listOf(KeyEvent.VK_SPACE, KeyEvent.VK_ENTER)) {
-                registerKeyboardAction({ toggle() }, KeyStroke.getKeyStroke(key, 0), WHEN_FOCUSED)
-            }
+            onPress(::toggle)
         }
 
         override fun paintComponent(g: Graphics) {
-            if (open == part) return
-            g.color = JBUI.CurrentTheme.ActionButton.hoverBackground()
-            g.fillRect(0, 0, width, height)
+            if (open != part) {
+                g.color = JBUI.CurrentTheme.ActionButton.hoverBackground()
+                g.fillRect(0, 0, width, height)
+            }
+            paintFocus(g)
         }
 
         fun toggle() = onOpen(part.takeIf { it != open })

@@ -3,6 +3,24 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.22.0 — Siempre se ve el siguiente paso
+
+- **El botón grande de un PR es lo que toca hacer**: marcarlo como listo, ver el check que falla, ver las
+  conversaciones, pedir o enviar una revisión, actualizar la rama, pasar a ella o fusionar.
+- **Todo lo apagado dice por qué lo está**, en los menús y en los botones.
+- **Desde una capa de la pila se abre la página de su PR**, con sus checks, sus cambios y sus conversaciones. Ya no hay
+  ventanas sueltas. En el menú: *Open Pull Request*, *Show Checks*, *Show Pull Request Changes* y *Show Review Threads*.
+- **Enviar una revisión no tapa el código.** *Submit Review…* se queda abierta mientras lees y comentas, y se lleva lo que
+  añadas. Si la cierras, lo escrito sigue ahí mientras el proyecto esté abierto.
+- **Waiting for my review**: un filtro con los PRs que esperan tu revisión. El estado, el orden y el filtro de revisión se
+  recuerdan en cada proyecto.
+- Si la lista falla o los filtros no dejan nada, ahí mismo está cómo arreglarlo: *Try again*, *Clear the filters* o
+  *Log In…*. La página también ofrece iniciar sesión.
+- Tras enviar una revisión, o si fusionan el PR con su página abierta, un aviso ofrece lo siguiente.
+- Un solo *Refresh* para toda la página, abajo, y las flechas de archivo junto a su nombre.
+- **Con el teclado**: lo que se pulsa responde a Intro y Espacio y se ve dónde está el foco. En la pila, las flechas
+  derecha e izquierda despliegan y pliegan una capa.
+
 ## 0.21.0 — La misma pieza en todas partes
 
 Sobre todo por dentro: lo que estaba escrito dos o tres veces queda en un solo sitio, como base de lo que viene.

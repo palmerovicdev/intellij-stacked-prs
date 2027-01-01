@@ -46,15 +46,11 @@ import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
-import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.Point
 import java.awt.Rectangle
 import java.awt.event.ActionEvent
-import java.awt.event.KeyEvent
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
 import javax.swing.Action
 import javax.swing.Icon
 import javax.swing.JComponent
@@ -62,12 +58,10 @@ import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
 import javax.swing.JTextPane
-import javax.swing.KeyStroke
 import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.ScrollPaneConstants
 import javax.swing.SwingConstants
-import javax.swing.SwingUtilities
 import javax.swing.text.AttributeSet
 import javax.swing.text.SimpleAttributeSet
 import javax.swing.text.StyleConstants
@@ -89,8 +83,7 @@ import javax.swing.text.StyleConstants
 internal class ChecksPanel(
     private val project: Project,
     private val target: PrTarget,
-    /** In the page of the pull request: its title is over it, and what the page read is where it starts. */
-    private val inPage: Boolean = false,
+    /** What the page read, which is where it starts. */
     known: List<PrCheck>? = null,
 ) : PageView() {
 
@@ -101,7 +94,6 @@ internal class ChecksPanel(
     private val number = target.number.toString()
     private val prTitle = target.details?.title?.takeIf { it.isNotBlank() }
 
-    private val header = WrappingText(listOfNotNull("#$number", prTitle).joinToString(" · "))
     private val statusIcon = JLabel().apply { verticalAlignment = SwingConstants.TOP }
     private val statusText = WrappingText(textFont = JBFont.small(), textColor = NamedColorUtil.getInactiveTextColor())
     private val model = CollectionListModel<PrCheck>()
@@ -206,7 +198,6 @@ internal class ChecksPanel(
         }
         val top = JPanel(VerticalLayout(JBUI.scale(4))).apply {
             isOpaque = false
-            if (!inPage) add(header)
             add(status)
         }
         list.apply {
@@ -224,7 +215,6 @@ internal class ChecksPanel(
         val splitter = OnePixelSplitter(false, "Upstack.Checks.Splitter", LIST_PROPORTION).apply {
             firstComponent = JBScrollPane(list).apply { border = JBUI.Borders.empty() }
             secondComponent = scroll
-            preferredSize = JBUI.size(WIDTH, HEIGHT)
             border = IdeBorderFactory.createBorder()
         }
         layout = BorderLayout(0, JBUI.scale(8))
@@ -859,8 +849,6 @@ internal class ChecksPanel(
             )
             isOpaque = isOpen
             if (isOpen) background = JBUI.CurrentTheme.List.Hover.background(true)
-            isFocusable = true
-            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             getAccessibleContext().accessibleName = step.name
             val icons = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
                 isOpaque = false
@@ -876,18 +864,16 @@ internal class ChecksPanel(
             add(icons, BorderLayout.WEST)
             add(name, BorderLayout.CENTER)
             add(end, BorderLayout.EAST)
-            addMouseListener(object : MouseAdapter() {
-                override fun mouseClicked(e: MouseEvent) {
-                    if (SwingUtilities.isLeftMouseButton(e)) toggle()
-                }
-            })
-            listOf(KeyEvent.VK_ENTER, KeyEvent.VK_SPACE).forEach { code ->
-                registerKeyboardAction({ toggle() }, KeyStroke.getKeyStroke(code, 0), WHEN_FOCUSED)
-            }
+            onPress(::toggle)
             showHelp(Help(message("help.checks.step", step.name), listOf(Help.gh(GhCommands.jobLog(run, job.id)))))
         }
 
         fun toggle() = toggleStep(run, job, step)
+
+        override fun paintComponent(g: java.awt.Graphics) {
+            super.paintComponent(g)
+            paintFocus(g)
+        }
     }
 
     /** The checks on the left: each with its state, job (or app) and duration, under a title per state. */
@@ -954,18 +940,10 @@ internal class ChecksPanel(
     /** [outcome]: null until GitHub answers. */
     private data class Asked(val what: Ask, val outcome: WriteOutcome?)
 
-    companion object {
-        /** The window of [target]'s pull request: the one already open, brought to the front, or a new one. On the EDT. */
-        fun show(project: Project, target: PrTarget) {
-            // Not the key of the narrow window it replaced, so it does not open that small.
-            PrWindow.show(project, target.url, message("checks.title", target.number.toString()), "Upstack.Checks.Steps") { ChecksPanel(project, target) }
-        }
-
-        private const val WIDTH = 960
-        private const val HEIGHT = 560
-        private const val LIST_PROPORTION = 0.3f
-        private const val LOG_HEIGHT = 280
-        private const val LOG_MIN_WIDTH = 80
-        private const val LINK_GAP = 12
+    private companion object {
+        const val LIST_PROPORTION = 0.3f
+        const val LOG_HEIGHT = 280
+        const val LOG_MIN_WIDTH = 80
+        const val LINK_GAP = 12
     }
 }

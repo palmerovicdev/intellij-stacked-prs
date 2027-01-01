@@ -13,6 +13,7 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.ui.components.panels.VerticalLayout
+import com.intellij.util.ui.GraphicsUtil
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.NamedColorUtil
@@ -32,12 +33,18 @@ import java.awt.KeyboardFocusManager
 import java.awt.LayoutManager
 import java.awt.Rectangle
 import java.awt.RenderingHints
+import java.awt.event.FocusEvent
+import java.awt.event.FocusListener
+import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import java.time.Instant
 import javax.swing.BorderFactory
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JToggleButton
+import javax.swing.KeyStroke
 import javax.swing.Scrollable
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
@@ -67,7 +74,41 @@ internal fun textLink(text: String, help: Help, icon: Icon? = null, action: () -
 /** Opens [url] in the browser. */
 internal fun webLink(text: String, url: String): ActionLink = textLink(text, Help(message("help.page.open", url))) { BrowserUtil.browse(url) }
 
-internal fun iconLink(icon: Icon, name: String, help: Help, action: (JComponent) -> Unit): ActionLink = ActionLink("").apply {
+/** Where the keyboard is, in what the look and feel does not draw it. */
+internal fun JComponent.paintFocus(g: Graphics) {
+    if (!isFocusOwner) return
+    val g2 = g.create() as Graphics2D
+    try {
+        GraphicsUtil.setupAAPainting(g2)
+        g2.color = JBUI.CurrentTheme.Focus.focusColor()
+        val arc = JBUI.scale(6)
+        g2.drawRoundRect(0, 0, width - 1, height - 1, arc, arc)
+    } finally {
+        g2.dispose()
+    }
+}
+
+/** Painted again when the keyboard comes and goes, for [paintFocus]. */
+internal fun JComponent.followFocus() = addFocusListener(object : FocusListener {
+    override fun focusGained(e: FocusEvent) = repaint()
+    override fun focusLost(e: FocusEvent) = repaint()
+})
+
+/** It is pressed as a button is: a click, Enter or Space. */
+internal fun JComponent.onPress(run: () -> Unit) {
+    isFocusable = true
+    cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+    followFocus()
+    addMouseListener(object : MouseAdapter() {
+        override fun mouseClicked(e: MouseEvent) { if (SwingUtilities.isLeftMouseButton(e)) run() }
+    })
+    for (key in listOf(KeyEvent.VK_SPACE, KeyEvent.VK_ENTER)) registerKeyboardAction({ run() }, KeyStroke.getKeyStroke(key, 0), JComponent.WHEN_FOCUSED)
+}
+
+internal fun iconLink(icon: Icon, name: String, help: Help, action: (JComponent) -> Unit): ActionLink = object : ActionLink("") {
+    override fun paintComponent(g: Graphics) { super.paintComponent(g); paintFocus(g) }
+}.apply {
+    followFocus()
     this.icon = icon
     accessibleContext.accessibleName = name
     addActionListener { action(this) }

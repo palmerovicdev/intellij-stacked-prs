@@ -32,17 +32,17 @@ class ReviewFilterEdgeFlowTest : FlowTestCase() {
         try {
             onEdt { refresh.doClick() }
             waitUntil("first page") { onEdt { list.model.size == 1 && more.isEnabled } }
-            onEdt { list.selectedIndex = 0; chips[5].selectedIndex = 1; more.doClick() }
+            onEdt { list.selectedIndex = 0; chips[5].selectedIndex = 2; more.doClick() }
             waitUntil("second page started") { second in gh.calls() }
-            onEdt { chips[5].selectedIndex = 3; assertEquals(0, list.model.size); assertNull(list.selectedValue) }
+            onEdt { chips[5].selectedIndex = 4; assertEquals(0, list.model.size); assertNull(list.selectedValue) }
             page.release()
             waitUntil("current filter applies on new page") { onEdt { list.model.size == 1 && list.model.getElementAt(0).number == 13 } }
             onEdt { list.selectedIndex = 0; refresh.doClick() }
             waitUntil("refresh started") { gh.calls().count { it == first } == 2 }
-            onEdt { assertEquals(13, list.selectedValue?.number); chips[5].selectedIndex = 1; assertEquals(12, list.model.getElementAt(0).number); assertNull(list.selectedValue) }
+            onEdt { assertEquals(13, list.selectedValue?.number); chips[5].selectedIndex = 2; assertEquals(12, list.model.getElementAt(0).number); assertNull(list.selectedValue) }
             failed.release()
             waitUntil("failure") { onEdt { descendants(panel).filterIsInstance<com.intellij.ui.components.JBLabel>().any { it.text.contains("Denied") } } }
-            onEdt { assertEquals(1, chips[5].selectedIndex); assertEquals(12, list.model.getElementAt(0).number); chips[0].selectedIndex = 1; assertEquals(0, chips[5].selectedIndex) }
+            onEdt { assertEquals(2, chips[5].selectedIndex); assertEquals(12, list.model.getElementAt(0).number); chips[0].selectedIndex = 1; assertEquals(0, chips[5].selectedIndex) }
             waitUntil("status results") { onEdt { list.model.size == 1 && list.model.getElementAt(0).number == 14 } }
             assertEquals(1, gh.calls().count { it == second })
             assertTrue(gh.writes().isEmpty())
@@ -63,11 +63,11 @@ class ReviewFilterEdgeFlowTest : FlowTestCase() {
         try {
             onEdt { settings.remote = "origin"; refresh.doClick() }
             waitUntil("initial") { onEdt { list.model.size == 1 } }
-            onEdt { chips[5].selectedIndex = 3; list.selectedIndex = 0; settings.remote = "upstream"; refresh.doClick(); assertEquals(0, chips[5].selectedIndex); assertEquals(0, list.model.size); assertNull(list.selectedValue) }
+            onEdt { chips[5].selectedIndex = 4; list.selectedIndex = 0; settings.remote = "upstream"; refresh.doClick(); assertEquals(0, chips[5].selectedIndex); assertEquals(0, list.model.size); assertNull(list.selectedValue) }
             waitUntil("new remote") { otherArgs in gh.calls() }
             held.release()
             waitUntil("new rows") { onEdt { list.model.size == 1 } }
-            onEdt { chips[5].selectedIndex = 3; assertEquals(0, list.model.size); assertEquals(message("prs.search.empty"), list.emptyText.text); chips[5].selectedIndex = 0; assertEquals(13, list.model.getElementAt(0).number) }
+            onEdt { chips[5].selectedIndex = 4; assertEquals(0, list.model.size); assertEquals(message("prs.search.empty"), list.emptyText.text); chips[5].selectedIndex = 0; assertEquals(13, list.model.getElementAt(0).number) }
         } finally { held.release(); onEdt { settings.remote = previous } }
     }
 }

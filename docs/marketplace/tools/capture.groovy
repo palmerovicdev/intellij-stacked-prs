@@ -329,12 +329,12 @@ Thread.start("upstack-shots") {
         def fn = java.lang.reflect.Proxy.newProxyInstance(CL, [cls("kotlin.jvm.functions.Function0")] as Class[], { p, m, a -> null } as java.lang.reflect.InvocationHandler)
         def targetOf = { Object pr ->
             def targets = cls("com.upstack.actions.PrTarget").getField("Companion").get(null)
-            method(targets, "fromPullRequest").invoke(targets, pr, fn)
+            method(targets, "fromPullRequest").invoke(targets, pr)
         }
         def cards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
         def setIcons = { p ->
             // Initials, not the pictures of whoever has these logins on GitHub: set before anything asks for one.
-            def icons = field(field(p, "avatars"), "icons")
+            def icons = field(field(field(p, "writes"), "avatars"), "icons")
             def make = cls("com.upstack.ui.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
             make.accessible = true
             ["sam-rivera", "noa-lin", "teo-marsh"].each { icons[it] = make.newInstance(it, null, 20, fn) }
@@ -498,7 +498,7 @@ Thread.start("upstack-shots") {
                 shownPage = edt { page() }
                 if (shownPage == null) pause(500)
             }
-            if (shownPage != null && edt { field(field(shownPage, "avatars"), "icons").isEmpty() }) edt { setIcons(shownPage) }
+            if (shownPage != null && edt { field(field(field(shownPage, "writes"), "avatars"), "icons").isEmpty() }) edt { setIcons(shownPage) }
             for (int i = 0; i < 40 && shownPage != null && !(edt { field(shownPage, "page").visible }); i++) pause(500)
             pause(1000)
             say("page opens at ${edt { all(shownPage).find { it instanceof JViewport }.viewPosition.y }}")
@@ -517,6 +517,7 @@ Thread.start("upstack-shots") {
             def tabs = field(shownPage, "tabs")
             edt { tabs.selectedIndex = 1 }
             def view = { int i -> field(shownPage, "views").find { it.key.ordinal() == i }?.value }
+            edt { setIcons(view(1)) }
             for (int i = 0; i < 40 && !(edt { field(view(1), "loadedFile") }); i++) pause(500)
             pause(1500)
             say("changes: ${edt { field(view(1), 'status').text }}")
@@ -539,6 +540,26 @@ Thread.start("upstack-shots") {
                 edt { field(changes, "notes").add(pr.url, field(file, "file").path, true, line, line, [text], "Should the total also take the discount into account?", field(file, "head")) }
                 pause(1500)
                 shot("29-page-waiting", frame)
+                // The window of the review stays open beside the code.
+                // As who reviews it: nobody approves their own.
+                def read = field(shownPage, "overview")
+                def viewer = read.getClass().getDeclaredField("viewer"); viewer.accessible = true
+                def me = viewer.get(read)
+                edt { viewer.set(read, "noa-lin"); ask(shownPage, "submitReview") }
+                def review = dialogTitled("Submit Review")
+                if (review != null) {
+                    edt { all(review).find { it instanceof javax.swing.text.JTextComponent && it.editable && it.showing }.text = "Nice split. One question about the total." }
+                    pause(1500)
+                    // The mouse of whoever takes the pictures may be over it.
+                    edt {
+                        com.intellij.ide.IdeTooltipManager.instance.hideCurrentNow(false)
+                        Window.windows.findAll { it.showing && it.getClass().simpleName == "HeavyWeightWindow" }.each { it.visible = false }
+                        shot("32-submit-review", review)
+                    }
+                    edt { viewer.set(read, me) }
+                    closeDialog(review)
+                    pause(500)
+                } else say("no window of the review")
                 // The conversation is in the other file: the link goes to it.
                 edt { ask(changes, "nextConversation") }
                 for (int i = 0; i < 40 && !(edt { ask(changes, "getThreadsHere") && ask(changes, "getSides") }); i++) pause(500)
@@ -563,7 +584,7 @@ Thread.start("upstack-shots") {
             pause(1500)
             shot("31-page-edit", frame)
             edt { def e = field(shownPage, "descriptionEditor"); all(e).find { it instanceof javax.swing.JButton && it.text == "Cancel" }.doClick() }
-            edt { tabs.selectedIndex = 3 }
+            edt { tabs.selectedIndex = 3; setIcons(view(3)) }
             pause(1500)
             shot("27-page-threads", frame)
             edt { tabs.selectedIndex = 2 }
@@ -588,10 +609,10 @@ Thread.start("upstack-shots") {
             def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 483 } }
             def target = targetOf(pr)
             def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" && field(it, "pr").number == 483 } }
-            edt { flows.showChecks(project, target); def p = page(); if (p != null) setIcons(p) }
+            edt { def prFlows = cls("com.upstack.actions.PrFlows").getField("INSTANCE").get(null); prFlows.showPage(project, target, cls("com.upstack.ui.PageTab").enumConstants.find { it.name() == "CHECKS" }, null); def p = page(); if (p != null) setIcons(p) }
             def shown = null
             for (int i = 0; i < 40 && shown == null; i++) { shown = edt { page() }; if (shown == null) pause(250) }
-            if (edt { field(field(shown, "avatars"), "icons").isEmpty() }) edt { setIcons(shown) }
+            if (edt { field(field(field(shown, "writes"), "avatars"), "icons").isEmpty() }) edt { setIcons(shown) }
             def view = { field(shown, "views").find { it.key.name() == "CHECKS" }?.value }
             for (int i = 0; i < 40 && !(edt { view() != null && field(view(), "checks") != null }); i++) pause(250)
             pause(4000)

@@ -1,9 +1,11 @@
 package com.upstack.ui
 
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.Disposer
 import com.intellij.ui.EditorNotificationPanel
-import com.intellij.ui.InlineBanner
 import com.intellij.ui.components.JBRadioButton
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
@@ -14,14 +16,19 @@ import com.upstack.actions.PrTarget
 import com.upstack.gh.GhCommands
 import com.upstack.gh.ReviewVerdict
 import com.upstack.stack.LineNote
+import com.upstack.stack.ReviewDraft
+import com.upstack.stack.ReviewNotes
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Dimension
+import java.awt.Window
 import javax.swing.Action
 import javax.swing.ButtonGroup
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.ScrollPaneConstants
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** *Write* and *Preview*, as the box where GitHub writes a comment, with the buttons that put the Markdown in. */
 internal class MarkdownComposer(placeholder: String, private val repository: String?, initial: String = "", rows: Int = 5) : JPanel(BorderLayout(0, JBUI.scale(4))) {
@@ -201,21 +208,27 @@ internal class LineCommentDialog(
     }
 }
 
-/** A review that did not reach GitHub. */
-internal class ReviewDraft(val verdict: ReviewVerdict, val text: String)
-
 /**
  * *Submit review*: what it says and its verdict. GitHub lets nobody approve their own pull request. [id]: the one of the
- * pull request in GraphQL. [notes]: the comments on lines that waited, which go with it.
+ * pull request in GraphQL. The code can be read, and commented, while it is open: the comments on lines that wait go with it.
  */
 internal class SubmitReviewDialog(
-    project: Project, private val target: PrTarget, private val id: String, own: Boolean, private val notes: List<LineNote>, draft: ReviewDraft? = null,
+    private val project: Project, private val target: PrTarget, private val id: String, own: Boolean, draft: ReviewDraft? = null,
 ) : DialogWrapper(project) {
     internal val composer = MarkdownComposer(message("page.compose.placeholder"), with(target.github) { "https://$host/$owner/$name" }, draft?.text.orEmpty(), rows = 10)
     internal val verdicts = ReviewVerdict.entries.associateWith { JBRadioButton(message("page.review.${it.name.lowercase()}")) }
     private val preview = CommandPreview()
+    private val banner = BannerSlot()
 
-    private val lost = notes.filter { it.lost }
+    /** The comments that go with it. A review is of one commit: the ones of an older one wait until their lines are looked for. */
+    internal var notes: List<LineNote> = waiting()
+        private set
+    private val lost: List<LineNote> get() = notes.filter { it.lost }
+
+    private fun waiting(): List<LineNote> = ReviewNotes.getInstance(project).of(target.url).let { all ->
+        val commit = all.lastOrNull { !it.lost }?.commit
+        all.filter { it.lost || it.commit == commit }
+    }
 
     val verdict: ReviewVerdict get() = verdicts.entries.first { it.value.isSelected }.key
     val text: String get() = composer.text.trim()
@@ -235,6 +248,7 @@ internal class SubmitReviewDialog(
 
     init {
         title = message("page.review.title", target.number.toString())
+        isModal = false
         setOKButtonText(message("page.review.ok"))
         val group = ButtonGroup()
         verdicts.forEach { (verdict, button) ->
@@ -247,10 +261,26 @@ internal class SubmitReviewDialog(
         verdicts.getValue(draft?.verdict ?: ReviewVerdict.COMMENT).isSelected = true
         init()
         composer.area.onChange(::update)
+        ReviewNotes.listen(project, target.url, disposable) {
+            ApplicationManager.getApplication().invokeLater({ if (!isDisposed) { notes = waiting(); update() } }, ModalityState.any())
+        }
         update()
     }
 
+    /** Shows it and waits for its answer. It closes if nobody waits any more, as when the page does. */
+    suspend fun ask(): Boolean = suspendCancellableCoroutine { answer ->
+        Disposer.register(disposable) { if (answer.isActive) answer.resume(isOK) }
+        answer.invokeOnCancellation {
+            ApplicationManager.getApplication().invokeLater({ if (!isDisposed) close(CANCEL_EXIT_CODE) }, ModalityState.any())
+        }
+        show()
+    }
+
     private fun update() {
+        when {
+            notes.isEmpty() -> banner.clear()
+            notesText != banner.text -> banner.show(notesText, if (lost.isEmpty()) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning, dismiss = false)
+        }
         // Only an approval can say nothing, or a review that says something of the lines.
         isOKActionEnabled = lost.isEmpty() && (verdict == ReviewVerdict.APPROVE || text.isNotEmpty() || notes.isNotEmpty())
         preview.show(listOf(argsOf(verdict, if (text.isEmpty()) "" else "…", notes.map { it.copy(body = "…") })))
@@ -258,11 +288,21 @@ internal class SubmitReviewDialog(
 
     override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
         preferredSize = JBUI.size(640, if (notes.isEmpty()) 380 else 460)
-        if (notes.isNotEmpty()) add(InlineBanner(notesText, if (lost.isEmpty()) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning)
-            .showCloseButton(false), BorderLayout.NORTH)
+        add(banner, BorderLayout.NORTH)
         add(composer, BorderLayout.CENTER)
         add(column(*verdicts.values.toTypedArray(), preview), BorderLayout.SOUTH)
     }
 
     override fun getPreferredFocusedComponent(): JComponent = composer.area
+
+    internal companion object {
+        /** The window of the pull request [url], if it is open: there is only one. */
+        fun toFront(project: Project, url: String): Boolean {
+            val open = Window.getWindows().firstNotNullOfOrNull { window ->
+                (findInstance(window) as? SubmitReviewDialog)?.takeIf { it.isShowing && it.project == project && it.target.url == url }
+            } ?: return false
+            open.toFront()
+            return true
+        }
+    }
 }

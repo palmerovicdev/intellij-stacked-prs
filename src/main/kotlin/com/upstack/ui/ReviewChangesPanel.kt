@@ -20,7 +20,6 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.EditorNotificationPanel
-import com.intellij.ui.InlineBanner
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.SimpleTextAttributes
@@ -92,12 +91,10 @@ internal class ReviewChangesPanel(
     private val target: PrTarget,
     /** The file to show once the changes are read (from the review comments); else the first one. */
     private var focusFile: String? = null,
-    /** In the page of the pull request: as tall as it is given. */
-    private val inPage: Boolean = false,
     /** *Submit Review*, which takes the comments that wait with it. */
     private val submitReview: () -> Unit = { ListPrFlows.submitReview(project, target) },
     /** Shows the conversations of the pull request, also the ones that have no line here, on the given one if any. */
-    private val showThreads: (ReviewThread?) -> Unit = { ReviewCommentsPanel.show(project, target, it?.id) },
+    private val showThreads: (ReviewThread?) -> Unit = { PrFlows.showPage(project, target, PageTab.THREADS) },
 ) : PageView() {
     private val service = StackService.getInstance(project)
     private val memory = PullRequestMemory.getInstance(project)
@@ -121,9 +118,7 @@ internal class ReviewChangesPanel(
     private val nextFile = textLink("", Help(message("help.changes.next"))) { step(1) }
     private val elsewhere = textLink("", Help(message("help.changes.elsewhere")), AllIcons.General.Balloon) { showThreads(null) }
     private val notes = ReviewNotes.getInstance(project)
-    private val banner = JPanel(BorderLayout()).apply { isOpaque = false }
-    /** What [banner] says now. */
-    private var bannerText = ""
+    private val banner = BannerSlot()
     private val writes = ConversationWrites(project, target, ::showConversation, ::readThreads)
     /** The conversation that is open over its line. */
     private var conversation: ConversationPopup? = null
@@ -190,7 +185,7 @@ internal class ReviewChangesPanel(
     internal val threadsHere: List<ReviewThread> get() = decoration?.threads.orEmpty()
     /** The comments that wait under the lines of the file on screen. */
     internal val notesHere: List<LineNote> get() = decoration?.notes.orEmpty()
-    internal val waitingText: String get() = bannerText
+    internal val waitingText: String get() = banner.text.orEmpty()
     internal val sides: Pair<Editor, Editor>? get() = marks?.let { it.left to it.right }
     internal val filesInMemory: Boolean get() = aheadJob?.isCompleted ?: false
     internal fun replyArea(threadId: String): JBTextArea = writes.replyOf(threadId).area
@@ -256,12 +251,14 @@ internal class ReviewChangesPanel(
             add(filter, BorderLayout.CENTER)
             preferredSize = Dimension(JBUI.scale(FILTER_WIDTH), filter.preferredSize.height)
         })
-        val options = row(previous, next, viewedBox, comment, nextThread, editor, gap = 12)
+        val options = row(viewedBox, comment, nextThread, editor, gap = 12)
         val top = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             isOpaque = false
             add(head, BorderLayout.NORTH)
             add(filesScroll, BorderLayout.CENTER)
-            add(ends(place, options).apply { border = JBUI.Borders.empty(6, 0) }, BorderLayout.SOUTH)
+            // The arrows of the file beside its name.
+            val file = JPanel(BorderLayout(JBUI.scale(8), 0)).apply { isOpaque = false; add(row(previous, next), BorderLayout.WEST); add(place, BorderLayout.CENTER) }
+            add(ends(file, options).apply { border = JBUI.Borders.empty(6, 0) }, BorderLayout.SOUTH)
         }
         layout = BorderLayout(0, JBUI.scale(4))
         add(JPanel(BorderLayout()).apply {
@@ -271,7 +268,6 @@ internal class ReviewChangesPanel(
         }, BorderLayout.NORTH)
         add(diff.component, BorderLayout.CENTER)
         add(ends(row(status, elsewhere), nextFile), BorderLayout.SOUTH)
-        if (!inPage) preferredSize = JBUI.size(WIDTH, HEIGHT)
         elsewhere.isVisible = false
         updateHead()
         updateFile()
@@ -412,7 +408,7 @@ internal class ReviewChangesPanel(
         val here = current.threads.filter { it.path == file.oldPath || it.path == file.newPath }
         shown?.let { now ->
             if (now.file == file && now.mergeBase == current.mergeBase && now.head == current.revisions.head && loadedFile == file.path) {
-                status.text = message("review.changes.loaded", file.path)
+                status.text = ""
                 decorate(here)
                 return
             }
@@ -470,7 +466,7 @@ internal class ReviewChangesPanel(
         shown = what
         loadedFile = path
         elsewhere.isVisible = false
-        status.text = message("review.changes.loaded", path)
+        status.text = ""
         diff.setRequest(request)
     }
 
@@ -574,18 +570,11 @@ internal class ReviewChangesPanel(
             if (waiting.isEmpty()) null else message("changes.notes.waiting", waiting.size),
             if (lost.isEmpty()) null else message("changes.notes.lost", lost.size),
         ).joinToString(" ")
-        if (text == bannerText) return
-        bannerText = text
-        banner.removeAll()
-        if (waiting.isNotEmpty()) {
-            val status = if (lost.isEmpty()) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning
-            banner.add(InlineBanner(text, status).showCloseButton(false).apply {
-                addAction(message("changes.notes.submit"), null) { submitReview() }
-                addAction(message("changes.notes.see"), null) { showMenu(banner, notes.of(target.url).map(::menuItem)) }
-            })
-        }
-        banner.revalidate()
-        banner.repaint()
+        if (text.isEmpty()) return banner.clear()
+        if (text == banner.text) return
+        banner.show(text, if (lost.isEmpty()) EditorNotificationPanel.Status.Info else EditorNotificationPanel.Status.Warning,
+            BannerSlot.Option(message("changes.notes.submit")) { submitReview() },
+            BannerSlot.Option(message("changes.notes.see")) { showMenu(banner, notes.of(target.url).map(::menuItem)) }, dismiss = false)
     }
 
     private fun menuItem(note: LineNote): MenuItem {
@@ -833,25 +822,15 @@ internal class ReviewChangesPanel(
         }
     }
 
-    companion object {
-        /** [file]: the one to show, as the review comments ask; else the first one. */
-        fun show(project: Project, target: PrTarget, file: String? = null) {
-            val view = PrWindow.show(project, target.url, message("review.changes.title", target.number.toString()), "Upstack.ReviewChanges") {
-                ReviewChangesPanel(project, target, file)
-            } as ReviewChangesPanel
-            file?.let(view::showFile)
-        }
-
-        private const val WIDTH = 1050
-        private const val HEIGHT = 650
-        private const val ROWS = 8
-        private const val FILTER_WIDTH = 200
-        private const val MENU_TEXT = 60
+    private companion object {
+        const val ROWS = 8
+        const val FILTER_WIDTH = 200
+        const val MENU_TEXT = 60
         /** Texts in one question: GitHub takes about as long for these as for one. */
-        private const val AT_ONCE = 20
+        const val AT_ONCE = 20
         /** Files that are read before they are opened. */
-        private const val MOST_AHEAD = 100
-        private const val DIFF_PLACE = "Upstack.Review"
-        private const val FOLDED_ONCE = "upstack.review.folded.once"
+        const val MOST_AHEAD = 100
+        const val DIFF_PLACE = "Upstack.Review"
+        const val FOLDED_ONCE = "upstack.review.folded.once"
     }
 }

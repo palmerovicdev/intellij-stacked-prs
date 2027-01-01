@@ -235,6 +235,9 @@ object GhCommands {
     fun repoLabels(repo: GitHubRepo): List<String> =
         listOf("label", "list", "--repo", repo.cliName, "--json", "name,color,description", "--limit", "1000")
 
+    /** Brings what its base has to the branch of the pull request, on GitHub, with a merge commit. */
+    fun updateBranch(prUrl: String): List<String> = listOf("pr", "update-branch", prUrl)
+
     fun prLabels(prUrl: String): List<String> = listOf("pr", "view", prUrl, "--json", "labels")
 
     /**
@@ -329,7 +332,7 @@ object GhCommands {
         "query(\$owner: String!, \$name: String!, \$endCursor: String) { " +
             "repository(owner: \$owner, name: \$name) { pullRequests(states: OPEN, first: 100, after: \$endCursor) { " +
             "nodes { number title url state headRefName baseRefName isDraft author { login } createdAt " +
-            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } " +
+            "reviewDecision additions deletions changedFiles mergeable mergeStateStatus reviewThreads { totalCount } viewerLatestReviewRequest { id } " +
             "labels(first: 100) { nodes { name color } labelPageInfo: pageInfo { hasNextPage endCursor } } " +
             "assignees(first: 100) { nodes { login } assigneePageInfo: pageInfo { hasNextPage endCursor } } " +
             "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } " +

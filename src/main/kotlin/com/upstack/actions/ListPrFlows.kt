@@ -34,6 +34,7 @@ import com.upstack.stack.RepositoryNames
 import com.upstack.stack.ReviewDiff
 import com.upstack.stack.ReviewDiffRead
 import com.upstack.stack.ReviewDiffReader
+import com.upstack.stack.ReviewDraft
 import com.upstack.stack.ReviewNotes
 import com.upstack.stack.ReviewNotesReader
 import com.upstack.stack.StackJson
@@ -42,7 +43,6 @@ import com.upstack.ui.Choice
 import com.upstack.ui.ClosePrDialog
 import com.upstack.ui.MergePrDialog
 import com.upstack.ui.PickDialog
-import com.upstack.ui.ReviewDraft
 import com.upstack.ui.SubmitReviewDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -226,13 +226,17 @@ internal object ListPrFlows {
     }
 
     /** What is said in a review, with the comments that waited for it. */
-    internal class Review(val draft: ReviewDraft, val args: List<String>, private val notes: List<Long>) {
+    internal class Review(val args: List<String>, private val notes: List<Long>) {
         /** GitHub has them. */
-        fun sent(project: Project, target: PrTarget) = ReviewNotes.getInstance(project).forget(target.url, notes)
+        fun sent(project: Project, target: PrTarget) {
+            PullRequestMemory.getInstance(project).keep(target.url, null as ReviewDraft?)
+            ReviewNotes.getInstance(project).forget(target.url, notes)
+        }
     }
 
     /** Asks what to say of [target]. The comments on lines that wait go with it: their lines are looked for first. */
-    internal suspend fun askReview(project: Project, target: PrTarget, overview: PullRequestOverview, draft: ReviewDraft? = null): Review? {
+    internal suspend fun askReview(project: Project, target: PrTarget, overview: PullRequestOverview): Review? {
+        if (withContext(Dispatchers.EDT) { SubmitReviewDialog.toFront(project, target.url) }) return null
         val notes = ReviewNotes.getInstance(project)
         if (notes.of(target.url).isNotEmpty()) {
             val title = message("review.notes.reading", target.number.toString())
@@ -244,10 +248,14 @@ internal object ListPrFlows {
             }
         }
         return withContext(Dispatchers.EDT) {
-            val waiting = notes.of(target.url)
-            val dialog = SubmitReviewDialog(project, target, overview.id, own = overview.author != null && overview.author == overview.viewer, waiting, draft)
-            dialog.show()
-            if (dialog.isOK) Review(ReviewDraft(dialog.verdict, dialog.text), dialog.args, waiting.map { it.id }) else null
+            // It may have been opened from another place while the lines were looked for.
+            if (SubmitReviewDialog.toFront(project, target.url)) return@withContext null
+            val memory = PullRequestMemory.getInstance(project)
+            val dialog = SubmitReviewDialog(project, target, overview.id, own = overview.author != null && overview.author == overview.viewer, memory.draft(target.url))
+            val accepted = dialog.ask()
+            // Closed without sending it, or refused by GitHub, what was written is there the next time.
+            memory.keep(target.url, if (accepted || dialog.text.isNotEmpty()) ReviewDraft(dialog.verdict, dialog.text) else null)
+            if (accepted) Review(dialog.args, dialog.notes.map { it.id }) else null
         }
     }
 

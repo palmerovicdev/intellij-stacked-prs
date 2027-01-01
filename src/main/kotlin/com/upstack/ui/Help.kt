@@ -34,11 +34,15 @@ import kotlin.math.roundToInt
  * (`BRANCH`, `MESSAGE`), como en la ayuda de gh. Nunca entre `<>`: la descripcion de una
  * accion llega como HTML al tooltip de la barra de herramientas.
  */
-internal class Help(val text: @Nls String, val commands: List<String> = emptyList()) {
+internal class Help(
+    val text: @Nls String, val commands: List<String> = emptyList(),
+    /** Why it cannot be used now, if it cannot: it goes first. */
+    val off: @Nls String? = null,
+) {
 
     /** Una linea: la descripcion de la accion, que tambien pinta la barra de estado (sin HTML). */
     val plain: @Nls String
-        get() = if (commands.isEmpty()) text else "$text (${commands.joinToString(", ")})"
+        get() = listOfNotNull(off, text.ifEmpty { null }).joinToString(" ").let { if (commands.isEmpty()) it else "$it (${commands.joinToString(", ")})" }
 
     /** El tooltip con los colores y la letra del tema actual. Ver [html]. */
     val html: @Nls String
@@ -50,11 +54,13 @@ internal class Help(val text: @Nls String, val commands: List<String> = emptyLis
      * se envuelve todo a ese ancho; si no, el tooltip crecia hasta medir el comando mas largo.
      */
     fun html(style: TooltipStyle): @Nls String {
-        val content = HtmlBuilder().append(linked(text, style))
+        val content = HtmlBuilder()
+        off?.let { content.append(HtmlChunk.div().style("margin-bottom: 4px").child(linked(it, style).bold())) }
+        content.append(linked(text, style))
         commands.forEach { command ->
             content.append(HtmlChunk.div().style(style.codeCss).child(HtmlChunk.tag("code").child(linked(command, style))))
         }
-        val body = if (style.overflows(text, commands)) HtmlChunk.div().style(style.widthCss).child(content.toFragment())
+        val body = if (style.overflows(text, commands) || off?.let { style.overflows(it, emptyList()) } == true) HtmlChunk.div().style(style.widthCss).child(content.toFragment())
         else content.toFragment()
         return HtmlBuilder().append(body).wrapWithHtmlBody().toString()
     }

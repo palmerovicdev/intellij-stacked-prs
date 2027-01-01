@@ -80,6 +80,7 @@ hecha y el plugin salga al Marketplace (P40).
 | La última lista de PRs al abrir el proyecto                                                                                                              | `0.19.1`                |
 | Responder, resolver y comentar sobre el código; comentarios que esperan a la revisión; edición en la tarjeta                                              | `0.20.0`                |
 | Un solo selector para personas, milestone y labels; un cambio en un PR llega a la lista y a su página a la vez                                            | `0.21.0`                |
+| El siguiente paso de un PR siempre a la vista; una capa abre la página de su PR; lo apagado dice por qué; foco y teclado                                  | `0.22.0`                |
 
 ---
 

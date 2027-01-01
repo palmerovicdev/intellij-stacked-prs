@@ -12,7 +12,6 @@ import com.intellij.ui.AnimatedIcon
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.IdeBorderFactory
-import com.intellij.ui.InlineBanner
 import com.intellij.ui.OnePixelSplitter
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.components.ActionLink
@@ -85,11 +84,10 @@ import javax.swing.SwingUtilities
 internal class ReviewCommentsPanel(
     private val project: Project,
     private val target: PrTarget,
-    /** In the page of the pull request: its title is over it, and what the page read is where it starts. */
-    private val inPage: Boolean = false,
+    /** What the page read, which is where it starts. */
     known: List<ReviewThread>? = null,
     /** Shows the changes of a file. */
-    private val showDiff: (String) -> Unit = { PrFlows.showReviewChanges(project, target, it) },
+    private val showDiff: (String) -> Unit = { PrFlows.showPage(project, target, PageTab.CHANGES, it) },
 ) : PageView() {
 
     private val service = StackService.getInstance(project)
@@ -107,7 +105,6 @@ internal class ReviewCommentsPanel(
         ?: target.selection?.let { it.state.snapshot.parentOf(it.layer) }
     private val subject = ReviewSubject(target.number, prTitle, head, base, target.url)
 
-    private val header = WrappingText(listOfNotNull("#$number", prTitle).joinToString(" · "))
     private val statusIcon = JLabel().apply { verticalAlignment = SwingConstants.TOP }
     private val statusText = WrappingText(textFont = JBFont.small(), textColor = NamedColorUtil.getInactiveTextColor())
     private val model = CollectionListModel<ReviewThread>()
@@ -139,7 +136,7 @@ internal class ReviewCommentsPanel(
     private val detail = Column()
     private var detailScroll: JBScrollPane? = null
     private val preview = CommandPreview()
-    private val bannerHolder = JPanel(BorderLayout()).apply { isOpaque = false }
+    private val bannerHolder = BannerSlot()
     private val search = SearchTextField(false)
     private val outdatedBox = JBCheckBox(message("comments.outdated"), true)
     private val filterButtons = Filter.entries.associateWith { ChoiceButton("") }
@@ -176,8 +173,7 @@ internal class ReviewCommentsPanel(
     internal val copySelectedText: String get() = copySelectedAction.getValue(Action.NAME) as String
     internal val canCopySelected: Boolean get() = copySelectedAction.isEnabled
     internal val emptyText: String get() = list.emptyText.text
-    internal var shownBanner: String? = null
-        private set
+    internal val shownBanner: String? get() = bannerHolder.text
 
     internal fun shownConversations(): List<String> = model.items.map(::locationOf)
 
@@ -259,7 +255,6 @@ internal class ReviewCommentsPanel(
         }
         val top = JPanel(VerticalLayout(JBUI.scale(6))).apply {
             isOpaque = false
-            if (!inPage) add(header)
             add(status)
             add(toolbar())
             add(bannerHolder)
@@ -295,7 +290,6 @@ internal class ReviewCommentsPanel(
         val splitter = OnePixelSplitter(false, "Upstack.ReviewComments.Splitter", LIST_PROPORTION).apply {
             firstComponent = left
             secondComponent = scroll
-            preferredSize = JBUI.size(WIDTH, HEIGHT)
             border = IdeBorderFactory.createBorder()
         }
         layout = BorderLayout(0, JBUI.scale(8))
@@ -651,20 +645,7 @@ internal class ReviewCommentsPanel(
         showBanner(message("comments.banner.copied", what))
     }
 
-    private fun showBanner(text: String, status: EditorNotificationPanel.Status = EditorNotificationPanel.Status.Info) {
-        shownBanner = text
-        bannerHolder.removeAll()
-        bannerHolder.add(InlineBanner(text, status).showCloseButton(false).apply {
-            addAction(message("comments.banner.dismiss"), null) {
-                shownBanner = null
-                bannerHolder.removeAll()
-                bannerHolder.revalidate()
-                bannerHolder.repaint()
-            }
-        })
-        bannerHolder.revalidate()
-        bannerHolder.repaint()
-    }
+    private fun showBanner(text: String, status: EditorNotificationPanel.Status = EditorNotificationPanel.Status.Info) = bannerHolder.show(text, status)
 
     private fun conversations(count: Int): String = message("comments.copied.conversations", count)
 
@@ -787,18 +768,10 @@ internal class ReviewCommentsPanel(
 
     private enum class Filter(val key: String) { UNRESOLVED("unresolved"), RESOLVED("resolved"), ALL("all") }
 
-    companion object {
-        /** The window of [target]'s pull request: the one already open, brought to the front, or a new one. On the EDT. */
-        fun show(project: Project, target: PrTarget, threadId: String? = null) {
-            val view = PrWindow.show(project, target.url, message("comments.title", target.number.toString()), "Upstack.ReviewComments") { ReviewCommentsPanel(project, target) }
-            threadId?.let((view as ReviewCommentsPanel)::showThread)
-        }
-
-        private const val WIDTH = 1040
-        private const val HEIGHT = 600
-        private const val LIST_PROPORTION = 0.36f
-        private const val SEARCH_WIDTH = 230
-        private const val LINK_GAP = 12
-        private const val TOGGLE = "upstack.comments.toggle"
+    private companion object {
+        const val LIST_PROPORTION = 0.36f
+        const val SEARCH_WIDTH = 230
+        const val LINK_GAP = 12
+        const val TOGGLE = "upstack.comments.toggle"
     }
 }

@@ -12,7 +12,6 @@ import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
-import com.upstack.ui.PrWindow
 import com.upstack.ui.ReviewChangesPanel
 import com.intellij.openapi.editor.LogicalPosition
 import com.intellij.ui.components.ActionLink
@@ -26,7 +25,6 @@ import com.upstack.ui.LineCommentDialog
 import com.upstack.ui.ReviewInlayRenderer
 import com.upstack.ui.SubmitReviewDialog
 import com.upstack.ui.componentsOf
-import java.util.concurrent.atomic.AtomicReference
 import java.awt.event.ActionEvent
 
 class ReviewChangesFlowTest : FlowTestCase() {
@@ -34,13 +32,9 @@ class ReviewChangesFlowTest : FlowTestCase() {
     private val head = "b".repeat(40)
     private val mergeBase = "c".repeat(40)
     private val github = GitHubRepo("github.com", "acme", "shop")
-    private var window: PrWindow? = null
 
     override fun tearDown() {
-        try { window?.let { shown -> onEdt { if (!shown.isDisposed) shown.close(DialogWrapper.CANCEL_EXIT_CODE) } } }
-        finally {
-            try { waiting().let { left -> notes.forget(Samples.URL_B, left.map { it.id }) } } finally { super.tearDown() }
-        }
+        try { waiting().let { left -> notes.forget(Samples.URL_B, left.map { it.id }) } } finally { super.tearDown() }
     }
 
     fun `test opens PR changes with all review comments without modifying the stack`() {
@@ -53,12 +47,8 @@ class ReviewChangesFlowTest : FlowTestCase() {
            "comments":{"totalCount":1,"nodes":[{"id":"C1","body":"Please fix","url":"https://github.com/acme/shop/pull/12#discussion_r1","author":{"login":"alice"}}]}}
         ],"pageInfo":{"hasNextPage":false}}}}}}]""")
         gh.respond(contents("a.kt"), stdout = blobs("first\\nold\\n", "first\\nnew\\n"))
-        val shown = AtomicReference<PrWindow>()
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PrWindow>(PrWindow::class.java) {
-            override fun doIntercept(component: PrWindow) { shown.set(component) }
-        })
         val pr = OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false)
-        val target = inWindow(pr)
+        val target = offList(pr)
         val action = ActionManager.getInstance().getAction("Upstack.ReviewChanges")
         assertNotNull(action)
         val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target).build()
@@ -66,11 +56,8 @@ class ReviewChangesFlowTest : FlowTestCase() {
         onEdt {
             action.update(event)
             assertTrue(event.presentation.description.contains("gh pr view"))
-            action.actionPerformed(event)
         }
-        waitUntil("review dialog opens") { shown.get() != null }
-        window = shown.get()
-        val opened = shown.get().view as ReviewChangesPanel
+        val opened = view(target)
         waitUntil("files and comments load") { onEdt { opened.loadedFile == "a.kt" } }
         assertEquals(listOf("Please fix"), onEdt { opened.threadsHere.flatMap { it.comments }.map { it.body } })
         assertEquals("both sides in one question", 1, gh.calls().count { it == contents("a.kt") })
@@ -85,17 +72,8 @@ class ReviewChangesFlowTest : FlowTestCase() {
         gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"a.kt","status":"modified"}]]""")
         gh.respond(GhCommands.reviewThreads(github, 12), stdout = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}]""")
         gh.respond(contents("a.kt"), stdout = blobs("old\\n", "new\\n"))
-        val shown = AtomicReference<PrWindow>()
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PrWindow>(PrWindow::class.java) {
-            override fun doIntercept(component: PrWindow) { shown.set(component) }
-        })
-        val target = inWindow(OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false))
-        val action = ActionManager.getInstance().getAction("Upstack.ReviewChanges")
-        val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target).build()
-        onEdt { action.actionPerformed(TestActionEvent.createTestEvent(action, context)) }
-        waitUntil("review dialog opens") { shown.get() != null }
-        window = shown.get()
-        val opened = shown.get().view as ReviewChangesPanel
+        val target = offList(OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false))
+        val opened = view(target)
         waitUntil("error is shown") { onEdt { opened.statusText.contains("Access denied") } }
         onEdt { opened.refreshAction.actionPerformed(ActionEvent(opened, ActionEvent.ACTION_PERFORMED, "refresh")) }
         waitUntil("retry loads the file") { onEdt { opened.loadedFile == "a.kt" } }
@@ -110,17 +88,8 @@ class ReviewChangesFlowTest : FlowTestCase() {
         gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"a.kt","status":"modified"}]]""")
         gh.respond(GhCommands.reviewThreads(github, 12), stdout = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}]""")
         val held = gh.respond(contents("a.kt"), stdout = blobs("old\\n", "new\\n"), hold = true)
-        val shown = AtomicReference<PrWindow>()
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PrWindow>(PrWindow::class.java) {
-            override fun doIntercept(component: PrWindow) { shown.set(component) }
-        })
-        val target = inWindow(OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false))
-        val action = ActionManager.getInstance().getAction("Upstack.ReviewChanges")
-        val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target).build()
-        onEdt { action.actionPerformed(TestActionEvent.createTestEvent(action, context)) }
-        waitUntil("dialog opens") { shown.get() != null }
-        window = shown.get()
-        val opened = shown.get().view as ReviewChangesPanel
+        val target = offList(OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false))
+        val opened = view(target)
         try {
             waitUntil("the file is being read") { contents("a.kt") in gh.calls() }
             onEdt { opened.refreshAction.actionPerformed(ActionEvent(opened, ActionEvent.ACTION_PERFORMED, "refresh")) }
@@ -131,6 +100,9 @@ class ReviewChangesFlowTest : FlowTestCase() {
             assertTrue(onEdt { opened.statusText.contains("New refresh failure") })
         } finally { held.release() }
     }
+
+    private fun view(target: com.upstack.actions.PrTarget): ReviewChangesPanel =
+        onEdt { ReviewChangesPanel(project, target).also { Disposer.register(testRootDisposable, it) } }
 
     /** The two sides of a file that was there and is, asked at once. */
     private fun contents(path: String) = GhCommands.prFileContents(github, listOf(ReviewBlob(path, mergeBase), ReviewBlob(path, head)))
@@ -160,7 +132,7 @@ class ReviewChangesFlowTest : FlowTestCase() {
         // Opened before the others were asked for.
         gh.respond(GhCommands.prFileContents(github, listOf(ReviewBlob("src/b.kt", head))), stdout = blobs("b\\n"))
         val pr = OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false)
-        val panel = onEdt { ReviewChangesPanel(project, inWindow(pr), inPage = true).also { Disposer.register(testRootDisposable, it) } }
+        val panel = onEdt { ReviewChangesPanel(project, offList(pr)).also { Disposer.register(testRootDisposable, it) } }
         waitUntil({ "the first file and the marks are read: ${onEdt { panel.statusText }}" }) { onEdt { panel.loadedFile == "src/a.kt" && panel.canMark } }
         return panel
     }
@@ -216,7 +188,7 @@ class ReviewChangesFlowTest : FlowTestCase() {
         waitUntil("the comment is sent and the conversations are read again") {
             sent in gh.calls() && gh.calls().count { it == GhCommands.reviewThreads(github, 12) } == 2
         }
-        waitUntil("the file stays") { onEdt { panel.statusText == "Showing src/a.kt" && panel.loadedFile == "src/a.kt" } }
+        waitUntil("the file stays") { onEdt { panel.statusText.isEmpty() && panel.loadedFile == "src/a.kt" } }
         awaitQuiet()
     }
 
@@ -383,7 +355,26 @@ class ReviewChangesFlowTest : FlowTestCase() {
         UiInterceptors.register(object : UiInterceptors.UiInterceptor<SubmitReviewDialog>(SubmitReviewDialog::class.java) {
             override fun doIntercept(component: SubmitReviewDialog) = act(component)
         })
-        onEdt { ListPrFlows.submitReview(project, inWindow(OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false))) }
+        onEdt { ListPrFlows.submitReview(project, offList(OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false))) }
+    }
+
+    fun `test a comment written while the review is open goes with it, and closing it keeps its text`() {
+        gh.respond(GhCommands.prRevisions(Samples.URL_B), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":3}""")
+        val opened = mutableListOf<SubmitReviewDialog>()
+        submitReview { opened += it }
+        waitUntil("it is open") { onEdt { opened.size } == 1 }
+        val dialog = opened.single()
+        assertFalse("the code can be read behind it", onEdt { dialog.isModal })
+        assertFalse("there is nothing to send", onEdt { dialog.isOKActionEnabled })
+        notes.add(Samples.URL_B, "src/a.kt", true, 2, 2, listOf("TWO"), "Why?", head)
+        waitUntil("it takes it") { onEdt { dialog.notes.map { it.body } == listOf("Why?") && dialog.isOKActionEnabled } }
+        onEdt { dialog.composer.text = "Almost"; dialog.close(DialogWrapper.CANCEL_EXIT_CODE) }
+        awaitIdle()
+        val said = mutableListOf<String>()
+        submitReview { said += it.text; it.close(DialogWrapper.CANCEL_EXIT_CODE) }
+        waitUntil("it opens again") { onEdt { said.toList() } == listOf("Almost") }
+        assertEquals("nothing was sent", 1, waiting().size)
+        awaitQuiet()
     }
 
     fun `test the review takes the comments that wait, and refused none is lost`() {

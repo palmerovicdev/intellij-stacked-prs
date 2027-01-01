@@ -42,7 +42,7 @@ import com.upstack.stack.repo
 import com.upstack.ui.DeleteLayerDialog
 import com.upstack.ui.Help
 import com.upstack.ui.Helps
-import com.upstack.ui.PullRequestEditors
+import com.upstack.ui.PageTab
 import com.upstack.ui.mergeBlockText
 import com.upstack.ui.showHelp
 import java.awt.datatransfer.StringSelection
@@ -63,8 +63,14 @@ internal abstract class UpstackAction(icon: Icon? = null) : DumbAwareAction(), T
     /** El estado de la accion y, si se ve, su ayuda: que hace y que comandos ejecuta. */
     final override fun update(e: AnActionEvent) {
         updateState(e)
-        if (e.presentation.isVisible) e.presentation.showHelp(help(e))
+        if (!e.presentation.isVisible) return
+        val help = help(e)
+        val off = if (e.presentation.isEnabled) null else offNow(e.project) ?: whyOff(e)
+        e.presentation.showHelp(if (off == null) help else Help(help.text, help.commands, off))
     }
+
+    /** Why it is off when it is not for what turns everything off ([offNow]). null if the [help] already says it. */
+    protected open fun whyOff(e: AnActionEvent): String? = null
 
     protected open fun updateState(e: AnActionEvent) = Unit
 
@@ -77,6 +83,28 @@ internal abstract class UpstackAction(icon: Icon? = null) : DumbAwareAction(), T
     /** Hay una escritura en curso. No crea el servicio si nadie lo ha usado todavia. */
     protected fun busy(project: Project?): Boolean =
         project?.getServiceIfCreated(StackService::class.java)?.running?.value != null
+}
+
+/** What turns off every action that writes: another one that runs, or a rebase stopped halfway. */
+internal fun offNow(project: Project?): String? {
+    val service = project?.getServiceIfCreated(StackService::class.java) ?: return null
+    service.running.value?.let { return message("off.running", it) }
+    return if (service.state.value.repo?.stackRebaseInProgress == true) message("off.rebasing") else null
+}
+
+/** Why there is no stack to act on; null when there is one with layers to merge. */
+private fun offWithoutStack(state: StackState?): String? = when (state) {
+    null, StackState.Loading -> message("off.loading")
+    StackState.NoRepository -> message("off.no.repository")
+    StackState.GhMissing -> message("state.gh.missing")
+    StackState.ExtensionMissing -> message("off.no.extension")
+    is StackState.NotInStack, is StackState.InSeveralStacks -> message("off.no.stack")
+    is StackState.Failed -> message("off.failed")
+    is StackState.Loaded -> when {
+        state.listShown -> message("off.list.shown")
+        state.snapshot.layers.all { it.isMerged } -> message("off.all.merged")
+        else -> null
+    }
 }
 
 // ---------------------------------------------------------------------- barra de Stacks
@@ -92,6 +120,8 @@ internal abstract class ToolbarAction(icon: Icon) : UpstackAction(icon) {
 
     protected abstract fun isEnabled(state: StackState): Boolean
 
+    override fun whyOff(e: AnActionEvent): String? = offWithoutStack(e.project?.getServiceIfCreated(StackService::class.java)?.state?.value)
+
     protected fun loaded(e: AnActionEvent): StackState.Loaded? =
         e.project?.getServiceIfCreated(StackService::class.java)?.state?.value as? StackState.Loaded
 
@@ -105,6 +135,7 @@ internal abstract class ToolbarAction(icon: Icon) : UpstackAction(icon) {
 /** De las capas a la lista de pilas, sin cambiar de rama. Doble clic en la pila la vuelve a abrir. */
 internal class ShowStackListAction : ToolbarAction(AllIcons.Actions.Back) {
     override fun isEnabled(state: StackState): Boolean = shown(state)?.hasStackList == true
+    override fun whyOff(e: AnActionEvent): String = message("off.no.list")
     override fun actionPerformed(e: AnActionEvent) {
         e.project?.let { StackService.getInstance(it).showStackList() }
     }
@@ -195,7 +226,8 @@ internal class RebaseGroup : DefaultActionGroup(), TooltipDescriptionProvider {
         val state = (service?.state?.value as? StackState.Loaded)?.takeUnless { it.listShown }
         e.presentation.isEnabled = state != null && service.running.value == null &&
             !state.repo.stackRebaseInProgress && state.snapshot.layers.any { !it.isMerged }
-        e.presentation.showHelp(Help(templatePresentation.description.orEmpty(), listOf("gh stack rebase [--upstack | --downstack] [--no-trunk]")))
+        val off = if (e.presentation.isEnabled) null else offNow(project) ?: offWithoutStack(service?.state?.value)
+        e.presentation.showHelp(Help(templatePresentation.description.orEmpty(), listOf("gh stack rebase [--upstack | --downstack] [--no-trunk]"), off))
     }
 }
 
@@ -216,6 +248,8 @@ internal abstract class RebaseScopeAction(icon: Icon, private val scope: RebaseS
         shown(state)?.let { !it.repo.stackRebaseInProgress && hasActiveLayers(it) && appliesTo(it.snapshot) } == true
 
     protected open fun appliesTo(snapshot: StackSnapshot): Boolean = true
+
+    override fun whyOff(e: AnActionEvent): String? = super.whyOff(e) ?: message("off.no.current.layer")
 
     protected open fun text(snapshot: StackSnapshot): String? = null
 
@@ -280,6 +314,12 @@ internal class MergeStackAction : ToolbarAction(AllIcons.Vcs.Merge) {
     override fun isEnabled(state: StackState): Boolean =
         shown(state)?.let { !it.repo.stackRebaseInProgress && MergePlans.targets(it.snapshot, it.details).candidates.isNotEmpty() } == true
 
+    override fun whyOff(e: AnActionEvent): String? = super.whyOff(e) ?: loaded(e)?.let { state ->
+        MergePlans.targets(state.snapshot, state.details).blocker?.let { blocker ->
+            message("help.merge.unavailable", blocker.layer.pr?.let { "#${it.number} ${blocker.layer.branch}" } ?: blocker.layer.branch, mergeBlockText(blocker.reason))
+        }
+    }
+
     override fun help(e: AnActionEvent): Help {
         val state = loaded(e) ?: return super.help(e)
         val targets = MergePlans.targets(state.snapshot, state.details)
@@ -327,6 +367,8 @@ internal class CheckoutLayerAction : UpstackAction(AllIcons.Actions.CheckOut) {
         e.presentation.isVisible = selection != null && selection.missing == null
         e.presentation.isEnabled = e.presentation.isVisible && selection?.layer?.isCurrent == false && !busy(e.project)
     }
+
+    override fun whyOff(e: AnActionEvent): String = message("off.current.branch")
 
     override fun commands(e: AnActionEvent): List<String> = listOfNotNull(e.getData(StackDataKeys.LAYER)?.layer?.branch?.let(Help::checkout))
 
@@ -743,21 +785,21 @@ internal class ReviewChangesAction : PrAction(AllIcons.Actions.Diff) {
         Help.gh(GhCommands.prFiles(target.github, target.number)),
         Help.gh(GhCommands.reviewThreads(target.github, target.number)),
     )
-    override fun perform(project: Project, target: PrTarget) = PrFlows.showReviewChanges(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showPage(project, target, PageTab.CHANGES)
 }
 
 /**
- * La ventana con las conversaciones de revision del PR, una por una, para copiarlas con su
+ * Las conversaciones de revision del PR en su pagina, una por una, para copiarlas con su
  * archivo, lineas y codigo (ver ReviewCommentsPanel). Solo lee: no espera a la escritura en curso.
  */
 internal class ReviewCommentsAction : PrAction(AllIcons.General.Balloon) {
     override val needsIdle: Boolean get() = false
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.reviewThreads(target.github, target.number)))
-    override fun perform(project: Project, target: PrTarget) = PrFlows.showReviewComments(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showPage(project, target, PageTab.THREADS)
 }
 
 /**
- * La ventana con los checks del PR: por que fallo cada uno, volver a lanzarlo (solo GitHub
+ * Los checks del PR en su pagina: por que fallo cada uno, volver a lanzarlo (solo GitHub
  * Actions) y su pagina (ver ChecksPanel). Abrirla solo lee: no espera a la escritura en curso.
  */
 internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
@@ -778,7 +820,7 @@ internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
 
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(PrFlows.checksCommand(target)))
 
-    override fun perform(project: Project, target: PrTarget) = PrFlows.showChecks(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showPage(project, target, PageTab.CHECKS)
 }
 
 internal class CopyPrLinkAction : PrAction(AllIcons.Actions.Copy) {
@@ -797,6 +839,8 @@ internal class CheckoutPrBranchAction : PrAction(AllIcons.Actions.CheckOut) {
         if (repository == null) e.presentation.isVisible = false
         else if (repository.currentBranchName == target.listBranch) e.presentation.isEnabled = false
     }
+
+    override fun whyOff(e: AnActionEvent): String = message("off.current.branch")
 
     override fun commands(target: PrTarget): List<String> = listOfNotNull(target.listBranch?.let(Help::checkout))
 
@@ -922,11 +966,9 @@ internal abstract class OpenListPrAction(icon: Icon) : ListPrAction(icon) {
 }
 
 /** The page of the pull request in an editor tab, as a double click does. */
-internal class ShowPrAction : ListPrAction(AllIcons.Actions.Preview) {
+internal class ShowPrAction : PrAction(AllIcons.Actions.Preview) {
     override val needsIdle: Boolean get() = false
-    override fun perform(project: Project, target: PrTarget) {
-        PullRequestEditors.show(project, target.listPr ?: return, target)
-    }
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showPage(project, target)
 }
 
 /** What *Merge…* does to [target], from the menu of the list and from its page. */

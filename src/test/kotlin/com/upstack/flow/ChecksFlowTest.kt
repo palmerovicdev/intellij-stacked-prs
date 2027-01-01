@@ -8,19 +8,16 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ide.CopyPasteManager
-import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.Messages
 import com.intellij.testFramework.TestActionEvent
-import com.intellij.ui.UiInterceptors
+import com.intellij.openapi.util.Disposer
 import com.upstack.actions.LayerSelection
 import com.upstack.actions.PrTarget
 import com.upstack.actions.StackDataKeys
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.StackState
 import com.upstack.ui.ChecksPanel
-import com.upstack.ui.PrWindow
 import java.awt.datatransfer.DataFlavor
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * *Checks…* on a layer: the window with every check of its pull request on the left, read when it
@@ -43,18 +40,6 @@ class ChecksFlowTest : FlowTestCase() {
     private val job = "https://github.com/acme/shop/actions/runs/7001/job/9001"
 
     private val steps = listOf("Set up job", "Run actions/checkout@v4", "Run tests", "Post Run actions/checkout@v4", "Complete job")
-
-    private var window: PrWindow? = null
-
-    override fun tearDown() {
-        try {
-            window?.let { shown -> onEdt { if (!shown.isDisposed) shown.close(DialogWrapper.CANCEL_EXIT_CODE) } }
-        } catch (e: Throwable) {
-            addSuppressedException(e)
-        } finally {
-            super.tearDown()
-        }
-    }
 
     /** As plugin.xml registers it in the layer menu: with its text and description. */
     private fun action(): AnAction {
@@ -86,37 +71,24 @@ class ChecksFlowTest : FlowTestCase() {
         gh.respond(log9001, stdout = Samples.JOB_9001_LOG)
     }
 
-    /** *Checks…* from the menu of #12; the window, without a screen, once it shows the checks. */
+    /** The checks of #12 as its page has them, once they are read. */
     private fun openChecks(): ChecksPanel {
         val loaded = loadStack()
-        val shown = interceptDialog()
         val action = action()
         val event = event(action, loaded)
         onEdt { action.update(event) }
         assertTrue(event.presentation.isVisible)
         assertTrue(event.presentation.isEnabled)
-
-        onEdt { action.actionPerformed(event) }
-        return awaitOpened(shown)
+        return awaitChecks(onEdt { PrTarget.from(event)!! })
     }
 
-    private fun interceptDialog(): AtomicReference<PrWindow> {
-        val shown = AtomicReference<PrWindow>()
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PrWindow>(PrWindow::class.java) {
-            override fun doIntercept(component: PrWindow) = shown.set(component)
-        })
-        return shown
-    }
-
-    private fun awaitOpened(shown: AtomicReference<PrWindow>): ChecksPanel {
-        waitUntil("the checks window opens") { shown.get() != null }
-        window = shown.get()
-        val opened = shown.get().view as ChecksPanel
+    private fun awaitChecks(target: PrTarget): ChecksPanel {
+        val opened = onEdt { ChecksPanel(project, target).also { Disposer.register(testRootDisposable, it) } }
         waitUntil({ "the checks are shown, status: ${onEdt { opened.shownStatus }}" }) { onEdt { opened.isLoaded } }
         return opened
     }
 
-    /** Opens the window and waits for the failed step of `build / test` to show its log. */
+    /** Opens them and waits for the failed step of `build / test` to show its log. */
     private fun openFailedStep(): ChecksPanel {
         respondChecks()
         val dialog = openChecks()
@@ -158,7 +130,6 @@ class ChecksFlowTest : FlowTestCase() {
         val dialog = openChecks()
         val log = awaitLog(dialog, "Run tests")
 
-        assertEquals("Checks of #12", onEdt { window!!.title })
         assertEquals(listOf(actions, vercel, "preview / deploy-preview", lint), onEdt { dialog.shownChecks() })
         assertEquals(actions, onEdt { dialog.selected })
         assertEquals(steps, onEdt { dialog.shownSteps() })
@@ -180,18 +151,19 @@ class ChecksFlowTest : FlowTestCase() {
         assertEquals(emptyList<List<String>>(), writes())
     }
 
-    fun `test opening the checks of the same pull request again brings back its window`() {
-        respondChecks()
-        val first = openChecks()
-
-        val action = action()
-        val event = event(action, service.state.value as StackState.Loaded)
-        onEdt { action.actionPerformed(event) }
-        awaitQuiet()
-
-        // The same window, not a second one reading the checks again.
-        assertFalse(first.isDisposed)
-        assertEquals(1, gh.calls().count { it == checks })
+    fun `test the checks of a layer open in the page of its pull request, and its menu opens that page`() {
+        // Before the stack, which answers any other query.
+        with(OverviewSamples) { gh.answerPage() }
+        val loaded = loadStack()
+        val checks = event(action(), loaded)
+        onEdt { action().actionPerformed(checks) }
+        inItsPage { panel ->
+            assertEquals(com.upstack.ui.PageTab.CHECKS, onEdt { panel.tab })
+            val show = ActionManager.getInstance().getAction("Upstack.ShowPr")
+            val event = event(show, loaded)
+            onEdt { show.update(event); assertTrue(event.presentation.isEnabledAndVisible); show.actionPerformed(event) }
+            assertEquals("the same page", 1, onEdt { editorManager().openFiles.size })
+        }
     }
 
     fun `test a step opens to its own lines and closes again, reading the log once`() {
@@ -460,13 +432,10 @@ class ChecksFlowTest : FlowTestCase() {
 
     fun `test the title says the number of the pull request without grouping its digits`() {
         gh.respond(listOf("pr", "checks", "1459", "--repo", "acme/shop", "--json", "name,state,bucket,link,workflow,description,startedAt,completedAt"), stdout = "[]")
-        val shown = interceptDialog()
         val target = PrTarget("https://github.com/acme/shop/pull/1459", 1459, GitHubRepo("github.com", "acme", "shop"), null, null)
 
-        onEdt { ChecksPanel.show(project, target) }
-        val dialog = awaitOpened(shown)
+        val dialog = awaitChecks(target)
 
-        assertEquals("Checks of #1459", onEdt { window!!.title })
         assertEquals("No checks on the last commit of #1459.", onEdt { dialog.shownStatus })
     }
 }

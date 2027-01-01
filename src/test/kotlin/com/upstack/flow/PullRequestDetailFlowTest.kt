@@ -180,10 +180,40 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         awaitQuiet()
     }
 
-    fun `test the merge button is off while something stops it`() {
-        gh.answerPage()
+    fun `test with nothing to do from here the merge is off and says why`() {
+        gh.answerPage(overview = OverviewSamples.overview(decision = "APPROVED", mergeState = "BLOCKED"))
         val panel = loaded()
-        assertFalse(onEdt { button(panel, "Merge pull request").isEnabled })
+        val merge = onEdt { button(panel, "Merge pull request") }
+        assertFalse(onEdt { merge.isEnabled })
+        assertTrue(onEdt { merge.toolTipText }, onEdt { merge.toolTipText }.contains("The rules of main do not let this merge yet."))
+    }
+
+    fun `test the big button of a draft marks it as ready for review`() {
+        gh.answerPage(overview = OverviewSamples.overview(draft = true))
+        val ready = GhCommands.markReady(Samples.URL_B)
+        gh.respond(ready)
+        val panel = loaded()
+        assertFalse("one main button", "Merge pull request" in texts(panel))
+        click(panel, "Ready for review")
+        waitUntil("it is marked") { gh.writes() == listOf(ready) }
+        awaitQuiet()
+    }
+
+    fun `test a merge made while the page is open says what comes next`() {
+        val rules = gh.answerPage()
+        val panel = loaded()
+        rules[0].remove()
+        gh.respond(GhCommands.pullRequestOverview(github, 12), stdout = OverviewSamples.overview(state = "MERGED"))
+        click(panel, message("checks.refresh"))
+        waitUntil("it says so") { onEdt { panel.problem } == "Merged into main." }
+        awaitQuiet()
+    }
+
+    fun `test without a session the page offers to log in`() {
+        gh.respond(GhCommands.pullRequestOverview(github, 12), exit = 4, stderr = "To get started with GitHub CLI, please run:  gh auth login")
+        val panel = open()
+        waitUntil("it offers it") { onEdt { panel.problem }?.contains("is not signed in to github.com") == true }
+        awaitQuiet()
     }
 
     fun `test a merged pull request has no merge button`() {

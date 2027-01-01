@@ -34,15 +34,15 @@ class PullRequestsReviewFilterFlowTest : FlowTestCase() {
                 assertEquals(7, filters.size)
                 val review = filters[5]
                 list.selectedIndex = 0
-                review.selectedIndex = 1
+                review.selectedIndex = 2
                 assertEquals(listOf(12, 16), numbers())
                 assertEquals(12, list.selectedValue?.number)
                 filters[1].selectedItem = "alice"
                 search.text = "Editor"
                 assertEquals(listOf(12), numbers())
-                review.selectedIndex = 2
-                assertEquals(listOf(13), numbers())
                 review.selectedIndex = 3
+                assertEquals(listOf(13), numbers())
+                review.selectedIndex = 4
                 assertTrue(numbers().isEmpty())
                 filters[1].selectedIndex = 0
                 assertEquals(listOf(14), numbers())
@@ -53,7 +53,7 @@ class PullRequestsReviewFilterFlowTest : FlowTestCase() {
             held.release()
             waitUntil("review filter reapplied") { onEdt { list.model.size == 1 && list.model.getElementAt(0).title == "Editor 14 updated" } }
             onEdt {
-                assertEquals(3, filters[5].selectedIndex)
+                assertEquals(4, filters[5].selectedIndex)
                 filters[5].selectedIndex = 0
                 search.text = ""
                 assertEquals(listOf(12, 13, 14, 15, 16), numbers())

@@ -67,6 +67,7 @@ import java.awt.event.MouseEvent
 import javax.swing.BoxLayout
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.KeyStroke
 import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
 import javax.swing.ToolTipManager
@@ -664,6 +665,11 @@ private class StackList(
         }
         addMouseListener(mouse)
         addMouseMotionListener(mouse)
+        // As in a tree: the right arrow unfolds the row and the left one folds it.
+        for ((key, open) in listOf(KeyEvent.VK_RIGHT to true, KeyEvent.VK_LEFT to false)) registerKeyboardAction({
+            val row = selectedValue
+            if (row != null && (if (open) expanded.add(row.key) else expanded.remove(row.key))) rows.allContentsChanged()
+        }, KeyStroke.getKeyStroke(key, 0), WHEN_FOCUSED)
     }
 
     override fun getScrollableTracksViewportWidth(): Boolean = true

@@ -5,12 +5,10 @@ import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ide.CopyPasteManager
-import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.RegisterToolWindowTask
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.testFramework.TestActionEvent
-import com.intellij.ui.UiInterceptors
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
@@ -24,7 +22,6 @@ import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewSubject
 import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreads
-import com.upstack.ui.PrWindow
 import com.upstack.ui.Chip
 import com.upstack.ui.PullRequestDetailPanel
 import com.upstack.ui.PullRequestList
@@ -41,19 +38,16 @@ import java.awt.event.ActionEvent
 import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.SwingUtilities
 
-/** *Copy Review Comments…*: the conversations one by one, the selected one on the right, and copied with their context. */
+/** *Show Review Threads*: the conversations one by one, the selected one on the right, and copied with their context. */
 class ReviewCommentsFlowTest : FlowTestCase() {
     private val github = GitHubRepo("github.com", "acme", "shop")
     private val now = Instant.parse("2026-12-01T10:00:00Z")
     private val pr = OpenPullRequest(12, "API", Samples.URL_B, "feat/b", "feat/a", false)
     private val subject = ReviewSubject(12, "API", "feat/b", "feat/a", Samples.URL_B)
-    /** Every window opened, to close it at the end. */
-    private val windows = mutableListOf<PrWindow>()
 
     private val threadsJson = """[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
       {"id":"T1","path":"src/a.kt","line":4,"startLine":3,"originalLine":4,"originalStartLine":3,"diffSide":"RIGHT","isOutdated":false,"isResolved":false,
@@ -75,42 +69,12 @@ class ReviewCommentsFlowTest : FlowTestCase() {
 
     private val threads: Map<String, ReviewThread> by lazy { ReviewThreads.parse(threadsJson)!!.associateBy { it.id } }
 
-    override fun tearDown() {
-        try {
-            onEdt {
-                windows.forEach { if (!it.isDisposed) it.close(DialogWrapper.CANCEL_EXIT_CODE) }
-            }
-        } finally {
-            super.tearDown()
-        }
-    }
+    private fun target(): PrTarget = offList(pr)
 
-    private fun target(): PrTarget = inWindow(pr)
-
-    private fun intercept(): AtomicReference<PrWindow> {
-        val shown = AtomicReference<PrWindow>()
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PrWindow>(PrWindow::class.java) {
-            override fun doIntercept(component: PrWindow) { windows += component; shown.set(component) }
-        })
-        return shown
-    }
-
-    /** Opens the window from the action, as the pull request's right-click menu does, and waits for its read. */
-    private fun open(respond: Boolean = true): ReviewCommentsPanel {
+    /** The view as its tab has it, and waits for its read. [showDiff]: what goes to the changes. */
+    private fun open(respond: Boolean = true, showDiff: (String) -> Unit = {}): ReviewCommentsPanel {
         if (respond) gh.respond(GhCommands.reviewThreads(github, 12), stdout = threadsJson)
-        val shown = intercept()
-        val action = ActionManager.getInstance().getAction("Upstack.ReviewComments")
-        assertNotNull(action)
-        val event = TestActionEvent.createTestEvent(
-            action, SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target()).build(),
-        )
-        onEdt {
-            action.update(event)
-            assertTrue(event.presentation.isEnabledAndVisible)
-            action.actionPerformed(event)
-        }
-        waitUntil("the review comments window opens") { shown.get() != null }
-        val opened = shown.get().view as ReviewCommentsPanel
+        val opened = onEdt { ReviewCommentsPanel(project, target(), showDiff = showDiff).also { Disposer.register(testRootDisposable, it) } }
         onEdt { opened.now = { now } }
         waitUntil({ "the conversations are read, status: ${onEdt { opened.shownStatus }}" }) { onEdt { !opened.isReading } }
         return opened
@@ -143,13 +107,12 @@ class ReviewCommentsFlowTest : FlowTestCase() {
             action, SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(PullRequestDataKeys.TARGET, target()).build(),
         )
         onEdt { action.update(event) }
-        assertEquals("Copy Review Comments…", event.presentation.text)
+        assertEquals("Show Review Threads", event.presentation.text)
         assertTrue(event.presentation.description, event.presentation.description.contains(GhCommands.display(GhCommands.reviewThreads(github, 12))))
     }
 
     fun `test opens with the unresolved conversations by file and the first one on the right`() {
         val dialog = open()
-        assertEquals("Review Comments of #12", onEdt { windows.single().title })
         assertEquals("feat/b → feat/a · 4 conversations · 3 unresolved · 1 outdated", onEdt { dialog.shownStatus })
         assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
         assertEquals("src/a.kt:3-4", onEdt { dialog.selected })
@@ -249,17 +212,17 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"README.md","status":"modified"},{"filename":"src/a.kt","status":"modified"}]]""")
         fun contents(path: String) = GhCommands.prFileContents(github, listOf(ReviewBlob(path, mergeBase), ReviewBlob(path, head)))
         gh.respond(contents("src/a.kt"), stdout = blobs("one\\ntwo\\n", "one\\ntwo!\\nthree\\nfour\\n"))
-        val dialog = open()
-        val shown = intercept()
+        val asked = mutableListOf<String>()
+        val dialog = open { asked += it }
         click(dialog, "Show in diff")
-        waitUntil("the changes window opens") { shown.get() != null }
-        val changes = shown.get().view as ReviewChangesPanel
+        assertEquals(listOf("src/a.kt"), asked)
+        val changes = onEdt { ReviewChangesPanel(project, target(), asked.single()).also { Disposer.register(testRootDisposable, it) } }
         waitUntil({ "src/a.kt is shown, not the first file: ${onEdt { changes.loadedFile }}" }) { onEdt { changes.loadedFile } == "src/a.kt" }
         gh.respond(contents("README.md"), stdout = blobs("# Shop\\n", "# Shop\\nTeh shop\\n"))
         // Its own Refresh stays on the file that is open.
         onEdt { changes.refreshAction.actionPerformed(ActionEvent(changes, ActionEvent.ACTION_PERFORMED, "refresh")) }
         waitUntil("the files are read again") { gh.calls().count { it == GhCommands.prFiles(github, 12) } == 2 }
-        waitUntil({ "it says so: ${onEdt { changes.statusText }}" }) { onEdt { changes.statusText } == "Showing src/a.kt" }
+        waitUntil({ "it says so: ${onEdt { changes.statusText }}" }) { onEdt { changes.statusText }.isEmpty() && onEdt { changes.loadedFile } == "src/a.kt" }
         assertEquals("src/a.kt", onEdt { changes.loadedFile })
         onEdt { changes.showFile("README.md") }
         waitUntil({ "the other file is shown: ${onEdt { changes.loadedFile }}" }) { onEdt { changes.loadedFile } == "README.md" }
@@ -283,7 +246,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         with(OverviewSamples) { gh.answerPage(threads = threadsJson) }
         val panel = onEdt { PullRequestDetailPanel(project, pr, target()).also { Disposer.register(testRootDisposable, it) } }
         waitUntil("the page is read") { onEdt { panel.isLoaded } }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().firstOrNull { it.text == "Copy Review Comments…" } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().firstOrNull { it.text == "Show Review Threads" } }
         assertNotNull(button)
         assertEquals("Threads 4", onEdt { panel.titleOf(PageTab.THREADS) })
         val reads = gh.calls()
@@ -331,20 +294,6 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         val chip = centerOf(list) { Chip.isChecks(it) }
         onEdt { click(list, chip, clicks = 1) }
         inItsPage { panel -> assertEquals(PageTab.CHECKS, onEdt { panel.tab }) }
-    }
-
-    /** Waits for the page of #12 in the editor, and closes it at the end. */
-    private fun inItsPage(check: (PullRequestDetailPanel) -> Unit) {
-        val editors = editorManager()
-        waitUntil({ "its page opens: ${onEdt { editors.openFiles.map { it.name } }}" }) { onEdt { editors.openFiles.any { it.name == "#12" } } }
-        val file = onEdt { editors.openFiles.single { it.name == "#12" } }
-        val panel = onEdt { editors.getEditors(file).single().component as PullRequestDetailPanel }
-        waitUntil("the page is read") { onEdt { panel.isLoaded } }
-        assertEquals("its tab is selected", file, onEdt { editors.selectedFiles.single() })
-        check(panel)
-        awaitQuiet()
-        onEdt { editors.closeFile(file) }
-        waitUntil("the page is disposed with its tab") { onEdt { Disposer.isDisposed(panel) } }
     }
 
     /** The Pull Requests tab with #12, which has 4 review conversations and failed checks. */

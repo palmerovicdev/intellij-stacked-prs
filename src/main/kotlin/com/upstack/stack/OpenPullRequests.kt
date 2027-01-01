@@ -11,6 +11,8 @@ data class OpenPullRequest(
     val state: PullRequestState = PullRequestState.OPEN,
     /** Where it is in its stack on GitHub; null when it is in none or GitHub does not say. */
     val stack: StackPosition? = null,
+    /** Someone asked who is signed in to review it, and they have not yet. */
+    val waitsForMe: Boolean = false,
 )
 
 /** Layer [position] of the [size] of GitHub's stack [number]: 1 is the closest to the base branch. */
@@ -75,6 +77,7 @@ object OpenPullRequests {
             pr.string("state")?.let { name -> PullRequestState.entries.firstOrNull { it.name == name } ?: return null }
                 ?: PullRequestState.OPEN,
             stack,
+            waitsForMe = pr["viewerLatestReviewRequest"] is JsonObject,
         )
     }
 }

@@ -42,6 +42,38 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         } finally { held.release() }
     }
 
+    fun `test the ones that wait for my review are one filter, which stays and can be cleared`() {
+        val one = response(12).replace("\"isDraft\":false,", "\"isDraft\":false,\"viewerLatestReviewRequest\":{\"id\":\"RR_1\"},")
+        gh.respond(pullRequestsPage(origin), stdout = one, times = 1)
+        gh.respond(pullRequestsPage(origin), stdout = response(13))
+        fun open() = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.refresh() } }
+        fun list(panel: PullRequestsPanel) = descendants(panel).filterIsInstance<PullRequestList>().single()
+        fun review(panel: PullRequestsPanel) = descendants(panel).filterIsInstance<com.upstack.ui.FilterChip<*>>()[5]
+        try {
+            val panel = open()
+            waitUntil("it is read") { onEdt { list(panel).model.size } == 1 }
+            onEdt { review(panel).selectedIndex = (0 until review(panel).itemCount).first { review(panel).getItemAt(it).toString() == message("prs.review.mine") } }
+            assertEquals(1, onEdt { list(panel).model.size })
+            awaitQuiet()
+            val again = open()
+            waitUntil("nobody asks for this one") { onEdt { list(again).emptyText.text } == message("prs.search.empty") }
+            assertEquals(message("prs.review.mine"), onEdt { review(again).selectedItem.toString() })
+            onEdt { again.clearFilters() }
+            assertEquals(1, onEdt { list(again).model.size })
+            awaitQuiet()
+        } finally {
+            val kept = com.intellij.ide.util.PropertiesComponent.getInstance(project)
+            listOf("status", "sort", "review").forEach { kept.unsetValue("upstack.prs.$it") }
+        }
+    }
+
+    fun `test a list that cannot be read says it where the rows go`() {
+        gh.respond(pullRequestsPage(origin), exit = 1, stderr = "Access denied")
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.refresh() } }
+        waitUntil("it says so") { onEdt { descendants(panel).filterIsInstance<PullRequestList>().single().emptyText.text }.contains("Access denied") }
+        awaitQuiet()
+    }
+
     fun `test a pull request changed while the list is hidden is read again when it is back`() {
         val args = pullRequestsPage(origin)
         gh.respond(args, stdout = response(12), times = 1)

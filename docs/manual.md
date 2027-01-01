@@ -39,12 +39,12 @@ cualquier momento.
   el menú de cada pila: cerrarla (*Close Stack…*) o, si ya no tiene ramas, olvidarla o
   recrearla. Checkout, **ver los
   cambios de la capa** (el diff del IDE contra la de debajo, lo mismo que enseña su PR),
-  abrir o copiar el PR, **ver sus checks** (*Checks…*), **copiar sus comentarios de revisión** (*Copy Review Comments…*), **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
+  abrir su PR en el IDE o en el navegador, copiarlo, **ver sus checks** (*Show Checks*), **sus cambios** (*Show Pull Request Changes*) y **sus conversaciones** (*Show Review Threads*), **rebase upstack desde aquí**, **fusionar hasta aquí**, **cambiar la base del PR** a la capa
   de debajo cuando no coincide, **marcar listo / volver a draft**,
   **labels…** y **marcar como capa final** (`stack-final`). Clic derecho fuera de las filas
   o sobre la base: lo de toda la pila (añadir capa, publicar, fusionar y cerrar).
-- **Checks de un PR**: pulsar la pastilla *Checks* de una capa (o *Checks…* en su menú) abre
-  una ventana como la de una ejecución en GitHub: a la izquierda todos los checks de su PR
+- **Checks de un PR**: pulsar la pastilla *Checks* de una capa (o *Show Checks* en su menú) abre
+  la pestaña *Checks* de la página de su PR, como una ejecución en GitHub: a la izquierda todos los checks de su PR
   (los que fallan primero, agrupados por estado, con quién los lanza y cuánto tardaron) y a la
   derecha el seleccionado. Se leen al abrirla (`gh pr checks`), no en cada refresco; *Refresh*
   los vuelve a leer.
@@ -57,22 +57,18 @@ cualquier momento.
     horas de cada paso.
   - *Copy failure* (y el botón de copiar de cada paso): copia el PR, el check, el paso, sus
     errores y su log, listo para pegar. En un check de otra app, *Copy* copia lo que esa app
-    publica; la ventana lo enseña, y el detalle completo está en su página.
+    publica; se ve ahí mismo, y el detalle completo está en su página.
   - *Re-run*: vuelve a lanzar los jobs que fallaron (y los cancelados) de esa ejecución, no
-    los que pasaron (`gh run rerun <run> --failed`), y relee la ventana y la pila. **Solo
+    los que pasaron (`gh run rerun <run> --failed`), y relee los checks y la pila. **Solo
     los checks de GitHub Actions se pueden relanzar desde aquí**: los de otras apps (Vercel,
-    CircleCI…) solo los relanza la app que los creó, y la ventana lo dice en vez del botón
+    CircleCI…) solo los relanza la app que los creó, y lo dice en vez del botón
     («Only Vercel can re-run it»). Necesita permiso de escritura en el repositorio; si GitHub
-    lo rechaza, la ventana enseña el error de gh.
+    lo rechaza, sale el error de gh.
   - *Re-run this job*: solo ese job, haya fallado o no. *Stop the run*: cancela los que no han
     terminado, tras confirmarlo. GitHub no repite nada hasta que la ejecución termina: mientras, las
     opciones de repetir salen apagadas y lo dicen.
   - *Open on GitHub*: la página del check en el navegador.
-
-  Desde una tarjeta de *Pull Requests* es la pestaña *Checks* de la página del PR; desde una capa, una
-  ventana por PR que no bloquea el IDE. La línea de abajo enseña el último comando.
-- **Review Changes and Comments…** enseña los cambios del PR, en la pestaña *Changes* de su página
-  o, desde una capa, en una ventana. Arriba, los archivos: su estado (**M**, **A**, **D**, **R**), su
+- **Show Pull Request Changes** enseña los cambios del PR, en la pestaña *Changes* de su página. Arriba, los archivos: su estado (**M**, **A**, **D**, **R**), su
   carpeta y sus líneas, con un filtro; *Files* los pliega. Debajo, el diff del elegido.
   - *Viewed* (o Espacio en la lista) lo marca como visto en GitHub y pasa al siguiente sin ver. Un
     punto es que cambió después de verlo: GitHub quita la marca.
@@ -85,12 +81,13 @@ cualquier momento.
     del margen hace lo mismo en la línea del ratón, y solo sale donde GitHub lo admite: las líneas que
     cambian y las tres de alrededor. *Suggest a change* escribe esas líneas en el comentario.
   - *Add to Review* lo deja esperando bajo su línea: se guarda en este proyecto y nadie más lo ve.
-    *Submit Review…* los envía todos juntos, con tu veredicto; *Send Now* envía solo ese. Tras commits
+    *Submit Review…* los envía todos juntos, con tu veredicto, en una ventana que deja leer y comentar mientras está abierta; *Send Now* envía solo ese. Tras commits
     nuevos sigue a sus líneas; si ya no están, hay que descartarlo para enviar la revisión.
   - Los archivos se leen en segundo plano, hasta diez por petición; el que abres va primero.
   - *Open in editor* sale si la rama del PR está puesta en este repositorio.
 - **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
-  autor, label, asignado y review), orden por fecha y *Load more*. Doble clic o Intro abre el PR en su
+  autor, label, asignado y review, con *Waiting for my review* para los que esperan la tuya), orden por fecha y
+  *Load more*. El estado, el orden y el filtro de review se recuerdan en cada proyecto. Doble clic o Intro abre el PR en su
   propia pestaña del editor.
 - **Clic derecho sobre una tarjeta**: abrir la página, revisar cambios y checks, *Merge…*,
   *Submit Review…*, checkout de la rama o de la pila, submenús *Edit* (título, labels, reviewers,
@@ -100,7 +97,9 @@ cualquier momento.
   deshabilitado y dice por qué. Fusionar y cerrar siempre confirman antes.
 - **La página de un PR, en una pestaña del editor, como en GitHub**: arriba, título, estado, posición en la pila,
   ramas y tamaño (al pulsarlo se abren los cambios) y *Submit Review…*. Debajo, un resumen de lo
-  que falta para el merge, con *Merge pull request* (apagado mientras algo lo bloquee) y tres recuadros (*Checks*, *Comments* y
+  que falta para el merge, con un botón para lo que toca hacer (marcarlo como listo, ver el check que falla o las
+  conversaciones, pedir o enviar una revisión, actualizar la rama, pasar a ella o *Merge pull request*; apagado, dice por
+  qué) y tres recuadros (*Checks*, *Comments* y
   *Approvals*) que se despliegan al pulsarlos. Siguen la descripción y los comentarios, revisiones
   y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
@@ -112,7 +111,7 @@ cualquier momento.
   de revisión; no leen nada hasta que se abren.
   Al cerrarla y volver a abrirla se ve al momento lo que tenía, mientras se lee de nuevo.
   Mientras se ve, pregunta a GitHub cada 30 segundos si cambió algo, y solo entonces lee lo demás (y
-  entera cada cinco minutos, o con *Refresh*). Oculta, o con la IDE sin el foco, no pregunta nada. Lo que
+  entera cada cinco minutos, o con *Refresh*, abajo, que también relee la pestaña abierta). Oculta, o con la IDE sin el foco, no pregunta nada. Lo que
   se está escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
   como enlaces, no se pueden subir archivos, y los proyectos y los issues enlazados se cambian en
   GitHub. Para ver los proyectos, `gh` necesita permiso: `gh auth refresh -s read:project`.
@@ -123,7 +122,7 @@ cualquier momento.
   capas que la lista no ha cargado u oculta un filtro. Una rama local cambia con el checkout del
   IDE; una que aún no está la trae `gh pr checkout`. Si el servidor no tiene pilas (un GitHub Enterprise anterior), la lista se vuelve a
   pedir sin esos campos y las tarjetas salen sin posición.
-- **Copy Review Comments…** lista las conversaciones de revisión del PR una por una,
+- **Show Review Threads** lista las conversaciones de revisión del PR una por una,
   agrupadas por archivo, primero las sin resolver (con filtros para las resueltas, todas, las
   desactualizadas y por texto). La seleccionada muestra su archivo y sus líneas, el código
   comentado con esas líneas marcadas y cada comentario como lo muestra GitHub (Markdown: negrita,

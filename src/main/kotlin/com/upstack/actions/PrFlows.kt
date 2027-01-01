@@ -30,11 +30,8 @@ import com.upstack.stack.StackLayer
 import com.upstack.stack.StackService
 import com.upstack.stack.WriteOutcome
 import com.upstack.stack.repo
-import com.upstack.ui.ChecksPanel
 import com.upstack.ui.PageTab
 import com.upstack.ui.PullRequestEditors
-import com.upstack.ui.ReviewChangesPanel
-import com.upstack.ui.ReviewCommentsPanel
 import com.upstack.ui.EditPrDialog
 import com.upstack.ui.Help
 import git4idea.branch.GitBrancher
@@ -43,7 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicReference
@@ -268,32 +264,9 @@ internal object PrFlows {
 
     // ------------------------------------------------------------------ checks
 
-    /**
-     * *Checks…* (y la pastilla de checks de la capa): cada check del PR (ver ChecksPanel). De la lista de PRs, en la
-     * pestaña Checks de su página; de una capa, en una ventana, una por PR. Los lee al abrirse, no en cada refresco de la pila.
-     */
-    fun showChecks(project: Project, target: PrTarget) {
-        if (!showInPage(project, target, PageTab.CHECKS)) ChecksPanel.show(project, target)
-    }
-
-    /** La página del PR, en [tab], si se viene de la lista de PRs. */
-    private fun showInPage(project: Project, target: PrTarget, tab: PageTab, file: String? = null): Boolean {
-        PullRequestEditors.show(project, target.listPr ?: return false, target, tab, file)
-        return true
-    }
-
-    /** [file]: the file to show first (from the review comments window); else the first one. */
-    fun showReviewChanges(project: Project, target: PrTarget, file: String? = null) {
-        if (!showInPage(project, target, PageTab.CHANGES, file)) ReviewChangesPanel.show(project, target, file)
-    }
-
-    /**
-     * *Copy Review Comments…*: cada conversacion de revision del PR, una por una, para copiarlas
-     * con su contexto (ver ReviewCommentsPanel). En su página o en una ventana, como [showChecks].
-     */
-    fun showReviewComments(project: Project, target: PrTarget) {
-        if (!showInPage(project, target, PageTab.THREADS)) ReviewCommentsPanel.show(project, target)
-    }
+    /** The page of [target] in an editor tab, be it of a layer or of the list. [tab] null: the one it was in. [file]: the one to show in the changes. */
+    fun showPage(project: Project, target: PrTarget, tab: PageTab? = null, file: String? = null) =
+        PullRequestEditors.show(project, target.page, target, tab, file)
 
     /** `gh pr checks` del PR de [target]. */
     fun checksCommand(target: PrTarget): List<String> = checksCommand(target.number, target.url, target.github)
