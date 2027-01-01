@@ -13,6 +13,8 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.MergeMethod
 import com.upstack.gh.ReviewVerdict
 import com.upstack.stack.OpenPullRequest
+import com.upstack.ui.PageTab
+import com.upstack.ui.ChecksPanel
 import com.upstack.ui.CodeView
 import com.upstack.ui.MarkdownView
 import com.upstack.ui.MergePrDialog
@@ -584,5 +586,22 @@ class PullRequestDetailFlowTest : FlowTestCase() {
 
     private companion object {
         const val USERS = """[{"data":{"repository":{"assignableUsers":{"nodes":[{"login":"bob"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}]"""
+    }
+
+    fun `test the page has its changes, checks and conversations in tabs, which read nothing until they are opened`() {
+        gh.answerPage()
+        val panel = open()
+        waitUntil("the page is read") { onEdt { panel.isLoaded } }
+        assertEquals(PageTab.OVERVIEW, onEdt { panel.tab })
+        assertTrue(onEdt { PageTab.entries.drop(1).all { panel.viewOf(it) == null } })
+        assertFalse(gh.calls().any { it == GhCommands.prFiles(github, 12) })
+        onEdt { panel.show(PageTab.CHANGES) }
+        assertEquals(PageTab.CHANGES, onEdt { panel.tab })
+        waitUntil("the changes are read once they are opened") { gh.calls().any { it == GhCommands.prRevisions(Samples.URL_B) } }
+        val before = gh.calls().size
+        onEdt { panel.show(PageTab.CHECKS) }
+        assertEquals("", onEdt { (panel.viewOf(PageTab.CHECKS) as ChecksPanel).let { if (it.isLoaded) "" else "not loaded: ${it.shownStatus}" } })
+        assertFalse("the page had already read the checks", gh.calls().drop(before).any { it.take(2) == listOf("pr", "checks") })
+        awaitQuiet()
     }
 }

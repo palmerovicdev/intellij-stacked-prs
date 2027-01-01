@@ -72,7 +72,7 @@ is approved, why did the rebase stop.
   **Refresh**; never while a command runs. Set the interval in *Settings → Version Control →
   Upstack → Refresh the stack every*: 0 turns it off, otherwise at least 10 seconds.
 
-![The Checks window of pull request #483: one check failing, two running and two passing; the failed job with Copy failure, Re-run, Re-run this job and Open on GitHub, its error and the log of the step that failed; next to it, a job that is still running with Stop the run](docs/marketplace/13-fix-a-failed-check.png)
+![The Checks tab of pull request #483: one check failing, two running and two passing; the failed job with Copy failure, Re-run, Re-run this job and Open on GitHub, its error and the log of the step that failed; next to it, a job that is still running with Stop the run](docs/marketplace/13-fix-a-failed-check.png)
 
 ### Every pull request, and its stack
 
@@ -93,6 +93,8 @@ is approved, why did the rebase stop.
   30 seconds, without touching what you are writing. **Details** folds its side column.
 
 ![The editor tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with the Merge pull request button, its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
+
+![The Changes tab of pull request #482: its two files with their state and lines, one of them viewed, and the two-column diff of payment-service.ts with the lines that do not change folded](docs/marketplace/15-review-the-changes.png)
 
 ![The right-click menu of pull request #482 in the Pull Requests tab, with Merge… chosen and its help: it merges this pull request and every one below it in its stack, with gh stack merge 482; next to it, the Merge #482 dialog with #482 and #481, the merge methods and the command](docs/marketplace/14-merge-from-the-list.png)
 
@@ -170,12 +172,15 @@ is approved, why did the rebase stop.
 - **Show Layer Changes** opens the IDE diff with what a layer adds on top of the one below:
   the same changes its pull request shows. If the layer below moved on, it compares from
   their common commit, so new work below doesn't look as if the layer removed it.
-- **Review Changes and Comments…** opens a read-only pull-request diff with review
-  conversations beside their lines. It is available from a layer with a pull request and from
-  the separate Pull Requests tab. All conversations are also listed below the diff, including
-  outdated or file-level threads that cannot be placed on a current line. If the selected diff
-  layout cannot display inline comments, the conversation list remains available. The viewer
-  reads GitHub data through `gh` and does not change the repository or publish a review.
+- **The page of a pull request has tabs**, as on GitHub: **Overview**, **Changes**, **Checks** and
+  **Threads**, each with its count. A tab reads nothing until it is opened. From a layer of the stack,
+  the last three open in windows.
+- **Review Changes and Comments…** shows the changes: the files on top, with their state, their lines
+  and a filter, and the diff of the selected one, in one or two columns, whole or only what changes.
+  **Viewed** marks a file on GitHub, with the same marks as the browser, and goes to the next one.
+  Conversations are under their lines; click one to open it in **Threads**. **Comment…** comments on the
+  line of the cursor or on the selected ones. GitHub takes comments only on the lines that change and
+  the three around them.
 - **Right-click a card** in the Pull Requests tab to open it, review its changes and checks,
   **Merge…**, **Submit Review…**, check out its branch or its whole stack, edit title, labels,
   reviewers and assignees, copy its link or branch, or close it. A pull request in a stack merges
@@ -304,7 +309,9 @@ It needs:
 | Mark Ready / Convert to Draft | `gh pr ready <url>` / `gh pr ready <url> --undo` |
 | Change Pull Request Base | `gh pr edit <url> --base <layer below>` |
 | Show Layer Changes | the IDE diff, same as `git diff <layer below>...<layer>` |
-| Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations and exact Git blobs (read only) |
+| Review Changes and Comments… | `gh pr view` for revisions, `gh api` for the merge base and changed files, and GraphQL reads for review conversations, viewed marks and exact Git blobs (read only) |
+| Viewed, in the changes | `gh api graphql --hostname <host> -f id=PR_ID -f path=FILE -f query=…markFileAsViewed…` (or `unmarkFileAsViewed`) |
+| Comment… on lines | `gh api --method POST repos/OWNER/REPO/pulls/<pr>/comments -f commit_id=… -f path=… -F line=… -f side=RIGHT -f body=…` (with `start_line` and `start_side` for several lines) |
 | Open Pull Request (Pull Requests tab) | the reads of the page of a pull request (read only) |
 | Merge… (Pull Requests tab) | `gh pr merge <url> --squash \| --merge \| --rebase [--auto]`; in a stack, `gh stack merge <pr> --yes …`, after checking no stack has that number |
 | Submit Review… | `gh pr review <url> --approve \| --request-changes \| --comment --body …` |

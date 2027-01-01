@@ -69,14 +69,20 @@ cualquier momento.
     opciones de repetir salen apagadas y lo dicen.
   - *Open on GitHub*: la página del check en el navegador.
 
-  Es una ventana por PR y no bloquea el IDE; la línea de abajo enseña el último comando.
-- **Review Changes and Comments…** abre un diff del PR en modo de solo lectura, tanto desde
-  una capa con PR como desde la pestaña propia *Pull Requests*. Los hilos actuales se muestran
-  junto a sus líneas en el diff de dos paneles; debajo se listan todas las conversaciones,
-  incluidas las desactualizadas o las que no se pueden situar en una línea. Si el formato de
-  diff no admite comentarios en línea, la lista sigue disponible. Se leen revisiones, archivos,
-  blobs e hilos de GitHub con `gh`; esta ventana no modifica el repositorio ni publica una
-  revisión.
+  Desde una tarjeta de *Pull Requests* es la pestaña *Checks* de la página del PR; desde una capa, una
+  ventana por PR que no bloquea el IDE. La línea de abajo enseña el último comando.
+- **Review Changes and Comments…** enseña los cambios del PR, en la pestaña *Changes* de su página
+  o, desde una capa, en una ventana. Arriba, los archivos: su estado (**M**, **A**, **D**, **R**), su
+  carpeta y sus líneas, con un filtro; *Files* los pliega. Debajo, el diff del elegido.
+  - *Viewed* (o Espacio en la lista) lo marca como visto en GitHub y pasa al siguiente sin ver. Un
+    punto es que cambió después de verlo: GitHub quita la marca.
+  - La barra del diff cambia entre una y dos columnas, y entre el archivo entero y solo lo que
+    cambia; el IDE lo recuerda. F7 y Mayús+F7 van al cambio siguiente y al anterior.
+  - Cada conversación sale bajo su línea, con dos columnas; un clic la abre en *Threads*. Las que no
+    tienen línea aquí están en el enlace de abajo.
+  - *Comment…* comenta en la línea del cursor, o en las seleccionadas, del lado en el que estés. Se
+    envía en el momento. GitHub solo lo admite en las líneas que cambian y en las tres de alrededor.
+  - *Open in editor* sale si la rama del PR está puesta en este repositorio.
 - **Pestaña Pull Requests**: los PRs del repositorio en tarjetas, con búsqueda, filtros (estado,
   autor, label, asignado y review), orden por fecha y *Load more*. Doble clic abre el PR en su
   propia pestaña del editor.
@@ -94,6 +100,8 @@ cualquier momento.
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
   Ese lateral se pliega entero con *Details*, y *Activity* también por separado; se recuerda para los demás PRs.
   Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea.
+  Sus pestañas *Changes*, *Checks* y *Threads* tienen los cambios, los checks y las conversaciones
+  de revisión; no leen nada hasta que se abren.
   Al cerrarla y volver a abrirla se ve al momento lo que tenía, mientras se lee de nuevo.
   Cada pestaña abierta vuelve a leer GitHub cada 30 segundos y al pulsar *Refresh*; lo que se está
   escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen

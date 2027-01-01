@@ -416,20 +416,19 @@ def _():
 # 13 --------------------------------------------------------------- checks
 @slide("13-fix-a-failed-check", glow=(ORANGE, GREEN))
 def _():
-    dw, dh = size("21-checks")
-    # Below the logo.
-    s = min(760 / dw, (H - 84 - 36) / (dh + 28))
-    left, top = M, 84
-    right = M + dw * s + 44
+    x, y, w, h = island(name="checks-window")
+    s = min((H - 2 * 40) / h, 660 / w)
+    top = (H - h * s) / 2
+    right = M + w * s + 44
     col = W - M - right
-    x, y, w, h = GEOM["checks-detail"]
-    h = min(h, 190)
-    ts = col / min(w, 420)
+    dx, dy, dw, dh = GEOM["checks-detail"]
+    dh = min(dh, 190)
+    dw = min(dw, 420)
     after = caption("While a run goes on", right, 440) + \
-        shot("22-checks-running", x, y, min(w, 420), h, s=ts, left=right, top=466, radius=8)
+        shot("22-checks-running", dx, dy, dw, dh, s=col / dw, left=right, top=466, radius=8)
     return header_side("Fix a failed<br>check here", "The step that failed, with its log and its errors. Copy it, run one job "
                        "again or stop the run.", right, col, 120, after=after) + \
-        dialog("21-checks", "Checks of #483", s, left, top)
+        shot("21-checks", x, y, w, h, s=s, left=M, top=top)
 
 
 # 14 --------------------------------------------------------------- the menu of a card
@@ -451,6 +450,18 @@ def _():
     return header_side("Merge from<br>the list", "Right-click a pull request to review, edit, check out or merge it. In a stack, "
                        "the ones below go with it.", right, col, 96) + pieces + \
         dialog("24-merge-pr", "Merge #482", ds, right, 350)
+
+
+# 15 --------------------------------------------------------------- the changes
+@slide("15-review-the-changes", glow=(BLUE, GREEN))
+def _():
+    x, y, w, h = island(name="page-changes")
+    s = min((H - 2 * 40) / h, 700 / w)
+    top = (H - h * s) / 2
+    right = M + w * s + 44
+    return header_side("Review the<br>changes here", "Mark files as viewed on GitHub, comment on lines, and open "
+                       "each conversation. Checks and threads are one tab away.", right, W - M - right, 190) + \
+        shot("26-page-changes", x, y, w, h, s=s, left=M, top=top)
 
 
 if __name__ == "__main__":

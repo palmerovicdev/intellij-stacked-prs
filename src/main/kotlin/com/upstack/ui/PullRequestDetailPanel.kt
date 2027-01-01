@@ -10,10 +10,12 @@ import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.InlineBanner
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.ui.components.panels.VerticalLayout
@@ -74,6 +76,9 @@ import javax.swing.JPanel
 import javax.swing.ScrollPaneConstants
 import javax.swing.SwingUtilities
 
+/** The tabs of the page of a pull request, in order. */
+internal enum class PageTab { OVERVIEW, CHANGES, CHECKS, THREADS }
+
 /** What the parts of the page of a pull request ask of it. */
 internal interface PrPage {
     val target: PrTarget
@@ -115,7 +120,8 @@ internal interface PrPage {
  * The page of a pull request, in its editor tab, as on GitHub: its state, a summary of what merging it needs, the description,
  * every comment and conversation, and who and what it is linked to. While it is open it reads GitHub again every
  * [refreshMillis], and changes only what is different: what is being written, what is open and the scroll stay.
- * The commits, the files and the checks of GitHub's tabs have their own windows.
+ * As on GitHub, its changes, its checks and its conversations are in tabs next to it ([PageTab]): each one is made the
+ * first time it is opened.
  */
 internal class PullRequestDetailPanel(
     private val project: Project,
@@ -186,10 +192,16 @@ internal class PullRequestDetailPanel(
     private val bannerHolder = JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.empty(0, 12) }
     private val status = textLabel(message("page.loading")).apply { font = JBFont.small() }
     private val page: PagePanel
+    private val tabs = JBTabbedPane()
+    private val views = HashMap<PageTab, PageView>()
 
     internal var now: () -> Instant = Instant::now
     internal val statusText: String get() = status.text
     internal val isLoaded: Boolean get() = page.isVisible
+    internal val tab: PageTab get() = PageTab.entries[tabs.selectedIndex]
+    internal fun titleOf(tab: PageTab): String = tabs.getTitleAt(tab.ordinal)
+    /** The view of [tab], once it has been opened. */
+    internal fun viewOf(tab: PageTab): PageView? = views[tab]
     internal var problem: String? = null
         private set
     internal val composerArea: JBTextArea get() = composer.area
@@ -222,9 +234,18 @@ internal class PullRequestDetailPanel(
         }
         add(JPanel(BorderLayout()).apply { add(headerSlot, BorderLayout.CENTER); add(bannerHolder, BorderLayout.SOUTH) }, BorderLayout.NORTH)
         // Its scroll bar always there: coming and going it would change the width, and with it one column or two.
-        add(JBScrollPane(page, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER)
-            .apply { border = JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()) }, BorderLayout.CENTER)
-        add(ends(status, refresh).apply { border = JBUI.Borders.empty(2, 12) }, BorderLayout.SOUTH)
+        val overviewTab = JPanel(BorderLayout()).apply {
+            add(JBScrollPane(page, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER)
+                .apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
+            add(ends(status, refresh).apply { border = JBUI.Borders.empty(2, 12) }, BorderLayout.SOUTH)
+        }
+        tabs.tabComponentInsets = JBUI.emptyInsets()
+        PageTab.entries.forEach { tab ->
+            tabs.addTab(message("page.tab.${tab.name.lowercase()}"), null, if (tab == PageTab.OVERVIEW) overviewTab else JPanel(BorderLayout()),
+                Help(message("help.page.tab.${tab.name.lowercase()}"), commandsOf(tab)).html)
+        }
+        tabs.addChangeListener { open(tab) }
+        add(tabs, BorderLayout.CENTER)
         memory.page(pr.url)?.let(::showRemembered)
         reload(withProjects = true)
         scope.launch {
@@ -249,6 +270,67 @@ internal class PullRequestDetailPanel(
     private fun readCommands(): List<String> = with(openedWith) {
         listOf(GhCommands.pullRequestOverview(github, number), GhCommands.pullRequestChecks(github, number), GhCommands.reviewThreads(github, number),
             GhCommands.pullRequestProjects(github, number)).map(Help::gh)
+    }
+
+    private fun commandsOf(tab: PageTab): List<String> = with(openedWith) {
+        when (tab) {
+            PageTab.OVERVIEW -> listOf(GhCommands.pullRequestOverview(github, number))
+            PageTab.CHANGES -> listOf(GhCommands.prFiles(github, number))
+            PageTab.CHECKS -> listOf(StackFlows.checksCommand(openedWith))
+            PageTab.THREADS -> listOf(GhCommands.reviewThreads(github, number))
+        }
+    }.map(Help::gh)
+
+    // ---------------------------------------------------------------- tabs
+
+    /** Goes to [tab]; in the changes, to [file]. */
+    fun show(tab: PageTab, file: String? = null) {
+        if (tab == PageTab.CHANGES) open(tab, file) else open(tab)
+        tabs.selectedIndex = tab.ordinal
+    }
+
+    /** Makes the view of [tab] the first time: one that is not opened reads nothing. */
+    private fun open(tab: PageTab, file: String? = null) {
+        if (disposed || tab == PageTab.OVERVIEW) return
+        views[tab]?.let { view ->
+            if (file != null) (view as? ReviewChangesPanel)?.showFile(file)
+            return
+        }
+        val view = when (tab) {
+            PageTab.CHANGES -> ReviewChangesPanel(project, target, file, inPage = true) { thread ->
+                show(PageTab.THREADS)
+                thread?.let { (views[PageTab.THREADS] as? ReviewCommentsPanel)?.showThread(it.id) }
+            }
+            PageTab.CHECKS -> ChecksPanel(project, target, inPage = true, known = checks?.map { it.check })
+            else -> ReviewCommentsPanel(project, target, inPage = true, known = threads) { show(PageTab.CHANGES, it) }
+        }
+        views[tab] = view
+        Disposer.register(this, view)
+        (tabs.getComponentAt(tab.ordinal) as JPanel).add(view.withButtons(), BorderLayout.CENTER)
+        tabs.revalidate()
+    }
+
+    /** What the page has just read, for the views that are open: they do not read it again. */
+    private fun feedViews() {
+        checks?.let { read -> (views[PageTab.CHECKS] as? ChecksPanel)?.feed(read.map { it.check }) }
+        threads?.let { read ->
+            (views[PageTab.THREADS] as? ReviewCommentsPanel)?.feed(read)
+            (views[PageTab.CHANGES] as? ReviewChangesPanel)?.feed(read, overview?.size)
+        }
+    }
+
+    private fun renderTabs(read: PullRequestOverview) {
+        fun title(tab: PageTab, count: Int?) {
+            val name = message("page.tab.${tab.name.lowercase()}")
+            val text = if (count == null || count == 0) name else "$name ${grouped(count)}"
+            if (tabs.getTitleAt(tab.ordinal) != text) tabs.setTitleAt(tab.ordinal, text)
+        }
+        val failed = checks.orEmpty().count { it.check.status == CheckStatus.FAIL }
+        title(PageTab.CHANGES, read.size.files)
+        title(PageTab.CHECKS, if (failed > 0) failed else checks?.size)
+        val icon = if (failed > 0) AllIcons.General.Error else null
+        if (tabs.getIconAt(PageTab.CHECKS.ordinal) !== icon) tabs.setIconAt(PageTab.CHECKS.ordinal, icon)
+        title(PageTab.THREADS, threads?.size)
     }
 
     /** What its tab had when it was closed, until GitHub answers. */
@@ -317,6 +399,7 @@ internal class PullRequestDetailPanel(
             status.toolTipText = if (problems.isEmpty()) null else Help(problems.joinToString("\n")).html
             status.icon = if (problems.isEmpty()) null else AllIcons.General.Warning
             render()
+            feedViews()
         }
     }
 
@@ -356,6 +439,7 @@ internal class PullRequestDetailPanel(
             else webLink(message("page.older", read.olderComments.toString()), read.url)
         }
         renderItems(read)
+        renderTabs(read)
         updateComposer()
         page.isVisible = true
         val time = now()
@@ -434,7 +518,7 @@ internal class PullRequestDetailPanel(
         about.add(textLabel("←"))
         about.add(branch(read.head))
         about.add(textLink("+${grouped(read.size.additions)} −${grouped(read.size.deletions)}",
-            Help(message("help.page.changes", read.size.files.toString()), listOf(Help.gh(GhCommands.prFiles(openedWith.github, openedWith.number))))) { StackFlows.showReviewChanges(project, target) })
+            Help(message("help.page.changes", read.size.files.toString()), listOf(Help.gh(GhCommands.prFiles(openedWith.github, openedWith.number))))) { show(PageTab.CHANGES) })
         val buttons = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
             isOpaque = false
             if (read.canEdit) add(iconLink(AllIcons.Actions.Edit, message("page.edit.pr"),
@@ -486,7 +570,7 @@ internal class PullRequestDetailPanel(
         }
         val copy = JButton(message("action.Upstack.ReviewComments.text")).apply {
             showHelp(Help(message("action.Upstack.ReviewComments.description"), listOf(Help.gh(GhCommands.reviewThreads(openedWith.github, openedWith.number)))))
-            addActionListener { StackFlows.showReviewComments(project, target) }
+            addActionListener { show(PageTab.THREADS) }
         }
         return WrapRow(textLabel(message("page.tile.comments")).apply { font = JBFont.h4().asBold() }, *buttons.toTypedArray(), order, copy)
     }
@@ -519,9 +603,10 @@ internal class PullRequestDetailPanel(
     }?.let { if (it.length > OPENING) it.take(OPENING) + "…" else it } ?: message("comments.suggestion")
 
     override fun checksLink(): JComponent = textLink(message("page.checks.window"),
-        Help(message("help.page.checks.window"), listOf(Help.gh(StackFlows.checksCommand(target))))) { StackFlows.showChecks(project, target) }
+        Help(message("help.page.checks.window"), listOf(Help.gh(StackFlows.checksCommand(target))))) { show(PageTab.CHECKS) }
 
     override fun goTo(thread: ReviewThread) {
+        show(PageTab.OVERVIEW)
         if (filter == Filter.MINE) filter = Filter.ALL
         expanded[thread.id] = true
         render()
@@ -535,7 +620,7 @@ internal class PullRequestDetailPanel(
         }, ModalityState.any())
     }
 
-    override fun showDiff(path: String) = StackFlows.showReviewChanges(project, target, path)
+    override fun showDiff(path: String) = show(PageTab.CHANGES, path)
 
     override fun quote(body: String) {
         composer.quote(body)

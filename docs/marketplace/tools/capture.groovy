@@ -332,6 +332,13 @@ Thread.start("upstack-shots") {
             method(targets, "fromPullRequest").invoke(targets, pr, fn)
         }
         def cards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+        def setIcons = { p ->
+            // Initials, not the pictures of whoever has these logins on GitHub: set before anything asks for one.
+            def icons = field(field(p, "avatars"), "icons")
+            def make = cls("com.upstack.ui.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
+            make.accessible = true
+            ["sam-rivera", "noa-lin", "teo-marsh"].each { icons[it] = make.newInstance(it, null, 20, fn) }
+        }
         // The *Pull Requests* tab, once its cards are there.
         def showCards = {
             def cm = tw.contentManager
@@ -480,16 +487,9 @@ Thread.start("upstack-shots") {
             def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 482 } }
             def target = targetOf(pr)
             def opener = cls("com.upstack.ui.PullRequestEditors").getField("INSTANCE").get(null)
-            def setIcons = { p ->
-                // Initials, not the pictures of whoever has these logins on GitHub: set before anything asks for one.
-                def icons = field(field(p, "avatars"), "icons")
-                def make = cls("com.upstack.ui.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
-                make.accessible = true
-                ["sam-rivera", "noa-lin", "teo-marsh"].each { icons[it] = make.newInstance(it, null, 20, fn) }
-            }
             def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" } }
             edt {
-                method(opener, "show").invoke(opener, project, pr, target)
+                opener.getClass().declaredMethods.find { it.name == "show" }.invoke(opener, project, pr, target, null, null)
                 def p = page()
                 if (p != null) setIcons(p)
             }
@@ -513,6 +513,21 @@ Thread.start("upstack-shots") {
             pause(1000)
             geom("page-thread", edt { rectIn(slot, frame.rootPane) })
             shot("20-pull-request-thread", frame)
+            // Its tabs: the changes, with a file of a conversation, and the conversations.
+            def tabs = field(shownPage, "tabs")
+            edt { tabs.selectedIndex = 1 }
+            def view = { int i -> field(shownPage, "views").find { it.key.ordinal() == i }?.value }
+            for (int i = 0; i < 40 && !(edt { field(view(1), "loadedFile") }); i++) pause(500)
+            pause(1500)
+            say("changes: ${edt { field(view(1), 'status').text }}")
+            geom("page-changes", edt { rectIn(shownPage, frame.rootPane) })
+            shot("26-page-changes", frame)
+            edt { tabs.selectedIndex = 3 }
+            pause(1500)
+            shot("27-page-threads", frame)
+            edt { tabs.selectedIndex = 2 }
+            pause(2500)
+            shot("28-page-checks", frame)
             edt {
                 def file = fem.openFiles.find { it.name == "#482" }
                 if (file != null) fem.closeFile(file)
@@ -521,27 +536,40 @@ Thread.start("upstack-shots") {
             mainLayout()
         }
 
-        step("checks window") {
+        step("checks tab") {
+            def cm = tw.contentManager
+            edt {
+                def screen = frame.graphicsConfiguration.bounds
+                frame.setSize(1280, (int) Math.min(864, screen.height - 100))
+                tw.stretchWidth(-220)
+            }
             def l = showCards()
             def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 483 } }
             def target = targetOf(pr)
-            later { flows.showChecks(project, target) }
-            def d = dialogTitled("Checks")
-            if (d != null) {
-                edt { d.setSize(860, 560); d.validate() }
-                pause(5000)
-                shot("21-checks", d)
-                // A job of a run that goes on: what it offers.
-                def names = edt { all(d).find { it instanceof JList } }
-                def at = edt { (0..<names.model.size).find { names.model.getElementAt(it).name == "deploy" } }
-                say("checks: ${edt { (0..<names.model.size).collect { names.model.getElementAt(it).title } }}")
-                edt { names.selectedIndex = at }
-                pause(3000)
-                geom("checks-detail", edt { def view = all(d).findAll { it instanceof JViewport && it.showing }.max { it.width * it.height }; rectIn(view, d.rootPane) })
-                shot("22-checks-running", d)
-                closeDialog(d)
+            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" && field(it, "pr").number == 483 } }
+            edt { flows.showChecks(project, target); def p = page(); if (p != null) setIcons(p) }
+            def shown = null
+            for (int i = 0; i < 40 && shown == null; i++) { shown = edt { page() }; if (shown == null) pause(250) }
+            if (edt { field(field(shown, "avatars"), "icons").isEmpty() }) edt { setIcons(shown) }
+            def view = { field(shown, "views").find { it.key.name() == "CHECKS" }?.value }
+            for (int i = 0; i < 40 && !(edt { view() != null && field(view(), "checks") != null }); i++) pause(250)
+            pause(4000)
+            geom("checks-window", edt { rectIn(shown, frame.rootPane) })
+            shot("21-checks", frame)
+            // A job of a run that goes on: what it offers.
+            def names = edt { field(view(), "list") }
+            def at = edt { (0..<names.model.size).find { names.model.getElementAt(it).name == "deploy" } }
+            say("checks: ${edt { (0..<names.model.size).collect { names.model.getElementAt(it).title } }}")
+            edt { names.selectedIndex = at }
+            pause(2500)
+            geom("checks-detail", edt { rectIn(field(view(), "detailScroll").viewport, frame.rootPane) })
+            shot("22-checks-running", frame)
+            edt {
+                def file = fem.openFiles.find { it.name == "#483" }
+                if (file != null) fem.closeFile(file)
+                cm.setSelectedContent(cm.contents.find { it.displayName == "Stack" })
             }
-            showStack()
+            mainLayout()
         }
 
         step("card menu") {

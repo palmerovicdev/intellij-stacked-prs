@@ -748,7 +748,7 @@ internal class ReviewChangesAction : PrAction(AllIcons.Actions.Diff) {
 
 /**
  * La ventana con las conversaciones de revision del PR, una por una, para copiarlas con su
- * archivo, lineas y codigo (ver ReviewCommentsDialog). Solo lee: no espera a la escritura en curso.
+ * archivo, lineas y codigo (ver ReviewCommentsPanel). Solo lee: no espera a la escritura en curso.
  */
 internal class ReviewCommentsAction : PrAction(AllIcons.General.Balloon) {
     override val needsIdle: Boolean get() = false
@@ -758,7 +758,7 @@ internal class ReviewCommentsAction : PrAction(AllIcons.General.Balloon) {
 
 /**
  * La ventana con los checks del PR: por que fallo cada uno, volver a lanzarlo (solo GitHub
- * Actions) y su pagina (ver ChecksDialog). Abrirla solo lee: no espera a la escritura en curso.
+ * Actions) y su pagina (ver ChecksPanel). Abrirla solo lee: no espera a la escritura en curso.
  */
 internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
     override val needsIdle: Boolean get() = false

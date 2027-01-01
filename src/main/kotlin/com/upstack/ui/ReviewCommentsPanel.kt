@@ -11,8 +11,6 @@ import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
-import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.Key
 import com.intellij.ui.AnimatedIcon
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.EditorNotificationPanel
@@ -98,7 +96,15 @@ import javax.swing.SwingUtilities
  * *Unresolve conversation*, through the write queue. Every option says on hover what it does and
  * the command it runs, and the line at the bottom shows the last command.
  */
-internal class ReviewCommentsDialog(private val project: Project, private val target: PrTarget) : DialogWrapper(project) {
+internal class ReviewCommentsPanel(
+    private val project: Project,
+    private val target: PrTarget,
+    /** In the page of the pull request: its title is over it, and what the page read is where it starts. */
+    private val inPage: Boolean = false,
+    known: List<ReviewThread>? = null,
+    /** Shows the changes of a file. */
+    private val showDiff: (String) -> Unit = { StackFlows.showReviewChanges(project, target, it) },
+) : PageView() {
 
     private val service = StackService.getInstance(project)
     private val readCommand = GhCommands.reviewThreads(target.github, target.number)
@@ -134,7 +140,6 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private val outdatedBox = JBCheckBox(message("comments.outdated"), true)
     private val filterButtons = Filter.entries.associateWith { JToggleButton() }
     private val jobs = mutableListOf<Job>()
-    private lateinit var root: JPanel
 
     /** The conversations last read, by file and line; null until the first read succeeds. */
     private var threads: List<ReviewThread>? = null
@@ -150,6 +155,8 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     /** The conversation shown on the right, by id; it stays selected when they are read again or filtered. */
     private var selectedId: String? = null
     private var builtId: String? = null
+    /** The one that was asked for from its line in the changes: listed whatever its state. */
+    private var askedId: String? = null
 
     /** The conversations being resolved or unresolved now, by id. */
     private val changing = HashSet<String>()
@@ -180,7 +187,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     internal fun openings(): List<String> = model.items.map(::openingOf)
 
     /** The first button, link, toggle or box of the window that says [text]. */
-    internal fun buttonOf(text: String): AbstractButton = buttons(root).firstOrNull { it.text == text } ?: error("no button “$text” in ${buttonTexts()}")
+    internal fun buttonOf(text: String): AbstractButton = buttons(this).firstOrNull { it.text == text } ?: error("no button “$text” in ${buttonTexts()}")
 
     /** What the first button or link of the window that says [text] tells on hover. */
     internal fun helpOf(text: String): String = buttonOf(text).toolTipText.orEmpty()
@@ -194,10 +201,17 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     internal fun detailLinks(): List<String> = buttons(detail).filterIsInstance<ActionLink>().map { it.text }.filter { it.isNotEmpty() }
 
     /** The texts of every button and box of the window. */
-    internal fun buttonTexts(): List<String> = buttons(root).map { it.text }
+    internal fun buttonTexts(): List<String> = buttons(this).map { it.text }
 
     /** A click on the first button, link, toggle or box of the window that says [text]. */
     internal fun click(text: String) = buttonOf(text).doClick()
+
+    /** Shows the conversation [id], now or once they are read, also when the filters leave it out. */
+    fun showThread(id: String) {
+        askedId = id
+        selectedId = id
+        if (threads != null) refilter()
+    }
 
     /** Selects the conversation at [location] (`path:lines`), as a click on it does. */
     internal fun select(location: String) {
@@ -217,45 +231,27 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     /** *Refresh*, as its button does. */
     internal fun refresh() = refreshAction.actionPerformed(ActionEvent(list, ActionEvent.ACTION_PERFORMED, null))
 
-    private val refreshAction = object : DialogWrapperAction(message("checks.refresh")) {
-        init {
-            putValue(Action.SHORT_DESCRIPTION, Help(message("help.comments.refresh", number), listOf(Help.gh(readCommand))).html)
-        }
+    override val refreshAction: Action =
+        ViewAction(message("checks.refresh"), Help(message("help.comments.refresh", number), listOf(Help.gh(readCommand)))) { reload() }
 
-        override fun doAction(e: ActionEvent) = reload()
+    private val copySelectedAction: Action = ViewAction(message("comments.copy.selected", "0"), Help(message("help.comments.copy.selected"))) {
+        val chosen = model.items.filter { it.id in checked }
+        if (chosen.isNotEmpty()) copy(ReviewReport.conversations(subject, chosen, now()), null, conversations(chosen.size))
+    }.apply {
+        putValue(DialogWrapper.DEFAULT_ACTION, true)
+        isEnabled = false
     }
 
-    private val copySelectedAction = object : DialogWrapperAction(message("comments.copy.selected", "0")) {
-        init {
-            putValue(DEFAULT_ACTION, true)
-            putValue(Action.SHORT_DESCRIPTION, Help(message("help.comments.copy.selected")).html)
-            isEnabled = false
-        }
+    override val mainAction: Action get() = copySelectedAction
 
-        override fun doAction(e: ActionEvent) {
-            val chosen = model.items.filter { it.id in checked }
-            if (chosen.isNotEmpty()) copy(ReviewReport.conversations(subject, chosen, now()), null, conversations(chosen.size))
-        }
-    }
+    override val focused: JComponent get() = list
 
     init {
-        title = message("comments.title", number)
-        // Not modal, like the checks window: the IDE stays usable while it is open.
-        isModal = false
-        setCancelButtonText(message("checks.close"))
-        init()
-        reload()
+        build()
+        if (known != null) feed(known) else reload()
     }
 
-    override fun createActions(): Array<Action> = arrayOf(copySelectedAction, cancelAction)
-
-    override fun createLeftSideActions(): Array<Action> = arrayOf(refreshAction)
-
-    override fun getDimensionServiceKey(): String = "Upstack.ReviewComments"
-
-    override fun getPreferredFocusedComponent(): JComponent = list
-
-    override fun createCenterPanel(): JComponent {
+    private fun build() {
         val status = JPanel(BorderLayout(JBUI.scale(4), 0)).apply {
             isOpaque = false
             add(statusIcon, BorderLayout.WEST)
@@ -263,7 +259,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }
         val top = JPanel(VerticalLayout(JBUI.scale(6))).apply {
             isOpaque = false
-            add(header)
+            if (!inPage) add(header)
             add(status)
             add(toolbar())
             add(bannerHolder)
@@ -287,7 +283,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }
         // ⌘C / Ctrl+C on the list: the selected conversation, as *Copy conversation*.
         DumbAwareAction.create { _ -> selectedThread()?.let { copy(ReviewReport.conversations(subject, listOf(it), now()), null, conversations(1)) } }
-            .registerCustomShortcutSet(CommonShortcuts.getCopy(), list, disposable)
+            .registerCustomShortcutSet(CommonShortcuts.getCopy(), list, this)
         val left = JPanel(BorderLayout()).apply {
             add(selectRow(), BorderLayout.NORTH)
             add(JBScrollPane(list).apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
@@ -302,12 +298,10 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
             preferredSize = JBUI.size(WIDTH, HEIGHT)
             border = IdeBorderFactory.createBorder()
         }
-        root = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
-            add(top, BorderLayout.NORTH)
-            add(splitter, BorderLayout.CENTER)
-            add(preview, BorderLayout.SOUTH)
-        }
-        return root
+        layout = BorderLayout(0, JBUI.scale(8))
+        add(top, BorderLayout.NORTH)
+        add(splitter, BorderLayout.CENTER)
+        add(preview, BorderLayout.SOUTH)
     }
 
     /** The state filter, *Show outdated*, the text filter and the pull request on GitHub. */
@@ -400,6 +394,19 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         }
     }
 
+    /** What the page of the pull request read: it is not asked for again, and if it is the same nothing moves. */
+    internal fun feed(read: List<ReviewThread>) {
+        // One being resolved is newer here than in what was read before.
+        if (reading || changing.isNotEmpty() || threads == sorted(read)) return
+        preview.show(listOf(readCommand))
+        val keep = kept.toSet()
+        loaded(ReviewThreadRead.Success(read))
+        if (keep.isNotEmpty()) { kept += keep; refilter() }
+    }
+
+    private fun sorted(threads: List<ReviewThread>): List<ReviewThread> =
+        threads.sortedWith(compareBy<ReviewThread> { it.path }.thenBy { it.line ?: it.originalLine ?: 0 })
+
     private fun loaded(result: ReviewThreadRead) {
         reading = false
         refreshAction.isEnabled = true
@@ -411,7 +418,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
             }
             is ReviewThreadRead.Success -> {
                 val first = threads == null
-                val sorted = result.threads.sortedWith(compareBy<ReviewThread> { it.path }.thenBy { it.line ?: it.originalLine ?: 0 })
+                val sorted = sorted(result.threads)
                 threads = sorted
                 kept.clear()
                 if (first) sorted.filter { !it.resolved }.forEach { checked += it.id }
@@ -436,6 +443,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     // ---------------------------------------------------------------- filtering
 
     private fun matches(thread: ReviewThread): Boolean {
+        if (thread.id == askedId) return true
         if (filter == Filter.UNRESOLVED && thread.resolved && thread.id !in kept) return false
         if (filter == Filter.RESOLVED && !thread.resolved && thread.id !in kept) return false
         if (!outdatedBox.isSelected && thread.outdated) return false
@@ -579,7 +587,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
         val line = thread.line ?: thread.originalLine
         return ActionLink(message("comments.open.editor")) {
             if (local && file != null) OpenFileDescriptor(project, file, ((line ?: 1) - 1).coerceAtLeast(0), 0).navigate(true)
-            else StackFlows.showReviewChanges(project, target, thread.path)
+            else showDiff(thread.path)
         }.apply {
             showHelp(
                 if (local) Help(message("help.comments.open.editor", thread.path, (line ?: 1).toString(), head.orEmpty()))
@@ -589,7 +597,7 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     }
 
     private fun showDiffLink(thread: ReviewThread): ActionLink = ActionLink(message("comments.show.diff")) {
-        StackFlows.showReviewChanges(project, target, thread.path)
+        showDiff(thread.path)
     }.apply { showHelp(Help(message("help.comments.show.diff", number, thread.path), diffCommands())) }
 
     private fun diffCommands(): List<String> = listOf(
@@ -917,20 +925,10 @@ internal class ReviewCommentsDialog(private val project: Project, private val ta
     private enum class Filter(val key: String) { UNRESOLVED("unresolved"), RESOLVED("resolved"), ALL("all") }
 
     companion object {
-        /** The windows open in a project, by pull request URL: one per pull request. */
-        private val OPEN = Key.create<MutableMap<String, ReviewCommentsDialog>>("upstack.review.comments.open")
-
         /** The window of [target]'s pull request: the one already open, brought to the front, or a new one. On the EDT. */
-        fun show(project: Project, target: PrTarget) {
-            val open = project.getUserData(OPEN) ?: HashMap<String, ReviewCommentsDialog>().also { project.putUserData(OPEN, it) }
-            open[target.url]?.takeUnless { it.isDisposed }?.let {
-                it.toFront()
-                return
-            }
-            val dialog = ReviewCommentsDialog(project, target)
-            open[target.url] = dialog
-            Disposer.register(dialog.disposable) { open.remove(target.url, dialog) }
-            dialog.show()
+        fun show(project: Project, target: PrTarget, threadId: String? = null) {
+            val view = PrWindow.show(project, target.url, message("comments.title", target.number.toString()), "Upstack.ReviewComments") { ReviewCommentsPanel(project, target) }
+            threadId?.let((view as ReviewCommentsPanel)::showThread)
         }
 
         private const val WIDTH = 1040

@@ -103,6 +103,20 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.18.0 &mdash; A pull request page with its changes, checks and conversations</h3>
+            <ul>
+              <li><b>Tabs in the page of a pull request</b>, as on GitHub: <b>Overview</b>, <b>Changes</b>, <b>Checks</b>
+                and <b>Threads</b>, each with its count. They used to be three separate windows.</li>
+              <li><b>Changes, made again.</b> The files on top, with their state, their lines and a filter; under them,
+                the diff in one or two columns, with the whole file or only what changes.</li>
+              <li><b>Viewed</b> marks a file on GitHub and goes to the next one. They are the same marks as in the
+                browser, and a file that changed since has a dot.</li>
+              <li><b>Comment on lines</b> from the diff, and click a conversation under its line to open it in
+                <b>Threads</b>.</li>
+              <li>The changes are read sooner, and a file that was already seen is not read again.</li>
+              <li>Branches created or deleted in the terminal are seen at once: a layer could go on without saying its
+                branch was missing, and deleting a layer just made could leave its branch.</li>
+            </ul>
             <h3>0.17.1 &mdash; The IDE no longer slows down while a pull request page is open</h3>
             <ul>
               <li><b>The whole IDE was slow while the tab of a pull request was open</b>, even if nobody touched it:

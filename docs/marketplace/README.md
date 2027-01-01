@@ -1,6 +1,6 @@
 # Marketplace y Reddit
 
-Lo necesario para presentar Upstack: catorce diapositivas de 2400×1520 (el doble del mínimo de
+Lo necesario para presentar Upstack: quince diapositivas de 2400×1520 (el doble del mínimo de
 1200×760 del Marketplace, todas con la misma proporción) y el post de Reddit.
 
 | Diapositiva | Qué enseña |
@@ -17,16 +17,17 @@ Lo necesario para presentar Upstack: catorce diapositivas de 2400×1520 (el dobl
 | `10-set-up-in-a-minute.png` | *Check* del entorno y *Log In* |
 | `11-every-pull-request-and-its-stack.png` | La pestaña *Pull Requests* y las capas de la pila de un PR |
 | `12-a-pull-request-without-the-browser.png` | La pestaña del editor de un PR, como su página de GitHub, y una conversación de revisión |
-| `13-fix-a-failed-check.png` | La ventana *Checks*: el paso que falló con su log, repetir un job y parar la ejecución |
+| `13-fix-a-failed-check.png` | La pestaña *Checks* de un PR: el paso que falló con su log, repetir un job y parar la ejecución |
 | `14-merge-from-the-list.png` | El menú de una tarjeta de *Pull Requests* y su ventana de *Merge* |
+| `15-review-the-changes.png` | La pestaña *Changes* de un PR: archivos, vistos y el diff |
 
 `reddit-post.md` es el post (pensado para r/Jetbrains), con un `[📷 …]` donde va cada imagen.
 
 ## Publicar
 
-- **Marketplace → Media**: subir la 01, la 12, la 11, la 14, la 13 y después de la 02 a la 10; la
+- **Marketplace → Media**: subir la 01, la 12, la 15, la 11, la 14, la 13 y después de la 02 a la 10; la
   primera es la que sale en los resultados de búsqueda. Van aparte de la `<description>` de `plugin.xml`, que no las enlaza.
-- **README**: las catorce ilustran la portada del proyecto ([README](../../README.md)), que las
+- **README**: las quince ilustran la portada del proyecto ([README](../../README.md)), que las
   enlaza por su nombre. Si se renombra o se añade una, hay que cambiarla también allí.
 - **Reddit**: un post de imágenes en el orden del fichero, o un post de texto con las imágenes
   insertadas donde marca cada `[📷 …]`. El enlace de instalación solo funciona cuando el plugin

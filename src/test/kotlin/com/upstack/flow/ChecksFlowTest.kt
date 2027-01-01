@@ -17,7 +17,8 @@ import com.upstack.actions.PrTarget
 import com.upstack.actions.StackDataKeys
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.StackState
-import com.upstack.ui.ChecksDialog
+import com.upstack.ui.ChecksPanel
+import com.upstack.ui.PrWindow
 import java.awt.datatransfer.DataFlavor
 import java.util.concurrent.atomic.AtomicReference
 
@@ -43,11 +44,11 @@ class ChecksFlowTest : FlowTestCase() {
 
     private val steps = listOf("Set up job", "Run actions/checkout@v4", "Run tests", "Post Run actions/checkout@v4", "Complete job")
 
-    private var dialog: ChecksDialog? = null
+    private var window: PrWindow? = null
 
     override fun tearDown() {
         try {
-            dialog?.let { shown -> onEdt { if (!shown.isDisposed) shown.close(DialogWrapper.CANCEL_EXIT_CODE) } }
+            window?.let { shown -> onEdt { if (!shown.isDisposed) shown.close(DialogWrapper.CANCEL_EXIT_CODE) } }
         } catch (e: Throwable) {
             addSuppressedException(e)
         } finally {
@@ -86,7 +87,7 @@ class ChecksFlowTest : FlowTestCase() {
     }
 
     /** *Checks…* from the menu of #12; the window, without a screen, once it shows the checks. */
-    private fun openChecks(): ChecksDialog {
+    private fun openChecks(): ChecksPanel {
         val loaded = loadStack()
         val shown = interceptDialog()
         val action = action()
@@ -99,44 +100,44 @@ class ChecksFlowTest : FlowTestCase() {
         return awaitOpened(shown)
     }
 
-    private fun interceptDialog(): AtomicReference<ChecksDialog> {
-        val shown = AtomicReference<ChecksDialog>()
-        UiInterceptors.register(object : UiInterceptors.UiInterceptor<ChecksDialog>(ChecksDialog::class.java) {
-            override fun doIntercept(component: ChecksDialog) = shown.set(component)
+    private fun interceptDialog(): AtomicReference<PrWindow> {
+        val shown = AtomicReference<PrWindow>()
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PrWindow>(PrWindow::class.java) {
+            override fun doIntercept(component: PrWindow) = shown.set(component)
         })
         return shown
     }
 
-    private fun awaitOpened(shown: AtomicReference<ChecksDialog>): ChecksDialog {
+    private fun awaitOpened(shown: AtomicReference<PrWindow>): ChecksPanel {
         waitUntil("the checks window opens") { shown.get() != null }
-        val opened = shown.get()
-        dialog = opened
+        window = shown.get()
+        val opened = shown.get().view as ChecksPanel
         waitUntil({ "the checks are shown, status: ${onEdt { opened.shownStatus }}" }) { onEdt { opened.isLoaded } }
         return opened
     }
 
     /** Opens the window and waits for the failed step of `build / test` to show its log. */
-    private fun openFailedStep(): ChecksDialog {
+    private fun openFailedStep(): ChecksPanel {
         respondChecks()
         val dialog = openChecks()
         awaitLog(dialog, "Run tests")
         return dialog
     }
 
-    private fun awaitLog(dialog: ChecksDialog, step: String): String {
+    private fun awaitLog(dialog: ChecksPanel, step: String): String {
         waitUntil({ "the log of $step is shown: ${texts(dialog)}" }) { onEdt { dialog.logOf(step) } != null }
         return onEdt { dialog.logOf(step) }!!
     }
 
-    private fun links(dialog: ChecksDialog): List<String> = onEdt { dialog.detailLinks().map { it.text } }
+    private fun links(dialog: ChecksPanel): List<String> = onEdt { dialog.detailLinks().map { it.text } }
 
-    private fun click(dialog: ChecksDialog, link: String) = onEdt {
+    private fun click(dialog: ChecksPanel, link: String) = onEdt {
         val found = dialog.detailLinks().firstOrNull { it.text == link }
         assertNotNull("no link “$link”: ${dialog.detailLinks().map { it.text }}", found)
         found!!.doClick()
     }
 
-    private fun texts(dialog: ChecksDialog): String = onEdt { dialog.detailTexts().joinToString("\n") }
+    private fun texts(dialog: ChecksPanel): String = onEdt { dialog.detailTexts().joinToString("\n") }
 
     private fun clipboard(): String = CopyPasteManager.getInstance().getContents<String>(DataFlavor.stringFlavor).orEmpty()
 
@@ -157,7 +158,7 @@ class ChecksFlowTest : FlowTestCase() {
         val dialog = openChecks()
         val log = awaitLog(dialog, "Run tests")
 
-        assertEquals("Checks of #12", onEdt { dialog.title })
+        assertEquals("Checks of #12", onEdt { window!!.title })
         assertEquals(listOf(actions, vercel, "preview / deploy-preview", lint), onEdt { dialog.shownChecks() })
         assertEquals(actions, onEdt { dialog.selected })
         assertEquals(steps, onEdt { dialog.shownSteps() })
@@ -453,10 +454,10 @@ class ChecksFlowTest : FlowTestCase() {
         val shown = interceptDialog()
         val target = PrTarget("https://github.com/acme/shop/pull/1459", 1459, GitHubRepo("github.com", "acme", "shop"), null, null)
 
-        onEdt { ChecksDialog.show(project, target) }
+        onEdt { ChecksPanel.show(project, target) }
         val dialog = awaitOpened(shown)
 
-        assertEquals("Checks of #1459", onEdt { dialog.title })
+        assertEquals("Checks of #1459", onEdt { window!!.title })
         assertEquals("No checks on the last commit of #1459.", onEdt { dialog.shownStatus })
     }
 }

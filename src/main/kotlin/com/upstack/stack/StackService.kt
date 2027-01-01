@@ -298,6 +298,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
             _state.value = StackState.NoRepository
             return
         }
+        // Lo que el IDE recuerda de git puede ir por detras de la terminal: una rama recien creada no estaria, y borrar
+        // su capa la dejaria sin borrar.
+        repository.update()
         lastFingerprint = fingerprint(repository)
         val ref = repoRef(repository)
         // Antes de leer: si ya estaba, el rebase termino antes que esta lectura, que lo vera hecho.

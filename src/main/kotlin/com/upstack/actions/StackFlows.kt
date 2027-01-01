@@ -55,9 +55,11 @@ import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
 import com.upstack.stack.repo
 import com.upstack.ui.AddLayerDialog
-import com.upstack.ui.ChecksDialog
-import com.upstack.ui.ReviewChangesDialog
-import com.upstack.ui.ReviewCommentsDialog
+import com.upstack.ui.ChecksPanel
+import com.upstack.ui.PageTab
+import com.upstack.ui.PullRequestEditors
+import com.upstack.ui.ReviewChangesPanel
+import com.upstack.ui.ReviewCommentsPanel
 import com.upstack.ui.CloseStackDialog
 import com.upstack.ui.DeleteLayerDialog
 import com.upstack.ui.EditPrDialog
@@ -1080,19 +1082,31 @@ internal object StackFlows {
     // ------------------------------------------------------------------ checks
 
     /**
-     * *Checks…* (y la pastilla de checks de la capa): la ventana con cada check del PR (ver
-     * ChecksDialog), una por PR. Los lee al abrirse, no en cada refresco de la pila.
+     * *Checks…* (y la pastilla de checks de la capa): cada check del PR (ver ChecksPanel). De la lista de PRs, en la
+     * pestaña Checks de su página; de una capa, en una ventana, una por PR. Los lee al abrirse, no en cada refresco de la pila.
      */
-    fun showChecks(project: Project, target: PrTarget) = ChecksDialog.show(project, target)
+    fun showChecks(project: Project, target: PrTarget) {
+        if (!showInPage(project, target, PageTab.CHECKS)) ChecksPanel.show(project, target)
+    }
+
+    /** La página del PR, en [tab], si se viene de la lista de PRs. */
+    private fun showInPage(project: Project, target: PrTarget, tab: PageTab, file: String? = null): Boolean {
+        PullRequestEditors.show(project, target.listPr ?: return false, target, tab, file)
+        return true
+    }
 
     /** [file]: the file to show first (from the review comments window); else the first one. */
-    fun showReviewChanges(project: Project, target: PrTarget, file: String? = null) = ReviewChangesDialog.show(project, target, file)
+    fun showReviewChanges(project: Project, target: PrTarget, file: String? = null) {
+        if (!showInPage(project, target, PageTab.CHANGES, file)) ReviewChangesPanel.show(project, target, file)
+    }
 
     /**
-     * *Copy Review Comments…*: la ventana con cada conversacion de revision del PR, una por una,
-     * para copiarlas con su contexto (ver ReviewCommentsDialog), una por PR. Solo lee.
+     * *Copy Review Comments…*: cada conversacion de revision del PR, una por una, para copiarlas
+     * con su contexto (ver ReviewCommentsPanel). En su página o en una ventana, como [showChecks].
      */
-    fun showReviewComments(project: Project, target: PrTarget) = ReviewCommentsDialog.show(project, target)
+    fun showReviewComments(project: Project, target: PrTarget) {
+        if (!showInPage(project, target, PageTab.THREADS)) ReviewCommentsPanel.show(project, target)
+    }
 
     /** `gh pr checks` del PR de [target]. */
     fun checksCommand(target: PrTarget): List<String> = checksCommand(target.number, target.url, target.github)

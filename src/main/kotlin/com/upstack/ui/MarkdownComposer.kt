@@ -142,6 +142,34 @@ internal class EditCommentDialog(project: Project, repository: String?, private 
     override fun getPreferredFocusedComponent(): JComponent = composer.area
 }
 
+/** *Comment* on the lines of a change: sent by itself, without a review. [commandOf]: what runs with a text. */
+internal class LineCommentDialog(project: Project, repository: String?, place: String, draft: String, private val commandOf: (String) -> List<String>) : DialogWrapper(project) {
+    internal val composer = MarkdownComposer(message("page.compose.placeholder"), repository, draft, rows = 8)
+    private val preview = CommandPreview()
+    val text: String get() = composer.text.trim()
+
+    init {
+        title = message("changes.comment.title", place)
+        setOKButtonText(message("changes.comment.ok"))
+        init()
+        composer.area.onChange(::update)
+        update()
+    }
+
+    private fun update() {
+        isOKActionEnabled = text.isNotEmpty()
+        preview.show(listOf(commandOf(text.ifEmpty { "BODY" })))
+    }
+
+    override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
+        add(hint(message("changes.comment.hint")), BorderLayout.NORTH)
+        add(composer, BorderLayout.CENTER)
+        add(preview, BorderLayout.SOUTH)
+        preferredSize = JBUI.size(620, 340)
+    }
+    override fun getPreferredFocusedComponent(): JComponent = composer.area
+}
+
 /** A review that did not reach GitHub. */
 internal class ReviewDraft(val verdict: ReviewVerdict, val text: String)
 

@@ -2,6 +2,8 @@ package com.upstack.stack
 
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -10,7 +12,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 data class ReviewRevisions(val base: String, val head: String, val changedFiles: Int)
-data class ReviewFile(val oldPath: String?, val newPath: String?, val status: String)
+data class ReviewFile(val oldPath: String?, val newPath: String?, val status: String, val additions: Int = 0, val deletions: Int = 0) {
+    /** Its path now or, when it is gone, the one it had. */
+    val path: String get() = newPath ?: oldPath.orEmpty()
+}
 data class PositionedReviewThread(val thread: ReviewThread, val lineIndex: Int)
 data class ReviewThreadPositions(val anchored: List<PositionedReviewThread>, val unplaced: List<ReviewThread>)
 
@@ -53,11 +58,13 @@ object ReviewDiff {
                 val name = node.string("filename")?.takeIf(::isSafePath) ?: return null
                 if (!paths.add(name)) return null
                 val status = node.string("status") ?: return null
+                val added = (node["additions"] as? JsonPrimitive)?.intOrNull ?: 0
+                val removed = (node["deletions"] as? JsonPrimitive)?.intOrNull ?: 0
                 val file = when (status) {
-                    "added" -> ReviewFile(null, name, status)
-                    "removed" -> ReviewFile(name, null, status)
-                    "renamed", "copied" -> ReviewFile(node.string("previous_filename")?.takeIf(::isSafePath) ?: return null, name, status)
-                    "modified", "changed", "unchanged" -> ReviewFile(name, name, status)
+                    "added" -> ReviewFile(null, name, status, added, removed)
+                    "removed" -> ReviewFile(name, null, status, added, removed)
+                    "renamed", "copied" -> ReviewFile(node.string("previous_filename")?.takeIf(::isSafePath) ?: return null, name, status, added, removed)
+                    "modified", "changed", "unchanged" -> ReviewFile(name, name, status, added, removed)
                     else -> return null
                 }
                 files += file
@@ -123,18 +130,23 @@ object ReviewDiffReader {
         if (!first.ok) return ReviewDiffRead.Failure(first.errorText)
         val revisions = ReviewDiff.parseRevisions(first.stdout) ?: return ReviewDiffRead.Failure("Invalid pull request revisions")
 
-        val compare = run(GhCommands.prMergeBase(repo, revisions.base, revisions.head))
+        // At once: none of them needs another. But after the revisions, which say of which commits the files are.
+        val (compare, fileResult, threadResult) = coroutineScope {
+            val compare = async { run(GhCommands.prMergeBase(repo, revisions.base, revisions.head)) }
+            val files = async { run(GhCommands.prFiles(repo, number)) }
+            val threads = async { ReviewThreadReader.read(repo, number, run) }
+            Triple(compare.await(), files.await(), threads.await())
+        }
         if (!compare.ok) return ReviewDiffRead.Failure(compare.errorText)
         val mergeBase = ReviewDiff.parseMergeBase(compare.stdout) ?: return ReviewDiffRead.Failure("Invalid merge base")
 
-        val fileResult = run(GhCommands.prFiles(repo, number))
         if (!fileResult.ok) return ReviewDiffRead.Failure(fileResult.errorText)
         val files = ReviewDiff.parseFiles(fileResult.stdout, revisions.changedFiles)
             ?: return ReviewDiffRead.Failure("Incomplete or unsupported pull request file list")
 
-        val threads = when (val result = ReviewThreadReader.read(repo, number, run)) {
-            is ReviewThreadRead.Failure -> return ReviewDiffRead.Failure(result.message)
-            is ReviewThreadRead.Success -> result.threads
+        val threads = when (threadResult) {
+            is ReviewThreadRead.Failure -> return ReviewDiffRead.Failure(threadResult.message)
+            is ReviewThreadRead.Success -> threadResult.threads
         }
 
         val last = run(GhCommands.prRevisions(url))
@@ -157,5 +169,40 @@ object ReviewDiffReader {
         val content = ReviewDiff.parseBlob(result.stdout)
             ?: return ReviewFileRead.Failure("File is binary, truncated, or unavailable as a text blob")
         return ReviewFileRead.Text(content)
+    }
+}
+
+/** Which files of the pull request whoever asks marked as viewed on GitHub. */
+data class ViewedFiles(
+    /** The identifier of the pull request, to mark its files. */
+    val id: String,
+    val viewed: Set<String>,
+    /** Marked, but changed since: GitHub takes the mark away. */
+    val changed: Set<String>,
+) {
+    companion object {
+        /** null when some page is missing: a file without its mark would look as not viewed. */
+        fun parse(text: String): ViewedFiles? {
+            val pages = (try { Json.parseToJsonElement(text) } catch (_: IllegalArgumentException) { null }) as? JsonArray ?: return null
+            var id: String? = null
+            val viewed = mutableSetOf<String>()
+            val changed = mutableSetOf<String>()
+            pages.forEachIndexed { index, page ->
+                val pull = listOf("data", "repository", "pullRequest").fold(page as? JsonObject) { at, key -> at?.get(key) as? JsonObject } ?: return null
+                id = id ?: (pull["id"] as? JsonPrimitive)?.content
+                val files = pull["files"] as? JsonObject ?: return null
+                val more = ((files["pageInfo"] as? JsonObject)?.get("hasNextPage") as? JsonPrimitive)?.booleanOrNull ?: return null
+                if (more != (index < pages.size - 1)) return null
+                (files["nodes"] as? JsonArray ?: return null).forEach { node ->
+                    val file = node as? JsonObject ?: return null
+                    val path = (file["path"] as? JsonPrimitive)?.content ?: return null
+                    when ((file["viewerViewedState"] as? JsonPrimitive)?.content) {
+                        "VIEWED" -> viewed += path
+                        "DISMISSED" -> changed += path
+                    }
+                }
+            }
+            return id?.let { ViewedFiles(it, viewed, changed) }
+        }
     }
 }

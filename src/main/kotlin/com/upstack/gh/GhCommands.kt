@@ -557,6 +557,41 @@ object GhCommands {
         return listOf("api", "repos/${repo.owner}/${repo.name}/pulls/$number/files?per_page=100", "--hostname", repo.host, "--paginate", "--slurp")
     }
 
+    /**
+     * A comment on the lines [from] to [to] of [path] in [commit], sent by itself. [new]: of the file as it is; else as it
+     * was. GitHub only takes the lines that change and the three around them.
+     */
+    fun commentOnLines(repo: GitHubRepo, number: Int, commit: String, path: String, new: Boolean, from: Int, to: Int, body: String): List<String> {
+        require(number > 0 && ReviewDiff.isCommitId(commit) && ReviewDiff.isSafePath(path) && from in 1..to)
+        val side = if (new) "RIGHT" else "LEFT"
+        return listOf("api", "--method", "POST", "repos/${repo.owner}/${repo.name}/pulls/$number/comments", "--hostname", repo.host,
+            "-f", "commit_id=$commit", "-f", "path=$path") +
+            (if (from < to) listOf("-F", "start_line=$from", "-f", "start_side=$side") else emptyList()) +
+            listOf("-F", "line=$to", "-f", "side=$side", "-f", "body=$body")
+    }
+
+    /** The files whoever asks marked as viewed. */
+    fun viewedFiles(repo: GitHubRepo, number: Int): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",
+        "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$VIEWED_FILES_QUERY",
+    )
+
+    private const val VIEWED_FILES_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) { " +
+            "repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { id " +
+            "files(first: 100, after: \$endCursor) { nodes { path viewerViewedState } pageInfo { hasNextPage endCursor } } } } }"
+
+    /** [pullRequest]: its GraphQL identifier. */
+    fun markViewed(repo: GitHubRepo, pullRequest: String, path: String, viewed: Boolean): List<String> {
+        require(ReviewDiff.isSafePath(path))
+        return mutation(repo, pullRequest, if (viewed) VIEWED_MUTATION else UNVIEWED_MUTATION, "path=$path")
+    }
+
+    private const val VIEWED_MUTATION =
+        "mutation(\$id: ID!, \$path: String!) { markFileAsViewed(input: {pullRequestId: \$id, path: \$path}) { clientMutationId } }"
+    private const val UNVIEWED_MUTATION =
+        "mutation(\$id: ID!, \$path: String!) { unmarkFileAsViewed(input: {pullRequestId: \$id, path: \$path}) { clientMutationId } }"
+
     fun prFileContent(repo: GitHubRepo, path: String, commit: String): List<String> {
         require(ReviewDiff.isSafePath(path) && ReviewDiff.isCommitId(commit))
         return listOf(

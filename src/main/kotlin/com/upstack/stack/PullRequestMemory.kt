@@ -18,9 +18,13 @@ class PullRequestMemory {
         val projects: List<PrLink>?, val projectsRead: Boolean, val readAt: Instant,
     )
 
-    private val pages = object : LinkedHashMap<String, Page>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: Map.Entry<String, Page>): Boolean = size > PAGES
+    private class Latest<V>(private val most: Int) : LinkedHashMap<String, V>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, V>): Boolean = size > most
     }
+
+    private val pages = Latest<Page>(PAGES)
+    private val changes = Latest<ReviewSnapshot>(PAGES)
+    private val files = Latest<String>(FILES)
 
     @Synchronized
     fun page(url: String): Page? = pages[url]
@@ -28,9 +32,28 @@ class PullRequestMemory {
     @Synchronized
     fun keep(url: String, page: Page) { pages[url] = page }
 
+    @Synchronized
+    fun changes(url: String): ReviewSnapshot? = changes[url]
+
+    @Synchronized
+    fun keep(url: String, snapshot: ReviewSnapshot) { changes[url] = snapshot }
+
+    /** The text of a file in a commit, which never changes. */
+    @Synchronized
+    fun file(repo: GitHubRepo, commit: String, path: String): String? = files[key(repo, commit, path)]
+
+    @Synchronized
+    fun keepFile(repo: GitHubRepo, commit: String, path: String, text: String) {
+        if (text.length <= FILE_LENGTH) files[key(repo, commit, path)] = text
+    }
+
+    private fun key(repo: GitHubRepo, commit: String, path: String) = "${repo.host}/${repo.owner}/${repo.name}@$commit:$path"
+
     companion object {
         /** One page with everything takes some hundreds of KB. */
         const val PAGES = 30
+        private const val FILES = 120
+        private const val FILE_LENGTH = 300_000
 
         fun getInstance(project: Project): PullRequestMemory = project.service()
     }

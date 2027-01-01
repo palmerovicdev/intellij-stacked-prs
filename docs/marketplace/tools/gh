@@ -136,32 +136,51 @@ def page_comment(id, comment, **more):
                  "minimizedReason": None, "reactionGroups": [], "createdAt": ago(comment["hoursAgo"])}, **more)
 
 
-def page_overview():
-    branch, pr, base = next(l for l in published() if l[1]["number"] == PAGE["number"])
+# What the page of any other pull request says: who wrote it, and nothing else.
+PLAIN = {"body": "", "hoursAgo": 20, "assignees": [], "reviewers": [], "comments": [], "participants": [DATA["account"]["login"]]}
+
+
+def page_overview(number):
+    extra = PAGE if number == PAGE["number"] else PLAIN
+    branch, pr, base = next(l for l in published() if l[1]["number"] == number)
     people = lambda logins: [{"login": l} for l in logins]
     layers = [l[1]["number"] for l in published()]
-    page = dict(node(branch, pr, base), id="PR_demo", body=PAGE["body"], locked=False, isArchived=False,
-                stack={"number": 485, "size": len(layers)}, stackEntry={"position": layers.index(PAGE["number"]) + 1},
+    page = dict(node(branch, pr, base), id="PR_demo", body=extra["body"], locked=False, isArchived=False,
+                stack={"number": 485, "size": len(layers)}, stackEntry={"position": layers.index(number) + 1},
                 baseRef={"branchProtectionRule": {"requiredApprovingReviewCount": 1, "requiresConversationResolution": False}, "rules": {"nodes": []}},
-                author={"__typename": "User", "login": DATA["account"]["login"]}, createdAt=ago(PAGE["hoursAgo"]),
+                author={"__typename": "User", "login": DATA["account"]["login"]}, createdAt=ago(extra["hoursAgo"]),
                 lastEditedAt=None, editor=None, viewerCanUpdate=True, viewerCanClose=True, viewerCanReopen=True,
-                reactionGroups=[{"content": "ROCKET", "viewerHasReacted": False, "reactors": {"totalCount": 2}}],
-                assignees={"nodes": people(PAGE["assignees"])}, milestone=None, reviewRequests={"nodes": []})
-    approved = {"nodes": [{"state": "APPROVED", "author": {"login": l}} for l in PAGE["reviewers"]]}
+                reactionGroups=[{"content": "ROCKET", "viewerHasReacted": False, "reactors": {"totalCount": 2}}] if extra is PAGE else [],
+                assignees={"nodes": people(extra["assignees"])}, milestone=None, reviewRequests={"nodes": []})
+    approved = {"nodes": [{"state": "APPROVED", "author": {"login": l}} for l in extra["reviewers"]]}
     page.update(latestReviews=approved, opinions=approved,
-                comments={"totalCount": len(PAGE["comments"]), "nodes": [page_comment(f"issuecomment-{i}", c) for i, c in enumerate(PAGE["comments"])]},
-                reviews={"totalCount": 1, "nodes": [page_comment("review-1", {"author": PAGE["reviewers"][0], "hoursAgo": 2, "body": ""}, state="APPROVED", submittedAt=ago(2))]},
+                comments={"totalCount": len(extra["comments"]), "nodes": [page_comment(f"issuecomment-{i}", c) for i, c in enumerate(extra["comments"])]},
+                reviews={"totalCount": len(extra["reviewers"]), "nodes": [page_comment(f"review-{i}", {"author": l, "hoursAgo": 2, "body": ""}, state="APPROVED", submittedAt=ago(2)) for i, l in enumerate(extra["reviewers"], 1)]},
                 closingIssuesReferences={"nodes": []},
-                participants={"totalCount": len(PAGE["participants"]), "nodes": people(PAGE["participants"])},
+                participants={"totalCount": len(extra["participants"]), "nodes": people(extra["participants"])},
                 ready={"nodes": []}, requests={"nodes": [{"createdAt": ago(20)}]}, deployed={"nodes": []})
     return {"data": {"viewer": {"login": DATA["account"]["login"]}, "repository": {"pullRequest": page}}}
 
 
-def page_checks():
+def page_checks(number):
+    if number == CHECKS["number"]:
+        contexts = []
+        for job in CHECKS["jobs"]:
+            ended = job["state"] in ("SUCCESS", "FAILURE")
+            contexts.append({"__typename": "CheckRun", "name": job["name"], "status": "COMPLETED" if ended else job["state"],
+                             "conclusion": job["state"] if ended else None, "title": None, "startedAt": stamp(T0),
+                             "completedAt": stamp(timed(job, T0)[-1][3]) if ended else None, "isRequired": False,
+                             "detailsUrl": f"https://github.com/{REPO}/actions/runs/{job['run']}/job/{job['id']}",
+                             "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": job["workflow"]}}}})
+        return checks_answer(contexts)
     contexts = [{"__typename": "CheckRun", "name": c["name"], "status": "COMPLETED", "conclusion": "SUCCESS", "title": None,
                  "startedAt": ago(6), "completedAt": ago(6, c["seconds"]), "isRequired": c["required"],
                  "detailsUrl": f"https://github.com/{REPO}/actions/runs/1/job/{i}",
                  "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": c["workflow"]}}}} for i, c in enumerate(PAGE["checks"])]
+    return checks_answer(contexts)
+
+
+def checks_answer(contexts):
     rollup = {"contexts": {"nodes": contexts, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
     return [{"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}}}}]
 
@@ -171,6 +190,28 @@ def page_threads():
     comments = [page_comment(f"discussion_r{i}", c, diffHunk=thread["diffHunk"]) for i, c in enumerate(thread["comments"])]
     return [{"id": "T1", "path": thread["path"], "line": thread["line"], "startLine": None, "originalLine": thread["line"], "originalStartLine": None,
              "diffSide": "RIGHT", "isOutdated": False, "isResolved": False, "comments": {"totalCount": len(comments), "nodes": comments}}]
+
+
+# The checks: those of a pull request, the steps of their jobs and the log of the one that failed.
+CHECKS = DATA["checksWindow"]
+
+
+def timed(job, t0):
+    """The steps of [job] with when each one started and ended, one after the other from [t0]."""
+    out = []
+    for i, step in enumerate(job["steps"]):
+        end = None if "seconds" not in step else t0 + step["seconds"]
+        out.append((i + 1, step, t0, end))
+        t0 = end or t0
+    return out
+
+
+def stamp(t):
+    return "0001-01-01T00:00:00Z" if t is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+# The same start for every call, or the log would not fall in its steps.
+T0 = int(time.time()) // 86400 * 86400 - 3600
 
 
 # ---------------------------------------------------------------- gh stack
@@ -201,6 +242,7 @@ if args[:1] == ["stack"]:
 # ---------------------------------------------------------------- gh api
 if args[:2] == ["api", "graphql"]:
     query = next((a[6:] for a in args if a.startswith("query=")), "")
+    asked = lambda: int(next(a for a in args if a.startswith("number="))[7:])
     if "pullRequests(states" in query:
         layers = published()
         nodes = []
@@ -219,14 +261,24 @@ if args[:2] == ["api", "graphql"]:
         stack = {"number": 485, "size": len(layers), "baseRefName": "main", "entries": {"nodes": entries}}
         done(json.dumps({"data": {"repository": {"pullRequest": {"stack": stack}}}}) + "\n")
     if "latestOpinionatedReviews" in query:
-        done(json.dumps(page_overview()) + "\n")
+        done(json.dumps(page_overview(asked())) + "\n")
     if "isRequired(pullRequestNumber" in query:
-        done(json.dumps(page_checks()) + "\n")
+        done(json.dumps(page_checks(asked())) + "\n")
     if "projectItems" in query:
         done(json.dumps({"data": {"repository": {"pullRequest": {"projectItems": {"nodes": []}}}}}) + "\n")
     if "reviewThreads(first" in query:
         threads = {"nodes": page_threads() if f"number={PAGE['number']}" in args else [], "pageInfo": {"hasNextPage": False}}
         done(json.dumps([{"data": {"repository": {"pullRequest": {"reviewThreads": threads}}}}]) + "\n")
+    if "object(expression" in query:
+        name = next(a for a in args if a.startswith("expression="))[11:]
+        text = subprocess.run(["git", "show", name], capture_output=True, text=True).stdout
+        done(json.dumps({"data": {"repository": {"object": {"__typename": "Blob", "isBinary": False, "isTruncated": False, "text": text}}}}) + "\n")
+    if "viewerViewedState" in query:
+        number = int(next(a for a in args if a.startswith("number="))[7:])
+        branch, _, base = next(l for l in published() if l[1]["number"] == number)
+        names = git("diff", "--no-renames", "--name-only", f"{base}...{branch}").splitlines()
+        files = [{"path": n, "viewerViewedState": "VIEWED" if i == len(names) - 1 and i else "UNVIEWED"} for i, n in enumerate(names)]
+        done(json.dumps([{"data": {"repository": {"pullRequest": {"id": "PR_demo", "files": {"nodes": files, "pageInfo": {"hasNextPage": False}}}}}}]) + "\n")
     if "pullRequest(number" in query:
         wanted = [int(n) for n in re.findall(r"pullRequest\(number: (\d+)\)", query)]
         below = stack_order()
@@ -251,7 +303,8 @@ if args[:1] == ["api"] and len(args) > 1:
         branch, _, base = next(l for l in published() if l[1]["number"] == int(files.group(1)))
         status = {"A": "added", "M": "modified", "D": "removed"}
         rows = [l.split("\t") for l in git("diff", "--no-renames", "--name-status", f"{base}...{branch}").splitlines()]
-        done(json.dumps([[{"filename": name, "status": status[s]} for s, name in rows]]) + "\n")
+        lines = {name: (a, d) for a, d, name in (l.split("\t") for l in git("diff", "--no-renames", "--numstat", f"{base}...{branch}").splitlines())}
+        done(json.dumps([[{"filename": name, "status": status[s], "additions": int(lines[name][0]), "deletions": int(lines[name][1])} for s, name in rows]]) + "\n")
     if re.match(r"repos/[^/]+/[^/]+/stacks/\d+$", path):
         done('{"message":"Not Found","status":"404"}\n', 1, "gh: Not Found (HTTP 404)\n")
     done("", 1, "demo: gh api %s needs GitHub\n" % path)
@@ -269,27 +322,6 @@ if args[:3] == ["auth", "login", "--web"]:
     sys.stderr.flush()
     time.sleep(3600)
     sys.exit(1)
-
-# The checks window: the checks of a pull request, the steps of their jobs and the log of the one that failed.
-CHECKS = DATA["checksWindow"]
-
-
-def timed(job, t0):
-    """The steps of [job] with when each one started and ended, one after the other from [t0]."""
-    out = []
-    for i, step in enumerate(job["steps"]):
-        end = None if "seconds" not in step else t0 + step["seconds"]
-        out.append((i + 1, step, t0, end))
-        t0 = end or t0
-    return out
-
-
-def stamp(t):
-    return "0001-01-01T00:00:00Z" if t is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-
-
-# The same start for every call, or the log would not fall in its steps.
-T0 = int(time.time()) // 86400 * 86400 - 3600
 
 if args[:2] == ["pr", "checks"]:
     number = int(re.search(r"(\d+)$", args[2]).group(1))

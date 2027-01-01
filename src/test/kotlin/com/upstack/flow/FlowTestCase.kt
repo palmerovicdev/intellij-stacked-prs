@@ -15,6 +15,9 @@ import com.intellij.testFramework.EdtTestUtil
 import com.intellij.testFramework.HeavyPlatformTestCase
 import com.intellij.testFramework.LoggedErrorProcessor
 import com.intellij.ui.UiInterceptors
+import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.GitHubRepo
+import com.upstack.actions.PrTarget
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.StackExtension
 import com.upstack.settings.FinalLabel
@@ -269,6 +272,11 @@ abstract class FlowTestCase : HeavyPlatformTestCase() {
      * FileEditorManager.getInstance as a static call: Kotlin compiled against 2026.3 resolves the Companion,
      * which 2026.2 does not have. The static method exists in both.
      */
+    /** The target of [pr] outside the Pull Requests list: its checks, changes and conversations open in windows. */
+    internal fun inWindow(pr: OpenPullRequest) = PrTarget(
+        pr.url, pr.number, requireNotNull(GitHubRepo.fromPullRequestUrl(pr.url)), null, null, pr.details, pr.head, {}, pr.title, pr.base,
+    )
+
     protected fun editorManager(): FileEditorManager =
         FileEditorManager::class.java.getMethod("getInstance", Project::class.java).invoke(null, project) as FileEditorManager
 

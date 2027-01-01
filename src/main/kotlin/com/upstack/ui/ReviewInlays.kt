@@ -4,6 +4,8 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorCustomElementRenderer
 import com.intellij.openapi.editor.Inlay
+import com.intellij.openapi.editor.event.EditorMouseEvent
+import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.ColorUtil
@@ -21,7 +23,7 @@ import java.awt.event.ComponentEvent
 
 /** Review annotations live only as long as their own diff viewer. */
 internal object ReviewInlays {
-    fun install(editor: Editor, threads: List<PositionedReviewThread>, owner: Disposable) {
+    fun install(editor: Editor, threads: List<PositionedReviewThread>, owner: Disposable, onClick: ((ReviewThread) -> Unit)? = null) {
         val inlays = threads.mapNotNull { positioned ->
             if (positioned.lineIndex !in 0 until editor.document.lineCount) return@mapNotNull null
             val offset = editor.document.getLineEndOffset(positioned.lineIndex)
@@ -30,6 +32,16 @@ internal object ReviewInlays {
             }
         }
         if (inlays.isEmpty()) return
+        if (onClick != null) {
+            val mouse = object : EditorMouseListener {
+                override fun mouseClicked(event: EditorMouseEvent) {
+                    val clicked = editor.inlayModel.getElementAt(event.mouseEvent.point, ReviewInlayRenderer::class.java) ?: return
+                    event.consume()
+                    onClick(clicked.renderer.thread)
+                }
+            }
+            editor.addEditorMouseListener(mouse, owner)
+        }
         val component = editor.contentComponent
         val listener = object : ComponentAdapter() {
             private var width = -1
@@ -45,7 +57,7 @@ internal object ReviewInlays {
 }
 
 /** Plain text is painted, never interpreted as HTML from an untrusted review comment. */
-internal class ReviewInlayRenderer(private val thread: ReviewThread) : EditorCustomElementRenderer {
+internal class ReviewInlayRenderer(val thread: ReviewThread) : EditorCustomElementRenderer {
     fun plainText(): String = buildString {
         append(message(if (thread.resolved) "review.thread.resolved" else "review.thread.unresolved"))
         thread.comments.forEachIndexed { index, comment ->

@@ -3,6 +3,26 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.18.0 — La página de un PR, con sus cambios, checks y conversaciones
+
+- **Pestañas dentro de la página de un PR**, como en GitHub: *Overview*, *Changes*, *Checks* y
+  *Threads*, cada una con su número (en *Checks*, los que fallan). Antes eran tres ventanas aparte.
+  Lo que la página ya leyó no se vuelve a pedir al abrirlas. Desde una tarjeta de *Pull Requests*,
+  el chip de checks, el icono de comentarios y el menú abren la página en su pestaña; desde una
+  capa de la pila siguen siendo ventanas.
+- **Changes, rehecha.** Arriba, los archivos con su estado, sus líneas y un filtro, que se pueden
+  plegar; debajo, el diff, a una o dos columnas y con el archivo entero o solo lo que cambia.
+  - *Viewed* marca el archivo en GitHub y pasa al siguiente sin ver. Son las mismas marcas que en el
+    navegador; si el archivo cambió después, sale con un punto.
+  - *Comment…* comenta en la línea del cursor o en las seleccionadas.
+  - Un clic en una conversación bajo su línea la abre en *Threads*, para resolverla o copiarla.
+  - *Open in editor*, si la rama del PR es la que tienes puesta.
+- **Los cambios se leen antes**: lo que no depende de otra lectura se pide a la vez, y un archivo ya
+  visto no se vuelve a pedir.
+- **Ramas creadas o borradas en la terminal.** La pila se leía con lo que la IDE recordaba de git, que
+  podía ir por detrás: una capa sin su rama no lo decía, y borrar una capa recién hecha dejaba su
+  rama. Ahora se mira git antes.
+
 ## 0.17.1 — La IDE ya no se frena con la página de un PR abierta
 
 - **La IDE iba muy lenta con la pestaña de un PR abierta**, también sin tocarla. Al pintar cada texto

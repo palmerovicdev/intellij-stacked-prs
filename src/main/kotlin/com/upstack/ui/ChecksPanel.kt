@@ -7,11 +7,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
-import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.Key
 import com.intellij.ui.AnimatedIcon
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.ColorUtil
@@ -94,7 +91,13 @@ import javax.swing.text.StyleConstants
  * Every option says on hover what it does and the command it runs, and the line at the bottom
  * shows the last command, to repeat it in the terminal.
  */
-internal class ChecksDialog(private val project: Project, private val target: PrTarget) : DialogWrapper(project) {
+internal class ChecksPanel(
+    private val project: Project,
+    private val target: PrTarget,
+    /** In the page of the pull request: its title is over it, and what the page read is where it starts. */
+    private val inPage: Boolean = false,
+    known: List<PrCheck>? = null,
+) : PageView() {
 
     private val service = StackService.getInstance(project)
     private val readCommand = StackFlows.checksCommand(target)
@@ -189,37 +192,19 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
     private fun rowNamed(name: String): StepRow =
         stepRows.values.firstOrNull { it.step.name == name } ?: error("no step $name in ${shownSteps()}")
 
-    private val refreshAction = object : DialogWrapperAction(message("checks.refresh")) {
-        init {
-            putValue(Action.SHORT_DESCRIPTION, Help(message("help.checks.refresh", number), listOf(Help.gh(readCommand))).html)
-        }
-
-        override fun doAction(e: ActionEvent) {
-            service.requestRefresh()
-            reload()
-        }
-    }
-
-    init {
-        title = message("checks.title", number)
-        // Not modal: Dispatchers.EDT without a modality waits for modal dialogs to close, and a
-        // re-run goes through StackService.execute, which saves the documents on the EDT first.
-        isModal = false
-        setCancelButtonText(message("checks.close"))
-        init()
+    override val refreshAction: Action = ViewAction(message("checks.refresh"), Help(message("help.checks.refresh", number), listOf(Help.gh(readCommand)))) {
+        service.requestRefresh()
         reload()
     }
 
-    override fun createActions(): Array<Action> = arrayOf(cancelAction)
+    override val focused: JComponent get() = list
 
-    override fun createLeftSideActions(): Array<Action> = arrayOf(refreshAction)
+    init {
+        build()
+        if (known != null) feed(known) else reload()
+    }
 
-    // Not the key of the narrow window it replaced, so it does not open that small.
-    override fun getDimensionServiceKey(): String = "Upstack.Checks.Steps"
-
-    override fun getPreferredFocusedComponent(): JComponent = list
-
-    override fun createCenterPanel(): JComponent {
+    private fun build() {
         val status = JPanel(BorderLayout(JBUI.scale(4), 0)).apply {
             isOpaque = false
             add(statusIcon, BorderLayout.WEST)
@@ -227,7 +212,7 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
         }
         val top = JPanel(VerticalLayout(JBUI.scale(4))).apply {
             isOpaque = false
-            add(header)
+            if (!inPage) add(header)
             add(status)
         }
         list.apply {
@@ -247,11 +232,10 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
             preferredSize = JBUI.size(WIDTH, HEIGHT)
             border = IdeBorderFactory.createBorder()
         }
-        return JPanel(BorderLayout(0, JBUI.scale(8))).apply {
-            add(top, BorderLayout.NORTH)
-            add(splitter, BorderLayout.CENTER)
-            add(preview, BorderLayout.SOUTH)
-        }
+        layout = BorderLayout(0, JBUI.scale(8))
+        add(top, BorderLayout.NORTH)
+        add(splitter, BorderLayout.CENTER)
+        add(preview, BorderLayout.SOUTH)
     }
 
     override fun dispose() {
@@ -273,13 +257,22 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
         }
     }
 
+    /** What the page of the pull request read: it is not asked for again, and if it is the same nothing moves. */
+    internal fun feed(read: List<PrCheck>) {
+        if (reading || checks == sorted(read)) return
+        preview.show(listOf(readCommand))
+        loaded(ChecksRead.Loaded(read))
+    }
+
+    private fun sorted(checks: List<PrCheck>): List<PrCheck> = checks.sortedWith(compareBy<PrCheck> { it.status.ordinal }.thenBy { it.title.lowercase() })
+
     private fun loaded(result: ChecksRead) {
         reading = false
         refreshAction.isEnabled = true
         when (result) {
             is ChecksRead.Failed -> showStatus(AllIcons.General.Error, message("checks.read.failed", result.error))
             is ChecksRead.Loaded -> {
-                val sorted = result.checks.sortedWith(compareBy<PrCheck> { it.status.ordinal }.thenBy { it.title.lowercase() })
+                val sorted = sorted(result.checks)
                 // What was read of the runs may have changed (a re-run, a job that ended): read it
                 // again. Only now: if the checks could not be read, what was shown stays.
                 generation++
@@ -1010,20 +1003,10 @@ internal class ChecksDialog(private val project: Project, private val target: Pr
     }
 
     companion object {
-        /** The windows open in a project, by pull request URL: one per pull request. */
-        private val OPEN = Key.create<MutableMap<String, ChecksDialog>>("upstack.checks.open")
-
         /** The window of [target]'s pull request: the one already open, brought to the front, or a new one. On the EDT. */
         fun show(project: Project, target: PrTarget) {
-            val open = project.getUserData(OPEN) ?: HashMap<String, ChecksDialog>().also { project.putUserData(OPEN, it) }
-            open[target.url]?.takeUnless { it.isDisposed }?.let {
-                it.toFront()
-                return
-            }
-            val dialog = ChecksDialog(project, target)
-            open[target.url] = dialog
-            Disposer.register(dialog.disposable) { open.remove(target.url, dialog) }
-            dialog.show()
+            // Not the key of the narrow window it replaced, so it does not open that small.
+            PrWindow.show(project, target.url, message("checks.title", target.number.toString()), "Upstack.Checks.Steps") { ChecksPanel(project, target) }
         }
 
         private const val WIDTH = 960

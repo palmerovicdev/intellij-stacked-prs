@@ -36,7 +36,8 @@ internal object PullRequestEditors {
     private val FILES = Key.create<MutableMap<String, PullRequestVirtualFile>>("upstack.pullRequestFiles")
     private val EDITORS = Key.create<MutableMap<String, PullRequestFileEditor>>("upstack.pullRequestEditors")
 
-    fun show(project: Project, pr: OpenPullRequest, target: PrTarget) {
+    /** [tab] null: the one it is in, or the first. [path]: the file to show in the changes. */
+    fun show(project: Project, pr: OpenPullRequest, target: PrTarget, tab: PageTab? = null, path: String? = null) {
         val files = files(project)
         val file = synchronized(files) {
             files.getOrPut(pr.url) { PullRequestVirtualFile(pr.url, pr.number) }
@@ -47,8 +48,11 @@ internal object PullRequestEditors {
         val open = synchronized(editors) { editors[file.path] }
         if (open != null && open.isValid()) {
             focus(project, file)
+            if (tab != null) open.show(tab, path)
             return
         }
+        // Its editor may take a moment: it goes to that tab when it is made.
+        file.asked = tab?.let { it to path }
         OpenFileDescriptor(project, file).navigate(true)
     }
 
@@ -97,6 +101,9 @@ internal class PullRequestVirtualFile(url: String, val number: Int) : VirtualFil
 
     @Volatile
     var target: PrTarget? = null
+
+    @Volatile
+    var asked: Pair<PageTab, String?>? = null
 
     private val address = url
 
@@ -198,7 +205,11 @@ internal class PullRequestFileEditor(
 
     init {
         PullRequestEditors.opened(project, file, this)
+        file.asked?.let { (tab, path) -> show(tab, path) }
+        file.asked = null
     }
+
+    fun show(tab: PageTab, path: String?) = panel.show(tab, path)
 
     override fun getComponent(): JComponent = panel
 

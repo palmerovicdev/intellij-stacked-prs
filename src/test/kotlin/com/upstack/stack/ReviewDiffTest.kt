@@ -145,4 +145,23 @@ class ReviewDiffTest {
         assertEquals(listOf(2, 1), positions.anchored.map { it.lineIndex })
         assertEquals(listOf("outdated", "outside"), positions.unplaced.map { it.id })
     }
+
+    @Test
+    fun `the viewed marks need every page, and the ones taken away are told apart`() {
+        fun page(more: Boolean, vararg files: Pair<String, String>) = """{"data":{"repository":{"pullRequest":{"id":"PR_1","files":{"nodes":[""" +
+            files.joinToString(",") { (path, state) -> """{"path":"$path","viewerViewedState":"$state"}""" } + """],"pageInfo":{"hasNextPage":$more}}}}}}"""
+        val first = page(true, "a.kt" to "VIEWED", "b.kt" to "UNVIEWED")
+        assertEquals(ViewedFiles("PR_1", setOf("a.kt"), setOf("c.kt")), ViewedFiles.parse("[$first,${page(false, "c.kt" to "DISMISSED")}]"))
+        assertNull(ViewedFiles.parse("[$first]"))
+        assertNull(ViewedFiles.parse("""[{"data":{"repository":{"pullRequest":null}}}]"""))
+        assertNull(ViewedFiles.parse("gh: not found"))
+    }
+
+    @Test
+    fun `a comment on lines says its commit, its side and where it starts`() {
+        val line = GhCommands.commentOnLines(repo, 7, head, "a.kt", new = false, from = 9, to = 9, body = "No")
+        assertEquals("api --method POST repos/acme/shop/pulls/7/comments --hostname ${repo.host} -f commit_id=$head -f path=a.kt -F line=9 -f side=LEFT -f body=No", line.joinToString(" "))
+        val several = GhCommands.commentOnLines(repo, 7, head, "a.kt", new = true, from = 4, to = 6, body = "Why?")
+        assertTrue(several.joinToString(" ").contains("-F start_line=4 -f start_side=RIGHT -F line=6 -f side=RIGHT"))
+    }
 }
