@@ -367,6 +367,7 @@ private fun menuGroup(items: List<MenuItem>): DefaultActionGroup = DefaultAction
         }) else add(object : UpstackAction(item.icon) {
             init { templatePresentation.setText(item.text, false) }
             override fun help(e: AnActionEvent): Help = item.help
+            override fun updateState(e: AnActionEvent) { e.presentation.isEnabled = item.help.off == null }
             override fun actionPerformed(e: AnActionEvent) = item.run()
         })
     }

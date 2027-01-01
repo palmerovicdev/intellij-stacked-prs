@@ -318,12 +318,15 @@ internal abstract class GitHubPage(
         val who = if (text.editedAt != null) AgeLabel(text.editedAt, now()) { message("page.description.edited", text.editor ?: writer, it) }
         else AgeLabel(text.createdAt, now()) { message("page.description.written", writer, it) }
         return box(column(
-            ends(who, if (text.canEdit) editLink() else null),
+            ends(who, if (text.canEdit) row(*listOfNotNull(descriptionMenu(), editLink()).toTypedArray()) else null),
             if (body.isBlank()) hint(message("page.description.none"))
             else conversation.markdown(body, text.kind, text.id, text.canEdit),
             conversation.reactions(text.id, text.reactions),
         ))
     }
+
+    /** What else can be done with the description. */
+    protected open fun descriptionMenu(): JComponent? = null
 
     protected fun editLink(): JComponent = iconLink(AllIcons.Actions.Edit, message("page.edit.pr"),
         Help(message("help.page.edit.pr"), listOf(Help.gh(textArgs("TITLE", "BODY"))))) { editDescription() }
@@ -352,7 +355,7 @@ internal abstract class GitHubPage(
 
     protected fun operation(key: String): String = message("op.page.$key", subject.number.toString())
 
-    protected fun showProblem(text: String?) = if (text == null) banner.clear() else banner.show(text, EditorNotificationPanel.Status.Error)
+    internal fun showProblem(text: String?) = if (text == null) banner.clear() else banner.show(text, EditorNotificationPanel.Status.Error)
 
     /** Without a session nothing can be read: what fixes it is to log in, not the error of gh. */
     private fun offerLogIn() {

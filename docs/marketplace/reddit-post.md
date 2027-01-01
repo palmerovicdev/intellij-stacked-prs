@@ -60,6 +60,10 @@ Here's everything it does. It's a long list, sorry 😅
 
 [📷 19-from-issue-to-stack.png]
 
+- **Relations**: parent, sub-issues, blocked by, blocking and related, without leaving the page. **Stack from Its Sub-Issues…** turns a big issue into a stack, one layer each.
+
+[📷 20-relate-issues.png]
+
 ## Starting a stack
 
 - **New Stack…**: type the layer names and see the resulting stack as a graph before anything runs. The base can be **any branch**, local or remote only, even a layer of another stack.

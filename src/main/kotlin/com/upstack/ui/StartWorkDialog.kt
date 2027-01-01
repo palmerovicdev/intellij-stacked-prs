@@ -45,7 +45,7 @@ internal class StartWorkDialog(
     private val top = stack?.top
     internal val places: Map<WorkPlace, JBRadioButton> = WorkPlace.entries.associateWith { JBRadioButton(message("issue.start.${it.name.lowercase()}")) }
     internal val nameField = JBTextField(IssueBranches.propose(issue.title, issue.number, IssueBranches.prefix(issue.type?.name)), 36)
-    private val baseCombo = ComboBox(InitStackDialog.baseOptions(repository).toTypedArray())
+    private val baseCombo = baseCombo(repository, nameField) { update() }
     internal val onGitHub = JBCheckBox(message("issue.start.github"))
     internal val statusBox = JBCheckBox(message("issue.start.status", status?.name.orEmpty()), true)
     internal val assignBox = JBCheckBox(message("issue.start.assign"), true)
@@ -85,11 +85,6 @@ internal class StartWorkDialog(
     init {
         title = message("issue.start.title", issue.number.toString())
         setOKButtonText(message("issue.start.ok"))
-        val options = (0 until baseCombo.itemCount).map(baseCombo::getItemAt)
-        baseCombo.renderer = InitStackDialog.BaseOptionRenderer(baseCombo, repository.currentBranchName, options)
-        baseCombo.setMinimumAndPreferredWidth(nameField.preferredSize.width)
-        ComboboxSpeedSearch.installSpeedSearch(baseCombo) { it.branch ?: message("init.base.default") }
-        baseCombo.showHelp(Help(message("help.init.base"), listOf("--base BASE")))
         places.getValue(WorkPlace.LAYER).isEnabled = top != null
         places.getValue(if (top != null) WorkPlace.LAYER else WorkPlace.STACK).isSelected = true
         places.forEach { (place, button) ->
@@ -106,7 +101,6 @@ internal class StartWorkDialog(
         status?.let { statusBox.showHelp(Help(message("help.issue.start.status"), listOf(Help.gh(IssueCommands.setStatus(github, issue.id, it.id))))) }
         assignBox.showHelp(Help(message("help.issue.assign.self"), listOf(Help.gh(IssueCommands.edit(issue.url, IssueChange(addPeople = listOf("@me")))))))
         listOf(onGitHub, statusBox, assignBox).forEach { it.addActionListener { update() } }
-        baseCombo.addActionListener { update() }
         nameField.onChange(::update)
         init()
         update()
@@ -143,5 +137,17 @@ internal class StartWorkDialog(
         if (exists) return ValidationInfo(message("issue.start.exists", branch), nameField)
         if (place == WorkPlace.LOOSE && !onGitHub.isSelected && looseBase == null) return ValidationInfo(message("issue.start.base.none"), baseCombo)
         return null
+    }
+}
+
+/** The branches a stack can go over, as wide as [like]. */
+internal fun baseCombo(repository: GitRepository, like: JComponent, changed: () -> Unit): ComboBox<BaseOption> {
+    val options = InitStackDialog.baseOptions(repository)
+    return ComboBox(options.toTypedArray()).apply {
+        renderer = InitStackDialog.BaseOptionRenderer(this, repository.currentBranchName, options)
+        setMinimumAndPreferredWidth(like.preferredSize.width)
+        ComboboxSpeedSearch.installSpeedSearch(this) { it.branch ?: message("init.base.default") }
+        showHelp(Help(message("help.init.base"), listOf("--base BASE")))
+        addActionListener { changed() }
     }
 }

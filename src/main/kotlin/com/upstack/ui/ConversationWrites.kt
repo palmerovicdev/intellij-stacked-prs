@@ -145,6 +145,17 @@ internal class ConversationWrites(
         }) { other?.let(editor::onGitHub) ?: done() }
     }
 
+    /** Changes the text [id] with [change], which is given the one there is now. null from it: [lost]. [argsOf]: what writes it. */
+    fun rewrite(id: String, title: String, argsOf: (String) -> List<String>, change: (String) -> String?, lost: () -> Unit) {
+        var isLost = false
+        write("$id/rewrite", title, GhCommands.textOf(target.github, id), then = { read ->
+            val now = textIn(read.stdout)?.body
+            val text = now?.let(change)
+            isLost = text == null
+            if (text == null || text == now) emptyList() else listOf(GhCall(argsOf(text)))
+        }) { if (isLost) lost() }
+    }
+
     override fun compare(theirs: String, mine: String) {
         val content = DiffContentFactory.getInstance()
         DiffManager.getInstance().showDiff(project, SimpleDiffRequest(message("page.compare.title", target.number.toString()),

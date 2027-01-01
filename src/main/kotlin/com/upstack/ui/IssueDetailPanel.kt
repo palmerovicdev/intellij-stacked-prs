@@ -20,12 +20,14 @@ import com.upstack.stack.Issue
 import com.upstack.stack.IssueCategory
 import com.upstack.stack.IssueEvent
 import com.upstack.stack.IssueField
+import com.upstack.stack.IssueLink
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.IssueRead
 import com.upstack.stack.IssueSetup
 import com.upstack.stack.IssueState
 import com.upstack.stack.IssueStatus
 import com.upstack.stack.IssueWork
+import com.upstack.stack.Reference
 import com.upstack.stack.StackService
 import com.upstack.stack.StartedIssues
 import com.upstack.stack.WorkHere
@@ -60,6 +62,7 @@ internal class IssueDetailPanel(
     internal val properties = IssueProperties(project, target.github) { showProblem(message("page.write.failed", operation("read"), it)) }
     internal val flows = IssueFlows(project)
     private val work = IssueWorkTab(this, flows)
+    internal val relations = IssueRelationsMenu(project, this)
     /** What of this project may be for it. */
     private var here: WorkHere? = null
     private var hereJob: Job? = null
@@ -280,10 +283,23 @@ internal class IssueDetailPanel(
     }
 
     /** Runs [args], which changes the part [key] of the issue: [change] shows it at once, and it goes back if GitHub refuses it. */
-    internal fun change(key: String, args: List<String>, change: (Issue) -> Issue) {
+    internal fun change(key: String, args: List<String>, done: () -> Unit = {}, change: (Issue) -> Issue) {
         if (writes.isBusy(key)) return
         changes[key] = change
-        writes.write(key, operation(key), args, ended = { changes -= key })
+        writes.write(key, operation(key), args, ended = { changes -= key }, done = done)
+    }
+
+    internal suspend fun chains(of: List<Reference>): IssueRead<List<List<IssueLink>>> =
+        try { reader.chains(of) } catch (_: GhNotFoundException) { IssueRead.Failure(message("state.gh.missing")) }
+
+    /** Changes the description there is now with [change]; null from it: what it was about is not there any more. */
+    internal fun rewrite(change: (String) -> String?) {
+        val read = issue ?: return
+        writes.rewrite(read.row.id, operation("checks"), { IssueCommands.editBody(target.url, it) }, change) { showProblem(message("issue.check.gone")) }
+    }
+
+    override fun descriptionMenu(): JComponent? = current?.takeIf { it.can.edit }?.let { read ->
+        iconLink(AllIcons.Actions.Checked, message("issue.checks"), Help(message("help.issue.checks"))) { showMenu(it, relations.checks(current ?: read)) }
     }
 
     internal fun change(key: String, change: IssueChange) = change(key, IssueCommands.edit(target.url, change)) { now ->
@@ -295,7 +311,7 @@ internal class IssueDetailPanel(
     /** What is being chosen: not two windows for a double click. */
     private val choosing = HashSet<String>()
 
-    private fun choose(key: String, ask: suspend (Issue) -> Unit) {
+    internal fun choose(key: String, ask: suspend (Issue) -> Unit) {
         val read = current ?: return
         if (writes.isBusy(key) || !choosing.add(key)) return
         scope.launch { ask(read) }.invokeOnCompletion { choosing -= key }

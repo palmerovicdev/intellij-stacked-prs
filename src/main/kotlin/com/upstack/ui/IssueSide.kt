@@ -6,9 +6,9 @@ import com.upstack.gh.CloseReason
 import com.upstack.gh.IssueChange
 import com.upstack.gh.IssueCommands
 import com.upstack.stack.Issue
-import com.upstack.stack.IssueLink
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestState
+import com.upstack.stack.Relation
 import javax.swing.Icon
 import javax.swing.JComponent
 
@@ -43,15 +43,14 @@ internal class IssueSide(private val page: IssueDetailPanel, private val fold: (
             listOfNotNull(row.milestone?.let { webLink(it.title, it.url) }), message("page.milestone.none"))
 
         val own = with(page.target.github) { "$owner/$name" }
-        fun links(key: String, all: List<IssueLink>, more: String = "") {
-            if (all.isNotEmpty()) section(message("issue.side.$key") + more, null, all.map { issueLink(it, own) })
+        read.duplicateOf?.let { section(message("issue.side.duplicate"), null, listOf(issueLink(it, own))) }
+        for (relation in Relation.entries) relation.of(read).ifEmpty { null }?.let { all ->
+            val name = message("issue.side.${relation.key}") + if (relation == Relation.CHILD) "  ${row.children.first}/${row.children.second}" else ""
+            section(name, if (can.edit) page.relations.gear(relation, name, read) else null, all.map { one ->
+                ends(issueLink(one, own), if (can.edit) iconLink(AllIcons.Actions.More, message("page.more"), Help(message("help.issue.relate.more", one.named))) { showMenu(it, page.relations.menu(relation, one, read)) } else null)
+            })
         }
-        links("duplicate", listOfNotNull(read.duplicateOf))
-        links("parent", listOfNotNull(read.parent))
-        links("children", read.children, "  ${row.children.first}/${row.children.second}")
-        links("blocked", read.blockedBy)
-        links("blocking", read.blocking)
-        links("related", read.related)
+        if (can.edit) content.add(row(textLink(message("issue.relate"), Help(message("help.issue.relate")), AllIcons.General.Add) { showMenu(content, page.relations.items(read)) }))
         section(message("page.side.development"), null, row.pulls.map(::pull), message("issue.side.no.pulls"))
         read.subscription?.let { state ->
             section(message("issue.side.notifications"), gear(message("issue.side.notifications"), Help(message("help.issue.edit.notifications"),

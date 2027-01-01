@@ -85,6 +85,7 @@ hecha y el plugin salga al Marketplace (P40).
 | Buscar *issues*: todos los filtros de GitHub con autocompletado, orden, grupos y vistas propias                                                           | `0.24.0`                |
 | Crear *issues* y cambiar todo lo de su página; borrar, ocultar y fijar comentarios; aviso si otra persona cambió el texto                                  | `0.25.0`                |
 | De un *issue* a su pila: empezarlo, qué lo cierra al publicar, qué pasa al fusionar o cerrar, y avisos de lo que hacen otros                              | `0.26.0`                |
+| Relaciones entre *issues*, una pila desde los sub-issues y ordenar las casillas                                                                           | `0.27.0`                |
 
 ---
 

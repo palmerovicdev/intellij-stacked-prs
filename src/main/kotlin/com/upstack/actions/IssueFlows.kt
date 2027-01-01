@@ -9,13 +9,14 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhReads
 import com.upstack.gh.GitCommands
-import com.upstack.stack.GitHubRepo
 import com.upstack.gh.IssueChange
 import com.upstack.gh.IssueCommands
 import com.upstack.gh.Tool
 import com.upstack.stack.CloseWith
 import com.upstack.stack.Fate
 import com.upstack.stack.GhCall
+import com.upstack.stack.GitHubRepo
+import com.upstack.stack.Issue
 import com.upstack.stack.IssueCategory
 import com.upstack.stack.IssueLink
 import com.upstack.stack.IssueMemory
@@ -26,6 +27,7 @@ import com.upstack.stack.KnownIssues
 import com.upstack.stack.Named
 import com.upstack.stack.Operation
 import com.upstack.stack.PublishedLayer
+import com.upstack.stack.References
 import com.upstack.stack.Rewrite
 import com.upstack.stack.StackService
 import com.upstack.stack.StackState
@@ -37,6 +39,7 @@ import com.upstack.stack.WriteOutcome
 import com.upstack.ui.GitHubLinks
 import com.upstack.ui.Help
 import com.upstack.ui.IssueProperties
+import com.upstack.ui.StackOfDialog
 import com.upstack.ui.StackToolWindow
 import com.upstack.ui.StartWorkDialog
 import git4idea.repo.GitRepository
@@ -129,6 +132,38 @@ internal class IssueFlows(private val project: Project) {
             },
         )
         if (dialog.leaves == null) service.execute(operation) else StackFlows.fromTrunk(project, repository, dialog.leaves!!, operation)
+    }
+
+    fun stackHelp(off: String?): Help = Help(message("help.issue.stack.of"), listOf("gh stack init BRANCH…"), off)
+
+    /** A stack with a layer for each sub-issue of [issue], which are chosen and put in order. */
+    fun stackOf(subject: Subject, issue: Issue) {
+        val title = message("op.issue.stack", issue.row.number.toString())
+        val repository = repositoryOf(subject) ?: return Notifier.warning(project, title, message("issue.start.nowhere", subject.github.cliName))
+        val leave = StackFlows.leaveLayerFor(service.state.value.takeIf { service.repository() == repository }, repository.currentBranchName)
+        val dialog = StackOfDialog(project, issue, repository, leave)
+        dialog.show()
+        if (!dialog.isOK) return
+        val layers = dialog.layers.map { it.link to it.branch }
+        val plan = dialog.plan
+        val operation = Operation(
+            title = title, calls = plan.calls, repository = repository, cleanup = plan.cleanup,
+            successMessage = message("op.issue.stack.done", layers.size, issue.row.number.toString()),
+            onSuccess = {
+                val root = repository.root.path
+                for ((link, branch) in layers) {
+                    started.start(root, link.url, link.title, branch)
+                    if (dialog.closesBox.isSelected) started.closeWith(root, link.url, CloseWith.LAYER)
+                    // All of them are for the one they are part of, which stays open.
+                    started.start(root, issue.row.url, issue.row.title, branch)
+                }
+                if (service.repository() != repository) withContext(Dispatchers.EDT) { service.selectRepository(repository) }
+                if (dialog.assignBox.isSelected) for ((link, branch) in layers) References.parse(link.url)?.let { of ->
+                    tell(Subject(link.url, link.number, of.repo), title, message("issue.start.refused", branch, message("issue.start.assign")), IssueCommands.edit(link.url, IssueChange(addPeople = listOf("@me"))))
+                }
+            },
+        )
+        if (leave == null) service.execute(operation) else StackFlows.fromTrunk(project, repository, leave, operation)
     }
 
     /** Writes [args] on GitHub after something else. If it is refused, [refused] says what stays as it was. */

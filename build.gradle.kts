@@ -103,6 +103,13 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.27.0 &mdash; How issues relate</h3>
+            <ul>
+              <li><b>Parent, sub-issues, blocked by, blocking and related:</b> tie and untie them beside the page of an issue, also across repositories. What GitHub would refuse, as a circle, is said before asking; and moving an issue that is part of another one asks first.</li>
+              <li><b>Sub-issues:</b> write a new one from its parent, add one that exists, change their order or take them out.</li>
+              <li><b>A stack from the sub-issues:</b> a layer for each one, in the order you choose, and each layer closes its own.</li>
+              <li><b>Arrange the checks of a description:</b> add, move and delete them with what is under them, or make an issue or a sub-issue of one.</li>
+            </ul>
             <h3>0.26.0 &mdash; From an issue to its stack, and back</h3>
             <ul>
               <li><b>Start Work&hellip;</b> makes the branch of an issue: a layer over your stack, a new stack or a loose branch, with its name proposed. The issue can go to <i>In progress</i> and be yours. <i>New Stack</i> and <i>Add Layer</i> can be for an issue too.</li>

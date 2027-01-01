@@ -142,7 +142,12 @@ cualquier momento.
   cierran, a cuál pertenece, sus sub-issues, qué lo bloquea y a cuáles bloquea. Se comenta, se cita, se edita, se cierra
   (como hecho, como no previsto o como duplicado de otro) y se reabre. El engranaje de cada propiedad la cambia ahí mismo; solo se
   escribe la diferencia, se ve al momento y vuelve atrás si GitHub no la acepta. Un estado de los que cierran cierra el *issue*.
-  Las relaciones todavía se cambian en GitHub.
+  El engranaje de *Part of*, *Sub-issues*, *Blocked by*, *Blocks* y *Related* añade otro, y *⋮* en cada uno lo saca o cambia su
+  orden. *Relate to Another Issue…* tiene todas juntas. Antes de atar un padre o un sub-issue se lee de qué es parte cada uno.
+- ***Stack from Its Sub-Issues…*** está en el engranaje de *Sub-issues*. Propone una capa por cada sub-issue abierto; se quitan, se
+  renombran y se ordenan (la de abajo entra primero). Cada capa queda para su *issue* y todas para el padre: *Publish* lo escribe.
+- ***Arrange the Checks…*** (✓ junto al lápiz de la descripción) lista las casillas: cada una se sube, se baja, se borra, tiene otra
+  debajo o se convierte en un *issue*. La descripción se vuelve a leer antes de cambiarla; si esa casilla ya no está, se avisa.
 - ***Work*** junta lo que hay para un *issue*: los PRs que lo cierran o lo nombran, las ramas enlazadas en GitHub, las que se
   empezaron aquí para él y las que llevan su número en el nombre (*by its name*). Las de una pila van juntas, con cuál lo cierra.
   *It Is for This Issue* y *It Is Not for This Issue* lo corrigen; solo lo sabe este ordenador.
@@ -307,6 +312,10 @@ labels, `stack-final` y *Check Out Stack Locally* (`gh stack checkout <url>`).
 | Lo que dicen de un *issue* los PRs que ya existen | `gh api graphql …` (lee sus descripciones) y `gh pr edit <url> --body …` en los que cambian |
 | Enlazar y desenlazar un *issue* de un PR | `gh api graphql --hostname <host> -f id=<issue> -f pull=<pr> -f query=…` con `addCloseIssueReferences` o `removeCloseIssueReferences`; `gh pr edit <url> --body …` si lo dice la descripción |
 | Novedades de tus *issues* | `gh api graphql --hostname <host> -f search='repo:OWNER/REPO is:issue involves:@me …' …` (solo lee, cada dos minutos) |
+| Relaciones de un *issue* | `gh issue edit <url> --parent …`, `--remove-parent`, `--add-sub-issue …`, `--remove-sub-issue …`, `--add-blocked-by …`, `--add-blocking …` y sus `--remove-…`; `gh api graphql …` con `addRelatesTo`, `removeRelatesTo` o `reprioritizeSubIssue` (el orden) |
+| Un sub-issue nuevo | `gh issue create … --parent <url>` |
+| Una pila desde los sub-issues | `gh stack init <rama>… [--base <base>]` y `gh issue edit <url> --add-assignee @me` en cada uno |
+| Ordenar las casillas | `gh api graphql …` (lee el texto) y `gh issue edit <url> --body …` |
 | Cerrar como duplicado | `gh issue close <url> --duplicate-of <url>` |
 | Estado, campos y avisos de un *issue*; fijar un comentario; quitar un duplicado | `gh api graphql --hostname <host> -f id=<issue> … -f query=…` con `setIssueStatus`, `setIssueFieldValue`, `updateSubscription`, `pinIssueComment` o `unmarkIssueAsDuplicate` |
 | Borrar u ocultar un comentario | `gh api graphql --hostname <host> -f id=<comentario> -f query=…` con `deleteIssueComment`, `deletePullRequestReviewComment`, `minimizeComment` o `unminimizeComment` |

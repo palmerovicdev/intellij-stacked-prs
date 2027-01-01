@@ -52,3 +52,30 @@ class TasksTest {
         assertFalse("without ticking, they are only text", "task:" in ReviewMarkdown.html(body))
     }
 }
+
+class TaskEditsTest {
+    private val body = "Do:\n\n- [ ] one\n  more of it\n  - [ ] in one\n- [x] two\n- three"
+    private fun task(text: String) = Tasks.of(body).single { it.text == text }
+    private fun now(text: String, how: TaskChange) = TaskEdits.change(body, task(text), how)
+
+    @org.junit.Test
+    fun `a check moves with what is under it`() {
+        val expected = "Do:\n\n- [x] two\n- [ ] one\n  more of it\n  - [ ] in one\n- three"
+        org.junit.Assert.assertEquals(expected, now("one", TaskChange.Down))
+        org.junit.Assert.assertEquals(expected, now("two", TaskChange.Up))
+        org.junit.Assert.assertNull(now("one", TaskChange.Up))
+        org.junit.Assert.assertNull("it is the only one in there", now("in one", TaskChange.Down))
+        org.junit.Assert.assertEquals("Do:\n\n- [ ] one\n  more of it\n  - [ ] in one\n- three\n- [x] two", now("two", TaskChange.Down))
+        org.junit.Assert.assertEquals("Do:\n\n- [x] two\n- three", now("one", TaskChange.Remove))
+        org.junit.Assert.assertEquals("Do:\n\n- [ ] one\n  more of it\n  - [ ] in one\n- [ ] a b\n- [x] two\n- three", now("one", TaskChange.Add("a\nb")))
+        org.junit.Assert.assertEquals("Do:\n\n- [ ] one\n  more of it\n  - [ ] in one\n- [x] #7\n- three", now("two", TaskChange.Say("#7")))
+        org.junit.Assert.assertNull("somebody changed it", TaskEdits.change(body.replace("two", "tow"), task("two"), TaskChange.Remove))
+    }
+
+    @org.junit.Test
+    fun `a new check goes after the last one or at the end`() {
+        org.junit.Assert.assertEquals("A\r\n\r\n- [ ] one\r\n- [ ] two\r\n", TaskEdits.append("A\r\n\r\n- [ ] one\r\n", "two"))
+        org.junit.Assert.assertEquals("Text.\n\n- [ ] two", TaskEdits.append("Text.\n", "two"))
+        org.junit.Assert.assertEquals("- [ ] two", TaskEdits.append("", "two"))
+    }
+}

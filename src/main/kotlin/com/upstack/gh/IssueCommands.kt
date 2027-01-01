@@ -4,10 +4,12 @@ import com.upstack.stack.FieldKind
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.Issue
 import com.upstack.stack.IssueDraft
+import com.upstack.stack.IssueField
 import com.upstack.stack.IssueRow
 import com.upstack.stack.PrLabel
 import com.upstack.stack.PrLink
 import com.upstack.stack.Reference
+import com.upstack.stack.Relation
 
 /** Why an issue is closed, as `gh issue close` takes it. */
 enum class CloseReason(val flag: String) { COMPLETED("completed"), NOT_PLANNED("not planned") }
@@ -166,6 +168,8 @@ object IssueCommands {
     fun edit(url: String, title: String, body: String?): List<String> =
         listOf("issue", "edit", url, "--title", title) + if (body == null) emptyList() else listOf("--body", body)
 
+    fun editBody(url: String, body: String): List<String> = listOf("issue", "edit", url, "--body", body)
+
     /** The same [change] in all of [urls], of one repository. gh says which ones GitHub refused, and changes the rest. */
     fun edit(urls: List<String>, change: IssueChange): List<String> = listOf("issue", "edit") + urls + change.flags
     fun edit(url: String, change: IssueChange): List<String> = edit(listOf(url), change)
@@ -190,6 +194,34 @@ object IssueCommands {
     /** Ties the issue [id] to the pull request [pull], which closes it when it gets in, or unties it. Its description stays as it is. */
     fun tie(repo: GitHubRepo, id: String, pull: String, add: Boolean): List<String> = write(repo, listOf("id" to id, "pull" to pull),
         "mutation(\$id: ID!, \$pull: ID!) { ${if (add) "add" else "remove"}CloseIssueReferences(input: {issueId: \$id, pullRequestIds: [\$pull]}) { clientMutationId } }")
+
+    /** What each of [asked] is part of, as `r0`, `r1`…: its parent, the one of that, up to the first. Only reads. */
+    fun chains(host: String, asked: List<Reference>): List<String> {
+        // GitHub takes eight levels.
+        val parents = (1..8).fold("") { inner, _ -> "parent { $LINK $inner} " }
+        val fields = asked.withIndex().flatMap { (at, one) -> listOf("-f", "o$at=${one.repo.owner}", "-f", "n$at=${one.repo.name}") }
+        val variables = asked.indices.joinToString(", ") { "\$o$it: String!, \$n$it: String!" }
+        val all = asked.withIndex().joinToString("") { (at, one) -> "r$at: repository(owner: \$o$at, name: \$n$at) { issue(number: ${one.number}) { $parents} } " }
+        return listOf("api", "graphql", "--hostname", host) + fields + listOf("-f", "query=query($variables) { $all}")
+    }
+
+    /** Ties the issue ([id], [url]) to another one, which is [relation] to it, or unties them. [moves]: that one is part of another issue now. */
+    fun relate(repo: GitHubRepo, id: String, url: String, relation: Relation, other: String, otherUrl: String, add: Boolean, moves: Boolean): List<String> {
+        fun edit(url: String, flag: String, vararg value: String) = listOf("issue", "edit", url, flag) + value
+        return when (relation) {
+            Relation.PARENT -> if (add) edit(url, "--parent", otherUrl) else edit(url, "--remove-parent")
+            // Only this way it leaves the one it is in.
+            Relation.CHILD -> if (add && moves) edit(otherUrl, "--parent", url) else edit(url, if (add) "--add-sub-issue" else "--remove-sub-issue", otherUrl)
+            Relation.BLOCKED_BY -> edit(url, if (add) "--add-blocked-by" else "--remove-blocked-by", otherUrl)
+            Relation.BLOCKING -> edit(url, if (add) "--add-blocking" else "--remove-blocking", otherUrl)
+            Relation.RELATED -> write(repo, listOf("id" to id, "other" to other),
+                "mutation(\$id: ID!, \$other: ID!) { ${if (add) "add" else "remove"}RelatesTo(input: {issueId: \$id, relatedIssueId: \$other}) { clientMutationId } }")
+        }
+    }
+
+    /** Puts the sub-issue [child] of [id] right after [other], or before it. */
+    fun reorder(repo: GitHubRepo, id: String, child: String, other: String, after: Boolean): List<String> = write(repo, listOf("id" to id, "child" to child, "other" to other),
+        "mutation(\$id: ID!, \$child: ID!, \$other: ID!) { reprioritizeSubIssue(input: {issueId: \$id, subIssueId: \$child, ${if (after) "afterId" else "beforeId"}: \$other}) { clientMutationId } }")
 
     /** A branch on GitHub, tied to the issue, and here, where it is checked out. */
     fun develop(url: String, branch: String, base: String?): List<String> =
@@ -243,7 +275,8 @@ object IssueCommands {
     /** A new issue. It prints its address. */
     fun create(repo: GitHubRepo, draft: IssueDraft): List<String> = listOf("issue", "create", "--repo", repo.cliName, "--title", draft.title.trim(), "--body", draft.body) +
         draft.labels.flatMap { listOf("--label", it) } + draft.people.flatMap { listOf("--assignee", IssueChange.person(it)) } +
-        (if (draft.milestone == null) emptyList() else listOf("--milestone", draft.milestone)) + if (draft.type == null) emptyList() else listOf("--type", draft.type)
+        (if (draft.milestone == null) emptyList() else listOf("--milestone", draft.milestone)) + (if (draft.type == null) emptyList() else listOf("--type", draft.type)) +
+        if (draft.parent == null) emptyList() else listOf("--parent", draft.parent)
 
     private fun write(repo: GitHubRepo, fields: List<Pair<String, String>>, text: String): List<String> =
         listOf("api", "graphql", "--hostname", repo.host) + fields.flatMap { (name, value) -> listOf("-f", "$name=$value") } + listOf("-f", "query=$text")

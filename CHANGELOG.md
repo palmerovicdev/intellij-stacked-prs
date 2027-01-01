@@ -3,6 +3,16 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.27.0 — Las relaciones entre *issues*
+
+- **Padre, sub-issues, bloqueos y relacionados** se ponen y se quitan al lado de la página de un *issue*, también con *issues* de
+  otros repositorios. Lo que GitHub no aceptaría (que uno sea parte de sí mismo, que dos se esperen entre sí) se dice antes de
+  pedirlo; y si un *issue* ya es parte de otro, se pregunta antes de moverlo.
+- **Sub-issues**: crear uno nuevo desde su padre, añadir uno que existe, cambiar su orden y sacarlo.
+- **Una pila desde los sub-issues**: una capa para cada uno, en el orden que elijas, y cada capa cierra el suyo.
+- **Ordenar las casillas de una descripción**: añadir, subir, bajar y borrar, con lo que tienen debajo. Una casilla se convierte en un
+  *issue* o en un sub-issue, y desde entonces dice su número.
+
 ## 0.26.0 — De un *issue* a su pila, y vuelta
 
 - **Start Work…** crea la rama de un *issue*: una capa sobre tu pila, una pila nueva o una rama suelta, con su nombre ya propuesto.

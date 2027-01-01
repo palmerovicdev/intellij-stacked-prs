@@ -25,6 +25,7 @@ import com.upstack.stack.IssueState
 import com.upstack.stack.IssueStatus
 import com.upstack.stack.PrTemplate
 import com.upstack.stack.Reference
+import com.upstack.stack.Relation
 import com.upstack.stack.StackState
 import com.upstack.stack.StartedIssues
 import com.upstack.ui.AddLayerDialog
@@ -230,6 +231,71 @@ class IssueWorkFlowTest : FlowTestCase() {
         waitUntil({ "all is written: ${gh.writes()}" }) { gh.writes() == calls }
         assertEquals("its branch is not on GitHub: it stays, and is still for the issue", listOf("feat/b"), started.of(root).single().branches)
         awaitIdle()
+        awaitQuiet()
+    }
+
+    // ---------------------------------------------------------------- what it is to others
+
+    private fun other(number: Int) = IssueLink(number, "Other $number", "https://github.com/acme/shop/issues/$number", null, IssueState(true, null, null, null), "I_$number")
+    private fun chain(own: Int?, others: Int?): String {
+        fun parent(number: Int?) = if (number == null) "null" else """{"id":"I_$number","number":$number,"title":"Parent $number","url":"https://github.com/acme/shop/issues/$number","state":"OPEN","parent":null}"""
+        return """{"data":{"r0":{"issue":{"parent":${parent(own)}}},"r1":{"issue":{"parent":${parent(others)}}}}}"""
+    }
+
+    fun `test a relation is refused when it would be a circle, and moving one is asked`() {
+        gh.respond(IssueCommands.issue(github, 7), stdout = IssueSamples.issue())
+        gh.respond(IssueCommands.references("github.com", listOf(Reference(github, 5))), stdout = IssueSamples.name(5, "Slow API"))
+        gh.respond(IssueCommands.chains("github.com", listOf(Reference(github, 7), Reference(github, 30))), stdout = chain(null, 7))
+        gh.respond(IssueCommands.chains("github.com", listOf(Reference(github, 7), Reference(github, 31))), stdout = chain(null, 40))
+        val page = page()
+        fun take(relation: Relation, number: Int) = onEdt { page.choose("relations") { page.relations.take(relation, other(number), it) } }
+        take(Relation.PARENT, 30)
+        waitUntil({ "it says why: ${onEdt { page.problem }}" }) { onEdt { page.problem } == message("issue.relate.circle", "30", "7") }
+        assertEquals(emptyList<Any>(), gh.writes())
+        val move = IssueCommands.relate(github, "I_7", IssueSamples.URL, Relation.CHILD, "I_31", other(31).url, add = true, moves = true)
+        val rule = gh.respond(move, hold = true)
+        answerMessages(com.intellij.openapi.ui.Messages.OK)
+        take(Relation.CHILD, 31)
+        waitUntil("it is seen at once") { onEdt { "#31 Other 31" in texts(page) } }
+        rule.release()
+        waitUntil({ "it is written: ${gh.writes()}" }) { gh.writes() == listOf(move) }
+        awaitQuiet()
+    }
+
+    fun `test a check of the description moves, and nothing is lost`() {
+        gh.respond(IssueCommands.issue(github, 7), stdout = IssueSamples.issue())
+        gh.respond(IssueCommands.references("github.com", listOf(Reference(github, 5))), stdout = IssueSamples.name(5, "Slow API"))
+        fun text(body: String) = """{"data":{"node":{"title":"Prices are slow","body":"$body"}}}"""
+        gh.respond(GhCommands.textOf(github, "I_7"), stdout = text("New words\\n\\n- [ ] one\\n- [x] two"), times = 1)
+        gh.respond(GhCommands.textOf(github, "I_7"), stdout = text("All was deleted"))
+        val edit = IssueCommands.editBody(IssueSamples.URL, "New words\n\n- [x] two\n- [ ] one")
+        gh.respond(edit)
+        val page = page()
+        val task = com.upstack.stack.Tasks.of("- [ ] one\n- [x] two").first()
+        onEdt { page.relations.apply(task, com.upstack.stack.TaskChange.Down) }
+        waitUntil({ "it is written: ${gh.writes()}" }) { gh.writes() == listOf(edit) }
+        awaitQuiet()
+        onEdt { page.relations.apply(task, com.upstack.stack.TaskChange.Down) }
+        waitUntil("it says that it is not there") { onEdt { page.problem } == message("issue.check.gone") }
+        assertEquals(listOf(edit), gh.writes())
+        awaitQuiet()
+    }
+
+    fun `test a stack is made of the sub-issues, in the order that is chosen`() {
+        val children = """{"nodes":[${listOf(8 to "Cache", 9 to "Prices").joinToString(",") { (number, title) ->
+            """{"id":"I_$number","number":$number,"title":"$title","url":"https://github.com/acme/shop/issues/$number","state":"OPEN"}""" }}]}"""
+        val issue7 = requireNotNull(com.upstack.stack.Issue.parse(IssueSamples.issue().replace(Regex(""""subIssues":\{"nodes":\[.*]}"""), """"subIssues":$children""")))
+        val init = listOf("stack", "init", "feat/prices-9", "feat/cache-8")
+        val mine = listOf(9, 8).map { IssueCommands.edit("https://github.com/acme/shop/issues/$it", IssueChange(addPeople = listOf("@me"))) }
+        (listOf(init) + mine).forEach { gh.respond(it) }
+        inDialog<com.upstack.ui.StackOfDialog> { dialog ->
+            dialog.move(dialog.layers.first(), up = true)
+            assertNull(dialog.doValidate()?.message, dialog.doValidate())
+        }
+        onEdt { IssueFlows(project).stackOf(issue, issue7) }
+        waitUntil({ "all is written: ${gh.writes()}; ${describeNotifications()}" }) { gh.writes() == listOf(init) + mine }
+        assertEquals(mapOf(7 to listOf("feat/prices-9", "feat/cache-8"), 8 to listOf("feat/cache-8"), 9 to listOf("feat/prices-9")),
+            started.of(root).associate { it.reference!!.number to it.branches })
         awaitQuiet()
     }
 

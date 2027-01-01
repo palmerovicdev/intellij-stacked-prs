@@ -519,6 +519,19 @@ def _():
         dialog("40-start-work", "Start Work on #470", d, right, H - dh * d - 28 - 44)
 
 
+# 20 --------------------------------------------------------------- one to another
+@slide("20-relate-issues", glow=(ORANGE, BLUE))
+def _():
+    x, y, w, h = island(name="issue-page")
+    s = min((H - 2 * 40) / h, 560 / w)
+    dw, dh = size("41-stack-of")
+    right = M + w * s + 40
+    d = min(1.0, (W - M - right) / dw, (H - 330) / (dh + 28))
+    return header_side("One big issue,<br>a whole stack", "Parents, sub-issues and what blocks what, beside the page. Each sub-issue can be a layer that closes it.", right, W - M - right, 84) + \
+        shot("34-issue-page", x, y, w, h, s=s, left=M, top=(H - h * s) / 2) + \
+        dialog("41-stack-of", "Stack from #470", d, right, H - dh * d - 28 - 44)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])
     for name, kw, fn in SLIDES:

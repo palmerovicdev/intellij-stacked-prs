@@ -325,7 +325,7 @@ Thread.start("upstack-shots") {
             pause(600)
         }
 
-        def method = { Object o, String name -> def m = (o.getClass().methods + o.getClass().declaredMethods).find { it.name.startsWith(name) }; m.accessible = true; m }
+        def method = { Object o, String name -> def theirs = (o.getClass().methods + o.getClass().declaredMethods).toList(); def m = theirs.find { it.name == name } ?: theirs.find { it.name.startsWith(name) }; m.accessible = true; m }
         def fn = java.lang.reflect.Proxy.newProxyInstance(CL, [cls("kotlin.jvm.functions.Function0")] as Class[], { p, m, a -> null } as java.lang.reflect.InvocationHandler)
         def targetOf = { Object pr ->
             def targets = cls("com.upstack.actions.PrTarget").getField("Companion").get(null)
@@ -673,15 +673,22 @@ Thread.start("upstack-shots") {
                 shot("40-start-work", starting)
                 closeDialog(starting)
             }
+            later { def m = workFlows.getClass().declaredMethods.find { it.name == "stackOf" }; m.accessible = true; m.invoke(workFlows, field(shownPage, "target"), field(shownPage, "issue")) }
+            def stacking = dialogTitled("Stack from #470")
+            if (stacking != null) {
+                pause(1500)
+                shot("41-stack-of", stacking)
+                closeDialog(stacking)
+            }
             edt { field(shownPage, "tabs").selectedIndex = 2 }
             pause(800)
             shot("35-issue-activity", frame)
             edt { field(shownPage, "tabs").selectedIndex = 0 }
             // A new one, with its text and its properties.
-            def drafts = cls("com.upstack.stack.IssueDraft").declaredConstructors.find { it.parameterCount == 6 }
+            def drafts = cls("com.upstack.stack.IssueDraft").declaredConstructors.find { it.parameterCount == 7 }
             drafts.accessible = true
             def draft = drafts.newInstance("Say the rate a refund used", "Support cannot tell which rate was applied when a customer asks.\n\n- [ ] Show it in the refund dialog\n- [ ] Keep it in the audit log\n\nFollows #470.",
-                ["payments"], ["sam-rivera"], null, "Feature")
+                ["payments"], ["sam-rivera"], null, "Feature", null)
             def news = cls("com.upstack.ui.NewIssue").getField("INSTANCE").get(null)
             def repository = edt { method(issuesPanel, "github").invoke(issuesPanel) }
             later { def m = news.getClass().declaredMethods.find { it.name == "open" && it.parameterCount == 5 }; m.accessible = true; m.invoke(news, project, repository, draft, false, null) }

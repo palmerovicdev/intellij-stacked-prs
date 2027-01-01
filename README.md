@@ -119,6 +119,8 @@ is approved, why did the rebase stop.
   its branches and pull requests, and which one closes it.
 - **Publish** writes what closes each issue: the whole stack, one layer or nothing. **Merge** says which ones close, and offers to
   close the ones GitHub left open.
+- **Parent, sub-issues, blocked by, blocking and related** are tied beside the page, also across repositories. **Stack from Its
+  Sub-Issues…** makes a layer for each one, and a check of the description can become an issue.
 - **News of your issues**: answers, mentions, assignments and what no longer blocks one, while you use the IDE.
 - **Tick the checks where you read them**, in issues and pull requests. The text is read again right before and only that check
   changes, so nobody's edit is lost.
@@ -131,6 +133,8 @@ is approved, why did the rebase stop.
 ![The page of issue #470 with its status, assignees, labels and type, each with the button that changes it; next to it, the New Issue window with a title, a text with two checks, its assignee, label and type, and the gh issue create command](docs/marketplace/18-write-and-organize.png)
 
 ![The Work tab of issue #470 with its two pull requests, which are layers of one stack, and which one closes it when it is merged; next to it, the Start Work window with a new layer, the proposed name of its branch, and the gh stack add command](docs/marketplace/19-from-issue-to-stack.png)
+
+![The page of issue #470 with its sub-issues, the issue it blocks and the button to relate it to another one; next to it, the window that makes a stack from its sub-issues, with a layer for each one, its branch and the buttons that move it](docs/marketplace/20-relate-issues.png)
 
 ### Start a stack, add layers
 

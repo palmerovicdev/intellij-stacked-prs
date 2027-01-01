@@ -113,7 +113,8 @@ internal class NewIssueDialog(
     internal val problem: String? get() = banner.text
 
     init {
-        title = message("issue.new.title", repo.cliName)
+        val parent = draft.parent?.let(References::parse)
+        title = if (parent == null) message("issue.new.title", repo.cliName) else message("issue.new.child", parent.number.toString())
         isModal = false
         setOKButtonText(message("issue.new.ok"))
         cancelAction.putValue(Action.SHORT_DESCRIPTION, Help(message(if (keeps) "help.issue.new.cancel" else "help.issue.new.cancel.lost")).html)

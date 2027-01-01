@@ -31,7 +31,7 @@ internal class IssueWorkTab(private val page: IssueDetailPanel, private val flow
 
     /** What has to get in before. */
     private fun waits(issue: IssueLink): JComponent = WrapRow(*listOfNotNull<JComponent>(
-        textLabel(message("issue.side.blocked"), AllIcons.General.Warning), issueLink(issue, with(page.target.github) { "$owner/$name" }),
+        textLabel(message("issue.side.blocked.by"), AllIcons.General.Warning), issueLink(issue, with(page.target.github) { "$owner/$name" }),
         *issue.pulls.map { number ->
             pageLink(message("issue.work.waits", number.toString()), issue.url.substringBefore("/issues/") + "/pull/$number")
         }.toTypedArray(),
