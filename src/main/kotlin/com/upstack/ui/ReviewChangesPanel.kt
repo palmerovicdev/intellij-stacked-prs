@@ -30,7 +30,7 @@ import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.StackFlows
-import com.upstack.gh.GhCli
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
@@ -88,7 +88,7 @@ internal class ReviewChangesPanel(
     private val memory = PullRequestMemory.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
     private val runGh: suspend (List<String>) -> GhResult = { args ->
-        withContext(Dispatchers.IO) { GhCli.run(StackFlows.workDirFor(service, target), args) }
+        GhReads.getInstance(project).read(StackFlows.workDirFor(service, target), args)
     }
 
     private val model = CollectionListModel<ReviewFile>()

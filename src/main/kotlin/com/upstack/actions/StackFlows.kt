@@ -10,6 +10,7 @@ import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCli
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhExit
@@ -21,6 +22,7 @@ import com.upstack.stack.MergePlans
 import com.upstack.stack.MergeTargets
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.NumberCheck
+import com.upstack.stack.PullRequestMemory
 import com.upstack.ui.MergeStackDialog
 import com.upstack.ui.mergeBlockText
 import com.upstack.gh.GhResult
@@ -1125,7 +1127,7 @@ internal object StackFlows {
     /** Los checks del PR. Solo lee: no pasa por [StackService.execute], que es para escrituras. */
     suspend fun readChecks(project: Project, target: PrTarget): ChecksRead {
         val result = try {
-            GhCli.run(workDirFor(StackService.getInstance(project), target), checksCommand(target))
+            GhReads.getInstance(project).read(workDirFor(StackService.getInstance(project), target), checksCommand(target))
         } catch (_: GhNotFoundException) {
             return ChecksRead.Failed(message("state.gh.missing"))
         }
@@ -1138,11 +1140,15 @@ internal object StackFlows {
 
     /** Los jobs de [run] con sus pasos, su estado y sus horas (`gh run view --json jobs`). Solo lee. */
     suspend fun readRunJobs(project: Project, target: PrTarget, run: ActionsRun): GhResult =
-        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.runJobs(run))
+        GhReads.getInstance(project).read(workDirFor(StackService.getInstance(project), target), GhCommands.runJobs(run))
 
-    /** El log entero del job [job] de [run], sin repartir por pasos (lo hace JobLogs.split). Solo lee. */
-    suspend fun readJobLog(project: Project, target: PrTarget, run: ActionsRun, job: Long): GhResult =
-        GhCli.run(workDirFor(StackService.getInstance(project), target), GhCommands.jobLog(run, job))
+    /** El log entero del job [job] de [run], ya terminado, sin repartir por pasos (lo hace JobLogs.split). Solo lee, y una vez. */
+    suspend fun readJobLog(project: Project, target: PrTarget, run: ActionsRun, job: Long): GhResult {
+        val memory = PullRequestMemory.getInstance(project)
+        memory.log(run, job)?.let { return it }
+        return GhReads.getInstance(project).read(workDirFor(StackService.getInstance(project), target), GhCommands.jobLog(run, job))
+            .also { memory.keepLog(run, job, it) }
+    }
 
     /**
      * *Re-run*: los jobs que fallaron de la ejecucion de GitHub Actions de [check], como cualquier

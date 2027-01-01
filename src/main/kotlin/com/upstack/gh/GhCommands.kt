@@ -570,6 +570,23 @@ object GhCommands {
             listOf("-F", "line=$to", "-f", "side=$side", "-f", "body=$body")
     }
 
+    /**
+     * Little, but another answer when almost anything of the pull request changed. `updatedAt` alone is not enough: the
+     * checks, and what is said or resolved in the conversations of the code, leave it as it was.
+     */
+    fun pullRequestPulse(repo: GitHubRepo, number: Int): List<String> = listOf(
+        "api", "graphql", "--hostname", repo.host,
+        "-f", "owner=${repo.owner}", "-f", "name=${repo.name}", "-F", "number=$number", "-f", "query=$PULSE_QUERY",
+    )
+
+    private const val PULSE_QUERY =
+        "query(\$owner: String!, \$name: String!, \$number: Int!) { repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { " +
+            "updatedAt state isDraft baseRefName baseRefOid headRefOid changedFiles mergeable mergeStateStatus reviewDecision " +
+            "isInMergeQueue autoMergeRequest { enabledAt } comments { totalCount } reviews { totalCount } reviewRequests { totalCount } " +
+            "commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state contexts { totalCount " +
+            "checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } } " +
+            "reviewThreads(last: 100) { totalCount nodes { isResolved isOutdated comments(last: 1) { totalCount nodes { updatedAt } } } } } } }"
+
     /** The files whoever asks marked as viewed. */
     fun viewedFiles(repo: GitHubRepo, number: Int): List<String> = listOf(
         "api", "graphql", "--hostname", repo.host, "--paginate", "--slurp",

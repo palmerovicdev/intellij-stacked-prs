@@ -76,6 +76,7 @@ hecha y el plugin salga al Marketplace (P40).
 | Repetir un solo job y parar una ejecución; pilas que no se quedan sin seguir; gh-stack 0.3.0                                                              | `0.17.0`                |
 | La página de un PR abierta ya no frena el IDE, y al reabrirla se ve al momento lo último leído                                                            | `0.17.1`                |
 | Cambios, checks y conversaciones en pestañas de la página del PR; archivos vistos y comentarios en líneas                                                 | `0.18.0`                |
+| Menos esperas y menos peticiones a GitHub: pregunta corta, lecturas compartidas y nada en segundo plano                                                   | `0.19.0`                |
 
 ---
 

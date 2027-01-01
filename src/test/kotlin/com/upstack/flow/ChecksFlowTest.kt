@@ -431,6 +431,15 @@ class ChecksFlowTest : FlowTestCase() {
         assertFalse(texts(dialog), texts(dialog).contains(msg("checks.steps.reading")))
     }
 
+    fun `test the log of a job that ended is not read again by a refresh`() {
+        val dialog = openFailedStep()
+        onEdt { dialog.refresh() }
+        waitUntil("the checks are read again") { gh.calls().count { it == checks } == 2 }
+        waitUntil("the log is there again") { onEdt { dialog.isLoaded && dialog.logOf("Run tests") != null } }
+        awaitQuiet()
+        assertEquals(1, gh.calls().count { it == log9001 })
+    }
+
     fun `test a copy asked while the log is read still happens after a refresh`() {
         onEdt { CopyPasteManager.getInstance().setContents(java.awt.datatransfer.StringSelection("before")) }
         gh.respond(checks, stdout = Samples.CHECKS_FAILING)

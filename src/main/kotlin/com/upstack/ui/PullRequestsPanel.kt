@@ -35,6 +35,7 @@ import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.actions.StackFlows
 import com.upstack.gh.GhCli
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhNotFoundException
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.OpenPullRequest
@@ -119,7 +120,9 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private var loadedPages = 0
     private var lastRead = System.nanoTime()
     internal var periodicSecondMs = 1_000L
-    internal var periodicVisible: () -> Boolean = { isShowing }
+    internal var periodicVisible: () -> Boolean = { isShowing && ApplicationManager.getApplication().isActive }
+    /** How long a list is recent: coming back to it in that time asks nothing. */
+    internal var recentMs = 30_000L
     private val loadMoreButton = JButton(message("prs.load.more"), AllIcons.General.ArrowDown).apply {
         isVisible = false
         addActionListener { loadMore() }
@@ -257,7 +260,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         addHierarchyListener { event ->
             if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && isShowing) {
                 updateRepositories(refreshOnChange = false)
-                refresh()
+                comeBack()
             }
         }
         // A branch change (checkout from anywhere) moves the mark of the pull request that comes from it.
@@ -480,6 +483,15 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         fetch(repository, github, after = null)
     }
 
+    /** The tab is shown again: a list that is recent stays as it was, and an old one is read with every page it had. */
+    internal fun comeBack() {
+        val repository = service.repository()
+        val github = repository?.let(service::githubOf)
+        if (repository == null || github == null || loadedPages == 0 || repository.root.path != shownRoot || github != shownGithub) return refresh()
+        if (load?.isActive == true || System.nanoTime() - lastRead < TimeUnit.MILLISECONDS.toNanos(recentMs)) return
+        fetch(repository, github, after = null, pages = loadedPages)
+    }
+
     /** The next page of the same list, appended to the rows already shown. */
     private fun loadMore() {
         val after = nextCursor ?: return
@@ -520,7 +532,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                     var failure: OpenPullRequestRead.Failure? = null
                     do {
                         val page = OpenPullRequestReader.read(github, filter.states, PullRequestPage(cursor, pageSize)) { args ->
-                            GhCli.run(repository.root.toNioPath(), args)
+                            GhReads.getInstance(project).read(repository.root.toNioPath(), args)
                         }
                         if (page is OpenPullRequestRead.Failure) { failure = page; break }
                         page as OpenPullRequestRead.Success

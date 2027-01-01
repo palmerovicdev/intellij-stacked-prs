@@ -3,6 +3,7 @@ package com.upstack.stack
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
+import com.upstack.gh.GhResult
 import java.time.Instant
 
 /**
@@ -25,6 +26,7 @@ class PullRequestMemory {
     private val pages = Latest<Page>(PAGES)
     private val changes = Latest<ReviewSnapshot>(PAGES)
     private val files = Latest<String>(FILES)
+    private val logs = Latest<GhResult>(LOGS)
 
     @Synchronized
     fun page(url: String): Page? = pages[url]
@@ -47,6 +49,16 @@ class PullRequestMemory {
         if (text.length <= FILE_LENGTH) files[key(repo, commit, path)] = text
     }
 
+    /** The log of a job that ended, which never changes: running it again makes another job. */
+    @Synchronized
+    fun log(run: ActionsRun, job: Long): GhResult? = logs["${run.repo}/$job"]
+
+    @Synchronized
+    fun keepLog(run: ActionsRun, job: Long, log: GhResult) {
+        // An empty one may be that GitHub does not have it yet.
+        if (log.ok && log.stdout.isNotBlank() && log.stdout.length <= LOG_LENGTH) logs["${run.repo}/$job"] = log
+    }
+
     private fun key(repo: GitHubRepo, commit: String, path: String) = "${repo.host}/${repo.owner}/${repo.name}@$commit:$path"
 
     companion object {
@@ -54,6 +66,8 @@ class PullRequestMemory {
         const val PAGES = 30
         private const val FILES = 120
         private const val FILE_LENGTH = 300_000
+        private const val LOGS = 20
+        private const val LOG_LENGTH = 1_000_000
 
         fun getInstance(project: Project): PullRequestMemory = project.service()
     }

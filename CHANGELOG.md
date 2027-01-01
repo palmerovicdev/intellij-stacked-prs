@@ -3,6 +3,22 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.19.0 — Menos esperas y menos peticiones
+
+- **La página de un PR abierta pregunta mucho menos.** Cada 30 segundos hace una sola pregunta corta; si
+  nada cambió, no vuelve a leer lo demás. Cada cinco minutos lo lee entero de todos modos, por lo que esa
+  pregunta no ve (reacciones y comentarios reescritos).
+- **Nada se refresca solo si no lo miras**: ni con la pestaña oculta ni con la IDE sin el foco. Al volver,
+  se pone al día. Si la página de un PR no se puede leer, espera el doble cada vez, hasta cinco minutos.
+- **Como mucho cuatro lecturas a la vez** de las pantallas de PRs, y dos que piden lo mismo comparten una.
+  La que no contesta en 60 segundos se corta y lo dice.
+- **La lista de *Pull Requests* se queda como estaba** al ir a otra pestaña y volver: con lo que trajo
+  *Load more* y lo que tenías seleccionado.
+- **La pila y los datos de sus PRs se leen a la vez**, y al volver a un repositorio se ve la pila que
+  tenía mientras se lee de nuevo.
+- **El log de un job terminado se lee una sola vez**: no cambia.
+- **Las fotos de perfil se descargan una vez** para toda la IDE, y se guardan en disco una semana.
+
 ## 0.18.0 — La página de un PR, con sus cambios, checks y conversaciones
 
 - **Pestañas dentro de la página de un PR**, como en GitHub: *Overview*, *Changes*, *Checks* y

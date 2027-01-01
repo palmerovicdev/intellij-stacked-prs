@@ -309,6 +309,9 @@ class PullRequestOverviewReader(private val repo: GitHubRepo, private val number
     }
 }
 
+/** What [GhCommands.pullRequestPulse] says: two equal ones mean that nothing changed. null when it is not an answer. */
+internal fun pulseOf(text: String): String? = (parseJson(text) as? JsonObject)?.obj("data")?.obj("repository")?.obj("pullRequest")?.toString()
+
 private fun parseJson(text: String): JsonElement? = try { Json.parseToJsonElement(text) } catch (_: IllegalArgumentException) { null }
 
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject

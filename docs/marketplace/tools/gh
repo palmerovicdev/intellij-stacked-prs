@@ -260,6 +260,8 @@ if args[:2] == ["api", "graphql"]:
         entries = [{"position": i + 1, "pullRequest": node(*layer)} for i, layer in enumerate(layers)]
         stack = {"number": 485, "size": len(layers), "baseRefName": "main", "entries": {"nodes": entries}}
         done(json.dumps({"data": {"repository": {"pullRequest": {"stack": stack}}}}) + "\n")
+    if "checkRunCountsByState" in query:
+        done(json.dumps({"data": {"repository": {"pullRequest": {"updatedAt": "2026-10-20T09:00:00Z", "number": asked()}}}}) + "\n")
     if "latestOpinionatedReviews" in query:
         done(json.dumps(page_overview(asked())) + "\n")
     if "isRequired(pullRequestNumber" in query:

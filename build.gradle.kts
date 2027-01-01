@@ -103,6 +103,19 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.19.0 &mdash; Less waiting, and fewer requests</h3>
+            <ul>
+              <li>An open pull request page asks one short question every 30 seconds, and reads the rest only when
+                something changed (and every five minutes anyway).</li>
+              <li>Nothing refreshes on its own while you are not looking: neither a hidden tab nor an IDE without the focus.
+                It catches up when you come back.</li>
+              <li>At most four reads at once from the pull request screens, and two that ask for the same share one.</li>
+              <li>The pull request list stays as you left it, with what <b>Load more</b> brought and your selection.</li>
+              <li>The stack and the data of its pull requests are read at the same time. Going back to a repository shows the
+                stack it had while it is read again.</li>
+              <li>The log of a finished job is read only once. Profile pictures are downloaded once for the whole IDE and kept
+                for a week.</li>
+            </ul>
             <h3>0.18.0 &mdash; A pull request page with its changes, checks and conversations</h3>
             <ul>
               <li><b>Tabs in the page of a pull request</b>, as on GitHub: <b>Overview</b>, <b>Changes</b>, <b>Checks</b>

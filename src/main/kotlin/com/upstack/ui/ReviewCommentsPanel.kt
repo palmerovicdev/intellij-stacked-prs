@@ -34,7 +34,7 @@ import com.intellij.util.ui.UIUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.StackFlows
-import com.upstack.gh.GhCli
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
@@ -109,7 +109,7 @@ internal class ReviewCommentsPanel(
     private val service = StackService.getInstance(project)
     private val readCommand = GhCommands.reviewThreads(target.github, target.number)
     private val runGh: suspend (List<String>) -> GhResult = { args ->
-        withContext(Dispatchers.IO) { GhCli.run(StackFlows.workDirFor(service, target), args) }
+        GhReads.getInstance(project).read(StackFlows.workDirFor(service, target), args)
     }
 
     // The number as text: MessageFormat would group its digits (#1,459).

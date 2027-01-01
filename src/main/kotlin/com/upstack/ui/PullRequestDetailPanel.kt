@@ -5,12 +5,14 @@ import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.DataSink
 import com.intellij.openapi.actionSystem.UiDataProvider
+import com.intellij.openapi.application.ApplicationActivationListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.wm.IdeFrame
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.InlineBanner
 import com.intellij.ui.awt.RelativePoint
@@ -28,7 +30,7 @@ import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
 import com.upstack.actions.StackFlows
 import com.upstack.gh.CommentKind
-import com.upstack.gh.GhCli
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
@@ -52,6 +54,7 @@ import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreadRead
 import com.upstack.stack.ReviewThreadReader
 import com.upstack.stack.StackService
+import com.upstack.stack.pulseOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,11 +66,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Rectangle
 import java.awt.datatransfer.StringSelection
+import java.awt.event.HierarchyEvent
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import javax.swing.ButtonGroup
 import javax.swing.Icon
 import javax.swing.JButton
@@ -133,7 +139,7 @@ internal class PullRequestDetailPanel(
     private val service = StackService.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
     private val runGh: suspend (List<String>) -> GhResult = { args ->
-        withContext(Dispatchers.IO) { GhCli.run(StackFlows.workDirFor(service, openedWith), args) }
+        GhReads.getInstance(project).read(StackFlows.workDirFor(service, openedWith), args)
     }
     private val reader = PullRequestOverviewReader(openedWith.github, openedWith.number, runGh)
     private val avatars = AvatarCache(PageConversation.AVATAR) { repaint() }
@@ -154,6 +160,11 @@ internal class PullRequestDetailPanel(
     private var projects: List<PrLink>? = null
     private var projectsRead = false
     private var readAt: Instant? = null
+    /** What the short question said when everything was last read, and when that was. */
+    private var pulse: String? = null
+    private var wholeAt = 0L
+    private var triedAt = System.nanoTime()
+    private var failures = 0
     private val memory = PullRequestMemory.getInstance(project)
 
     private var loadJob: Job? = null
@@ -196,6 +207,8 @@ internal class PullRequestDetailPanel(
     private val views = HashMap<PageTab, PageView>()
 
     internal var now: () -> Instant = Instant::now
+    /** Somebody may be looking at it: its tab is shown and the IDE has the focus. Otherwise it is not read on its own. */
+    internal var watched: () -> Boolean = { isShowing && ApplicationManager.getApplication().isActive }
     internal val statusText: String get() = status.text
     internal val isLoaded: Boolean get() = page.isVisible
     internal val tab: PageTab get() = PageTab.entries[tabs.selectedIndex]
@@ -250,11 +263,25 @@ internal class PullRequestDetailPanel(
         reload(withProjects = true)
         scope.launch {
             while (true) {
-                delay(refreshMillis)
+                delay(wait())
                 // One that is still going is not started over: a slow answer would never arrive.
-                if (loadJob?.isActive != true) reload(quiet = true)
+                if (watched() && loadJob?.isActive != true) reload(quiet = true)
             }
         }
+        // Nobody looked at it meanwhile, so it was not read: now it is.
+        addHierarchyListener { event ->
+            if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) comeBack()
+        }
+        ApplicationManager.getApplication().messageBus.connect(this).subscribe(ApplicationActivationListener.TOPIC, object : ApplicationActivationListener {
+            override fun applicationActivated(ideFrame: IdeFrame) = comeBack()
+        })
+    }
+
+    /** After an error, twice as long each time, up to five minutes. */
+    private fun wait(): Long = (refreshMillis shl failures.coerceAtMost(5)).coerceAtMost(maxOf(refreshMillis, MOST_WAIT_MILLIS))
+
+    private fun comeBack() {
+        if (!disposed && watched() && loadJob?.isActive != true && System.nanoTime() - triedAt > TimeUnit.MILLISECONDS.toNanos(wait())) reload(quiet = true)
     }
 
     override fun uiDataSnapshot(sink: DataSink) { sink[PullRequestDataKeys.TARGET] = target }
@@ -352,7 +379,24 @@ internal class PullRequestDetailPanel(
         val version = ++generation
         loadJob?.cancel(null)
         if (!quiet) status.text = readAt?.let { message("page.again", clock(it)) } ?: message("page.loading")
+        triedAt = System.nanoTime()
         loadJob = scope.launch {
+            var asked: String? = null
+            if (quiet) {
+                // Before the rest: what changes while it is read is seen the next time.
+                asked = try { withTimeoutOrNull(timeoutMillis) { pulseOf(runGh(GhCommands.pullRequestPulse(openedWith.github, openedWith.number)).stdout) } }
+                catch (_: GhNotFoundException) { null }
+                if (version != generation) return@launch
+                // It does not see everything (reactions, a comment written again): every few minutes, whole anyway.
+                if (asked != null && asked == pulse && System.nanoTime() - wholeAt < TimeUnit.MILLISECONDS.toNanos(WHOLE_MILLIS)) {
+                    failures = 0
+                    readAt = now()
+                    overview?.let { memory.keep(pr.url, PullRequestMemory.Page(it, threads, checks, projects, projectsRead, now())) }
+                    status.text = message("page.updated", clock(now()))
+                    componentsOf(this@PullRequestDetailPanel).filterIsInstance<AgeLabel>().forEach { it.refresh(now()) }
+                    return@launch
+                }
+            }
             val github = openedWith.github
             val number = openedWith.number
             val problems = mutableListOf<String>()
@@ -389,6 +433,9 @@ internal class PullRequestDetailPanel(
             }
             if (version != generation) return@launch
             val time = now()
+            failures = if (problems.isEmpty()) 0 else failures + 1
+            pulse = asked.takeIf { problems.isEmpty() }
+            wholeAt = System.nanoTime()
             if (problems.isEmpty()) readAt = time
             overview?.let {
                 target = targetOf(openPullRequest(it))
@@ -774,6 +821,8 @@ internal class PullRequestDetailPanel(
     internal companion object {
         const val REFRESH_MILLIS = 30_000L
         const val TIMEOUT_MILLIS = 60_000L
+        private const val MOST_WAIT_MILLIS = 300_000L
+        private const val WHOLE_MILLIS = 300_000L
         private const val COMMENT = "comment"
         private const val FOLDED = "upstack.pull.request.page.folded."
         private const val REVIEW = "review"

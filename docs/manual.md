@@ -103,8 +103,9 @@ cualquier momento.
   Sus pestañas *Changes*, *Checks* y *Threads* tienen los cambios, los checks y las conversaciones
   de revisión; no leen nada hasta que se abren.
   Al cerrarla y volver a abrirla se ve al momento lo que tenía, mientras se lee de nuevo.
-  Cada pestaña abierta vuelve a leer GitHub cada 30 segundos y al pulsar *Refresh*; lo que se está
-  escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
+  Mientras se ve, pregunta a GitHub cada 30 segundos si cambió algo, y solo entonces lee lo demás (y
+  entera cada cinco minutos, o con *Refresh*). Oculta, o con la IDE sin el foco, no pregunta nada. Lo que
+  se está escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
   como enlaces, no se pueden subir archivos, y los proyectos y los issues enlazados se cambian en
   GitHub. Para ver los proyectos, `gh` necesita permiso: `gh auth refresh -s read:project`.
 - **La pila de un PR, como en GitHub**: un PR apilado enseña su posición (**1/4**, contando desde

@@ -66,8 +66,8 @@ is approved, why did the rebase stop.
   checks can be re-run from here: other apps (Vercel, CircleCI…) re-run their own checks, and
   the window says so instead of offering the button; for them it shows what the app published.
 - The data of every pull request in the stack comes in one GraphQL call, and it refreshes
-  when git changes: branch, commits or refs. While the **Stack** tab is on screen it also
-  refreshes on its own every 60 seconds (`gh stack view --json` and that GraphQL call), so
+  when git changes: branch, commits or refs. While the **Stack** tab is on screen and the
+  IDE has the focus, it also refreshes on its own every 60 seconds (`gh stack view --json` and that GraphQL call), so
   reviews, finished checks and changes made outside the IDE show up without pressing
   **Refresh**; never while a command runs. Set the interval in *Settings → Version Control →
   Upstack → Refresh the stack every*: 0 turns it off, otherwise at least 10 seconds.
@@ -89,8 +89,8 @@ is approved, why did the rebase stop.
 - Double-click a card to open the pull request in its own editor tab, laid out like its page on GitHub:
   what it still needs to merge, its checks, conversations and approvals, the description, every
   comment and review, and its reviewers, assignees, labels, projects and milestone. Comment,
-  reply, resolve, react, review or close it from there. While the tab is open it refreshes every
-  30 seconds, without touching what you are writing. **Details** folds its side column.
+  reply, resolve, react, review or close it from there. While you look at it, it asks
+  GitHub every 30 seconds whether anything changed, without touching what you are writing. **Details** folds its side column.
 
 ![The editor tab of pull request #482, Convert refunds to the currency of the order: Ready to merge, with the Merge pull request button, its three checks passed, one unresolved conversation and one approval, its description, and on the right its activity, reviewers, assignees and labels; next to it, a review conversation on exchange-rates.ts with its code, a reply and the Resolve button](docs/marketplace/12-a-pull-request-without-the-browser.png)
 
@@ -354,6 +354,7 @@ The full table, with *Delete Layer…* and *Rename Branch…*, is in the
 | `upstack.xml`, in the IDE settings | The path to `gh`, the final-layer label (name, color, description, and whether Merge Stack adds it first), what to do after a commit on a lower layer, how often the window refreshes, the pull request templates and whether the text of a pull request is edited in the dialog or in its Markdown file | No |
 | The project's `workspace.xml` | The repository and remote to use, and the last merge method | No |
 | The repository's git config | Your `git rerere` answer, in the same keys `gh stack` uses | No |
+| `upstack/avatars`, in the IDE system folder | The profile pictures of GitHub users, for a week | No |
 
 The stacks themselves are `gh stack`'s: Upstack reads them with `gh stack view --json` and
 stores nothing about them.

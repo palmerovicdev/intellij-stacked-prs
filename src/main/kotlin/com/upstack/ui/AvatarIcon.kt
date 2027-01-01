@@ -13,9 +13,7 @@ import java.awt.TexturePaint
 import java.awt.geom.AffineTransform
 import java.awt.geom.Ellipse2D
 import java.awt.image.BufferedImage
-import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
-import javax.imageio.ImageIO
 import javax.swing.Icon
 import kotlin.math.ceil
 
@@ -33,15 +31,9 @@ internal class AvatarIcon(private val login: String, loadFrom: String?, private 
 
     init {
         if (loadFrom != null && !ApplicationManager.getApplication().isUnitTestMode) {
-            ApplicationManager.getApplication().executeOnPooledThread {
-                picture = runCatching {
-                    val connection = URI("https://$loadFrom/${login}.png?size=48").toURL().openConnection().apply {
-                        connectTimeout = 3_000
-                        readTimeout = 5_000
-                    }
-                    connection.getInputStream().use(ImageIO::read)
-                }.getOrNull()
-                if (picture != null) ApplicationManager.getApplication().invokeLater(onLoaded)
+            AvatarPictures.getInstance().ask(loadFrom, login) {
+                picture = it
+                ApplicationManager.getApplication().invokeLater(onLoaded)
             }
         }
     }

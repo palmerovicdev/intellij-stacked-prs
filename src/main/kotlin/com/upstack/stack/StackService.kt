@@ -2,6 +2,7 @@ package com.upstack.stack
 
 import com.intellij.CommonBundle
 import com.intellij.dvcs.repo.VcsRepositoryMappingListener
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -29,6 +30,7 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.GhExit
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhOutputSink
+import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
 import com.upstack.gh.GitCommands
 import com.upstack.gh.LoginPrompt
@@ -50,10 +52,13 @@ import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepositoryManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -112,6 +117,9 @@ class Operation(
 class StackService(private val project: Project, private val cs: CoroutineScope) {
 
     private val _state = MutableStateFlow<StackState>(StackState.Loading)
+
+    /** La pila que se veia en cada repositorio al pasar a otro: al volver no se empieza en blanco. */
+    private val leftStacks = ConcurrentHashMap<VirtualFile, StackState.Loaded>()
     val state: StateFlow<StackState> = _state.asStateFlow()
 
     private val _running = MutableStateFlow<String?>(null)
@@ -208,7 +216,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
     /**
      * El refresco periodico de Settings: lo de fuera del IDE (PRs revisados, checks que acaban,
      * `gh stack` en la terminal sin mover refs) no avisa. Cada segundo mira si toca: intervalo
-     * encendido, pestana Stack en pantalla, ninguna escritura en marcha (la que acaba ya relee) ni
+     * encendido, pestana Stack en pantalla y el IDE con el foco, ninguna escritura en marcha (la que acaba ya relee) ni
      * lectura a medias, y el intervalo cumplido desde la ultima lectura, la pidiera quien la pidiera.
      * El ajuste se lee en cada vuelta: Apply vale sin reiniciar. Termina con el servicio.
      */
@@ -216,7 +224,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         while (true) {
             delay(periodicSecondMs)
             val seconds = UpstackSettings.getInstance().refreshIntervalSeconds
-            if (seconds <= 0 || !stackShown || reading || _running.value != null) continue
+            if (seconds <= 0 || !stackShown || !ApplicationManager.getApplication().isActive || reading || _running.value != null) continue
             val interval = TimeUnit.MILLISECONDS.toNanos(seconds * periodicSecondMs)
             if (System.nanoTime() - lastRead >= interval) requestRefresh()
         }
@@ -239,7 +247,9 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
 
     fun selectRepository(repository: GitRepository) {
         UpstackProjectSettings.getInstance(project).repositoryRoot = repository.root.path
-        _state.value = StackState.Loading
+        (_state.value as? StackState.Loaded)?.let { leftStacks[it.repo.root] = it }
+        // La que se veia la ultima vez, mientras se lee otra vez.
+        _state.value = leftStacks.remove(repository.root)?.let { it.copy(detailsLoading = it.details.isNotEmpty()) } ?: StackState.Loading
         requestRefresh()
     }
 
@@ -306,13 +316,30 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         // Antes de leer: si ya estaba, el rebase termino antes que esta lectura, que lo vera hecho.
         val rebased = rebasedLayers[ref.root]
         try {
+            coroutineScope { readStack(repository, ref, rebased) }
+        } catch (_: GhNotFoundException) {
+            _state.value = StackState.GhMissing
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.value = StackState.Failed(ref, e.message ?: e.toString())
+        }
+    }
+
+    private suspend fun CoroutineScope.readStack(repository: GitRepository, ref: RepoRef, rebased: Set<String>?) {
+        val before = (_state.value as? StackState.Loaded)?.takeIf { it.repo.root == ref.root }
+        // Lo normal es que sigan siendo los mismos PRs: sus datos se piden ya, sin esperar a `view`.
+        val early = before?.snapshot?.let { old -> DetailsCall.of(ref, old) }?.let { call ->
+            call to async { runCatching { GhCli.run(ref.root.toNioPath(), call.args) } }
+        }
+        try {
             val result = GhCli.run(ref.root.toNioPath(), GhCommands.view())
             if (!result.isMissingExtension) checkStackVersionOnce(ref.root.toNioPath())
             val branch = repository.currentBranchName
             val previous = (_state.value as? StackState.Loaded)?.takeIf { it.repo.root == ref.root }
             when {
                 result.ok -> StackJson.parseView(result.stdout).let {
-                    showSnapshot(ref, it, missingBranches(repository, it), localStacks(repository), rebased)
+                    showSnapshot(ref, it, missingBranches(repository, it), localStacks(repository), rebased, early)
                 }
                 // Con el rebase parado HEAD esta suelto y gh-stack no sabe en que rama esta (lee
                 // `git symbolic-ref HEAD`): `view` sale con 2. La pila de antes sigue siendo esa.
@@ -326,12 +353,22 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                 result.isMissingExtension -> _state.value = StackState.ExtensionMissing
                 else -> _state.value = StackState.Failed(ref, result.errorText.ifEmpty { "exit code ${result.exitCode}" })
             }
-        } catch (_: GhNotFoundException) {
-            _state.value = StackState.GhMissing
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _state.value = StackState.Failed(ref, e.message ?: e.toString())
+        } finally {
+            early?.second?.cancel(null)
+        }
+    }
+
+    /** Los datos de los PRs de una pila: la misma pregunta vale para dos lecturas suyas. */
+    private data class DetailsCall(val args: List<String>) {
+        companion object {
+            /** null si la pila no tiene PRs o no se sabe su repositorio de GitHub. */
+            fun of(ref: RepoRef, snapshot: StackSnapshot): DetailsCall? {
+                val numbers = snapshot.layers.mapNotNull { it.pr?.number }.toSet().ifEmpty { return null }
+                return DetailsCall(GhCommands.prDetails(githubOf(ref, snapshot) ?: return null, numbers))
+            }
+
+            fun githubOf(ref: RepoRef, snapshot: StackSnapshot): GitHubRepo? =
+                snapshot.layers.firstNotNullOfOrNull { layer -> layer.pr?.url?.let(GitHubRepo::fromPullRequestUrl) } ?: ref.github
         }
     }
 
@@ -342,6 +379,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         missing: List<MissingBranch>,
         localStacks: List<LocalStackEntry>,
         rebased: Set<String>?,
+        early: Pair<DetailsCall, Deferred<Result<GhResult>>>?,
     ) {
         val numbers = snapshot.layers.mapNotNull { it.pr?.number }.toSet()
         // Mientras llegan los datos nuevos se ensenan los anteriores: sin parpadeo.
@@ -363,13 +401,13 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
         if (rebased != null && rebasedLayers.remove(ref.root, rebased)) _pushPending.update { it + (ref.root to rebased) }
         if (numbers.isEmpty()) return
 
-        val github = snapshot.layers.firstNotNullOfOrNull { layer -> layer.pr?.url?.let(GitHubRepo::fromPullRequestUrl) }
-            ?: ref.github
-        if (github == null) {
+        val github = DetailsCall.githubOf(ref, snapshot)
+        val call = DetailsCall.of(ref, snapshot)
+        if (github == null || call == null) {
             finishDetails(snapshot, emptyMap(), message("details.no.github"))
             return
         }
-        val result = GhCli.run(ref.root.toNioPath(), GhCommands.prDetails(github, numbers))
+        val result = if (early?.first == call) early.second.await().getOrThrow() else GhCli.run(ref.root.toNioPath(), call.args)
         val details = StackJson.parsePrDetails(result.stdout)
         val error = if (details.isEmpty()) result.errorText.lineSequence().firstOrNull { it.isNotBlank() }
             ?: message("details.failed") else null
@@ -530,6 +568,8 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                 try {
                     for (call in operation.calls) {
                         val result = run(repository, workDir, call)
+                        // What is read from now on has this; a read that had started may not.
+                        GhReads.getInstance(project).written()
                         if (!result.ok) return@withBackgroundProgress result
                         last = result
                         leftBehind = leftBehind || result.leftStackBehind

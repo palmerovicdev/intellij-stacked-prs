@@ -39,10 +39,12 @@ import javax.swing.text.JTextComponent
 class PullRequestDetailFlowTest : FlowTestCase() {
     private val pr = OpenPullRequest(12, "Old title", Samples.URL_B, "feature/api", "main", false)
     private val listReads = AtomicInteger()
+    private var watched = true
 
     private fun open(refreshMillis: Long = 600_000, timeoutMillis: Long = 60_000): PullRequestDetailPanel = onEdt {
         PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() }), refreshMillis, timeoutMillis).also {
             it.now = { Instant.parse("2026-12-21T13:00:00Z") }
+            it.watched = { watched }
             Disposer.register(testRootDisposable, it)
         }
     }
@@ -217,6 +219,31 @@ class PullRequestDetailFlowTest : FlowTestCase() {
             assertEquals("half a comment", panel.composerArea.text)
             assertTrue("what did not change is not made again", componentsOf(panel).any { it === kept })
         }
+    }
+
+    private fun pulse(updated: String) = """{"data":{"repository":{"pullRequest":{"updatedAt":"$updated"}}}}"""
+    private fun pulses() = gh.calls().count { it == GhCommands.pullRequestPulse(github, 12) }
+
+    fun `test while nothing changes only the short question is asked`() {
+        gh.answerPage()
+        val same = gh.respond(GhCommands.pullRequestPulse(github, 12), stdout = pulse("1"))
+        loaded(refreshMillis = 200)
+        waitUntil("it asks several times") { pulses() >= 5 }
+        assertEquals("the first one, and the one that goes with the first question", 2, reads())
+        same.remove()
+        gh.respond(GhCommands.pullRequestPulse(github, 12), stdout = pulse("2"))
+        waitUntil("another answer reads everything again") { reads() == 3 }
+    }
+
+    fun `test a page that nobody looks at asks nothing`() {
+        gh.answerPage()
+        watched = false
+        loaded(refreshMillis = 100)
+        Thread.sleep(800)
+        assertEquals(1, reads())
+        assertEquals(0, pulses())
+        watched = true
+        waitUntil("it goes on when it is looked at") { reads() >= 2 }
     }
 
     fun `test each open tab reads on its own and stops when it is closed`() {

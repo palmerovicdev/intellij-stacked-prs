@@ -1,6 +1,11 @@
 package com.upstack.flow
 
+import com.intellij.openapi.vcs.ProjectLevelVcsManager
+import com.intellij.openapi.vcs.VcsDirectoryMapping
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
 import com.upstack.stack.StackState
+import git4idea.repo.GitRepositoryManager
 import java.nio.file.Files
 
 /** Lo que pinta la ventana segun lo que conteste `gh stack view --json`. */
@@ -121,5 +126,49 @@ class StackStateFlowTest : FlowTestCase() {
         val VIEW_ON_TRUNK = Samples.VIEW_TWO_LAYERS
             .replace(""""currentBranch":"feat/b"""", """"currentBranch":"main"""")
             .replace(""""isCurrent":true""", """"isCurrent":false""")
+    }
+
+    private fun details() = gh.calls().count { it.take(2) == listOf("api", "graphql") }
+
+    fun `test the details are asked again without waiting for the stack`() {
+        gh.respond(VIEW, stdout = Samples.VIEW_TWO_LAYERS, times = 1)
+        gh.respond(listOf("api", "graphql"), prefix = true, stdout = Samples.DETAILS_TWO_LAYERS)
+        awaitState<StackState.Loaded> { !it.detailsLoading }
+        val held = gh.respond(VIEW, stdout = Samples.VIEW_TWO_LAYERS, hold = true)
+        try {
+            service.requestRefresh()
+            waitUntil("the details are asked while the stack is read") { details() == 2 }
+            assertTrue("what it had stays", service.state.value is StackState.Loaded)
+        } finally { held.release() }
+        awaitQuiet()
+        val state = awaitState<StackState.Loaded> { !it.detailsLoading }
+        assertEquals("feat/a", state.details.getValue(12).baseRef)
+        assertEquals("they are not asked once more", 2, details())
+    }
+
+    fun `test going back to a repository shows the stack it had while it is read`() {
+        gh.respond(VIEW, stdout = Samples.VIEW_TWO_LAYERS, times = 1)
+        gh.respond(listOf("api", "graphql"), prefix = true, stdout = Samples.DETAILS_TWO_LAYERS)
+        val before = awaitState<StackState.Loaded> { !it.detailsLoading }
+        val dir = repoDir.resolve("second")
+        git("clone", repoDir.toString(), dir.toString())
+        val root = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir))
+        VfsUtil.markDirtyAndRefresh(false, true, true, root)
+        ProjectLevelVcsManager.getInstance(project).directoryMappings =
+            listOf(VcsDirectoryMapping(repository.root.path, "Git"), VcsDirectoryMapping(root.path, "Git"))
+        val manager = GitRepositoryManager.getInstance(project)
+        waitUntil("the second one is registered") { manager.getRepositoryForRoot(root) != null }
+        val held = gh.respond(VIEW, stdout = Samples.VIEW_TWO_LAYERS, hold = true)
+        try {
+            val first = repository
+            service.selectRepository(requireNotNull(manager.getRepositoryForRoot(root)))
+            assertEquals("nothing is known of it yet", StackState.Loading, service.state.value)
+            service.selectRepository(first)
+            val shown = service.state.value as StackState.Loaded
+            assertEquals(before.snapshot, shown.snapshot)
+            assertEquals(before.details, shown.details)
+            assertTrue("it says it is being read", shown.detailsLoading)
+        } finally { held.release() }
+        awaitQuiet()
     }
 }
