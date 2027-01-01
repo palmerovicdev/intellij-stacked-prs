@@ -41,10 +41,15 @@ import javax.swing.text.JTextComponent
 class PullRequestDetailFlowTest : FlowTestCase() {
     private val pr = OpenPullRequest(12, "Old title", Samples.URL_B, "feature/api", "main", false)
     private val listReads = AtomicInteger()
+
+    override fun setUp() {
+        super.setUp()
+        com.upstack.stack.PullRequestChanges.listen(project, testRootDisposable) { listReads.incrementAndGet() }
+    }
     private var watched = true
 
     private fun open(refreshMillis: Long = 600_000, timeoutMillis: Long = 60_000): PullRequestDetailPanel = onEdt {
-        PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() }), refreshMillis, timeoutMillis).also {
+        PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr)), refreshMillis, timeoutMillis).also {
             it.now = { Instant.parse("2026-12-21T13:00:00Z") }
             it.watched = { watched }
             Disposer.register(testRootDisposable, it)
@@ -83,7 +88,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
 
     fun `test opening a pull request opens it in an editor tab`() {
         gh.answerPage()
-        val target = requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() })
+        val target = requireNotNull(PrTarget.fromPullRequest(pr))
         val editors = editorManager()
         onEdt { PullRequestEditors.show(project, pr, target) }
         waitUntil("the editor tab opens") { onEdt { editors.openFiles.any { it.name == "#12" } } }
@@ -101,7 +106,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
 
     fun `test opening the same pull request again focuses its editor tab`() {
         gh.answerPage()
-        val target = requireNotNull(PrTarget.fromPullRequest(pr) { listReads.incrementAndGet() })
+        val target = requireNotNull(PrTarget.fromPullRequest(pr))
         val editors = editorManager()
         onEdt { PullRequestEditors.show(project, pr, target) }
         waitUntil("the editor tab opens") { onEdt { editors.openFiles.any { it.name == "#12" } } }
@@ -387,6 +392,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         click(panel, "Reply")
         waitUntil("the reply is published") { onEdt { panel.replyArea("T1").text }.isEmpty() }
         awaitIdle()
+        waitUntil("the reply was read") { onEdt { button(panel, "Resolve").isEnabled } }
         rules[2].remove()
         gh.respond(GhCommands.reviewThreads(github, 12), stdout = OverviewSamples.threads(resolvedFirst = true))
         click(panel, "Resolve")

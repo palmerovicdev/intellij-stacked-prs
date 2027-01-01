@@ -4,7 +4,6 @@ import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,7 +48,7 @@ data class ReviewThreadPositions(val anchored: List<PositionedReviewThread>, val
 /** Immutable PR revisions and file identities used to locate review threads in an exact diff. */
 object ReviewDiff {
     fun parseRevisions(text: String): ReviewRevisions? {
-        val root = parse(text) as? JsonObject ?: return null
+        val root = parseJson(text) as? JsonObject ?: return null
         val base = root.string("baseRefOid")?.takeIf(::isCommitId) ?: return null
         val head = root.string("headRefOid")?.takeIf(::isCommitId) ?: return null
         val count = (root["changedFiles"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 } ?: return null
@@ -57,11 +56,11 @@ object ReviewDiff {
     }
 
     fun parseMergeBase(text: String): String? =
-        ((parse(text) as? JsonObject)?.get("merge_base_commit") as? JsonObject)?.string("sha")?.takeIf(::isCommitId)
+        ((parseJson(text) as? JsonObject)?.get("merge_base_commit") as? JsonObject)?.string("sha")?.takeIf(::isCommitId)
 
     /** Reads Git blobs, not the contents endpoint, which may dereference symbolic links. null: one that is not a whole text. */
     fun parseBlobs(text: String, count: Int): List<String?>? {
-        val root = parse(text) as? JsonObject ?: return null
+        val root = parseJson(text) as? JsonObject ?: return null
         if ((root["errors"] as? JsonArray)?.isNotEmpty() == true) return null
         val data = root["data"] as? JsonObject ?: return null
         val repo = data["repository"] as? JsonObject ?: return null
@@ -78,7 +77,7 @@ object ReviewDiff {
     /** GitHub limits its PR-file endpoint to 3000 entries; mismatches are not an empty list. */
     fun parseFiles(text: String, expected: Int): List<ReviewFile>? {
         if (expected !in 0..MAX_FILES) return null
-        val pages = parse(text) as? JsonArray ?: return null
+        val pages = parseJson(text) as? JsonArray ?: return null
         if (pages.isEmpty()) return null
         val files = mutableListOf<ReviewFile>()
         val paths = mutableSetOf<String>()
@@ -122,8 +121,6 @@ object ReviewDiff {
         return ReviewThreadPositions(anchored, unplaced)
     }
 
-    private fun parse(text: String) = try { Json.parseToJsonElement(text) } catch (_: IllegalArgumentException) { null }
-    private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
     private val COMMIT = Regex("(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
     private const val MAX_FILES = 3000
 }
@@ -211,16 +208,14 @@ data class ViewedFiles(
     companion object {
         /** null when some page is missing: a file without its mark would look as not viewed. */
         fun parse(text: String): ViewedFiles? {
-            val pages = (try { Json.parseToJsonElement(text) } catch (_: IllegalArgumentException) { null }) as? JsonArray ?: return null
+            val pages = parseJson(text) as? JsonArray ?: return null
             var id: String? = null
             val viewed = mutableSetOf<String>()
             val changed = mutableSetOf<String>()
             pages.forEachIndexed { index, page ->
-                val pull = listOf("data", "repository", "pullRequest").fold(page as? JsonObject) { at, key -> at?.get(key) as? JsonObject } ?: return null
+                val pull = (page as? JsonObject)?.pullRequest ?: return null
                 id = id ?: (pull["id"] as? JsonPrimitive)?.content
-                val files = pull["files"] as? JsonObject ?: return null
-                val more = ((files["pageInfo"] as? JsonObject)?.get("hasNextPage") as? JsonPrimitive)?.booleanOrNull ?: return null
-                if (more != (index < pages.size - 1)) return null
+                val files = pull.obj("files")?.takeIf { it.isPage(index, pages.lastIndex) } ?: return null
                 (files["nodes"] as? JsonArray ?: return null).forEach { node ->
                     val file = node as? JsonObject ?: return null
                     val path = (file["path"] as? JsonPrimitive)?.content ?: return null

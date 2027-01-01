@@ -28,19 +28,18 @@ import com.intellij.ui.SearchTextField
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.panels.HorizontalLayout
-import com.intellij.ui.dsl.listCellRenderer.listCellRenderer
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
-import com.upstack.actions.StackFlows
+import com.upstack.actions.PrFlows
 import com.upstack.gh.GhAnswers
-import com.upstack.gh.GhCli
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
 import com.upstack.gh.GhNotFoundException
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.OpenPullRequestRead
 import com.upstack.stack.OpenPullRequestReader
@@ -61,14 +60,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Component
-import java.awt.Container
 import java.awt.Cursor
 import java.awt.Dimension
-import java.awt.FlowLayout
 import java.awt.Point
 import java.awt.Rectangle
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.KeyEvent
@@ -82,7 +77,6 @@ import javax.swing.JLabel
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JViewport
-import javax.swing.ScrollPaneConstants
 import javax.swing.Scrollable
 import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
@@ -141,8 +135,9 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     private var shownGithub: GitHubRepo? = null
 
     init {
+        PullRequestChanges.listen(project, this) { changed() }
         repositories.addActionListener {
-            if (!filling) (repositories.selectedItem as? GitRepository)?.let {
+            if (!filling) repositories.selectedItem?.let {
                 service.selectRepository(it)
                 refresh()
             }
@@ -227,7 +222,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 if (event.clickCount != 1 || !SwingUtilities.isLeftMouseButton(event)) return
                 list.reviewCommentsAt(event.point)?.let { pr ->
                     list.setSelectedValue(pr, false)
-                    currentTarget()?.let { StackFlows.showReviewComments(project, it) }
+                    currentTarget()?.let { PrFlows.showReviewComments(project, it) }
                     event.consume()
                     return
                 }
@@ -239,7 +234,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 }
                 val pr = list.checksAt(event.point) ?: return
                 list.setSelectedValue(pr, false)
-                currentTarget()?.let { StackFlows.showChecks(project, it) }
+                currentTarget()?.let { PrFlows.showChecks(project, it) }
                 event.consume()
             }
         })
@@ -291,7 +286,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     internal fun currentTarget(): PrTarget? = list.selectedValue?.let { pr ->
-        PrTarget.fromPullRequest(pr) { changed() }
+        PrTarget.fromPullRequest(pr)
     }
 
     private fun showStack(pr: OpenPullRequest, point: Point) {
@@ -301,21 +296,21 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
             pr,
             onChosen = { layer ->
                 model.items.firstOrNull { it.url == layer.url }?.let { list.setSelectedValue(it, true) }
-                StackFlows.checkoutLayer(project, repository, layer)
+                PrFlows.checkoutLayer(project, repository, layer)
             },
-            commandOf = { StackFlows.checkoutLayerCommand(repository, it) },
+            commandOf = { PrFlows.checkoutLayerCommand(repository, it) },
             PullRequestMemory.getInstance(project),
-        ) { args -> withContext(Dispatchers.IO) { GhCli.run(repository.root.toNioPath(), args) } }
+        ) { args -> GhReads.getInstance(project).read(repository.root.toNioPath(), args) }
         navigator.popup(github).show(RelativePoint(list, point))
     }
 
     private fun filterRows() {
         val selectedUrl = list.selectedValue?.url
         val query = search.text.trim().removePrefix("#")
-        val author = (authors.selectedItem as? String)?.takeUnless { authors.selectedIndex == 0 }
-        val label = (labels.selectedItem as? LabelOption)?.name
-        val assignee = assignees.selectedItem as? AssigneeOption
-        val review = reviewFilter.selectedItem as? ReviewFilter ?: ReviewFilter.ALL
+        val author = authors.selectedItem?.takeUnless { authors.selectedIndex == 0 }
+        val label = labels.selectedItem?.name
+        val assignee = assignees.selectedItem
+        val review = reviewFilter.selectedItem ?: ReviewFilter.ALL
         val filtered = allPrs.filter { pr ->
             (author == null || pr.author?.equals(author, ignoreCase = true) == true) &&
                 (label == null || pr.details?.hasLabel(label) == true) &&
@@ -328,7 +323,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                 (query.isEmpty() || listOf(pr.number.toString(), pr.title, pr.head, pr.base, pr.author.orEmpty())
                     .any { it.contains(query, ignoreCase = true) })
         }
-        val ordered = when (sortOrder.selectedItem as? SortOrder) {
+        val ordered = when (sortOrder.selectedItem) {
             SortOrder.NEWEST -> filtered.sortedWith(compareBy(nullsLast(reverseOrder<Instant>())) { createdAt(it) })
             SortOrder.OLDEST -> filtered.sortedWith(compareBy(nullsLast(naturalOrder<Instant>())) { createdAt(it) })
             else -> filtered
@@ -339,7 +334,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     private fun updateAuthors(reset: Boolean = false) {
-        val selected = (authors.selectedItem as? String)?.takeUnless { reset || authors.selectedIndex == 0 }
+        val selected = authors.selectedItem?.takeUnless { reset || authors.selectedIndex == 0 }
         val names = (allPrs.mapNotNull { it.author?.takeIf(String::isNotBlank) } + listOfNotNull(selected))
             .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
         fillingAuthors = true
@@ -355,7 +350,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
 
     private fun updateLabels(reset: Boolean = false) {
         labelColors = allPrs.flatMap { it.details?.labels.orEmpty() }.associate { it.name.lowercase() to it.color }
-        val selected = (labels.selectedItem as? LabelOption)?.name?.takeUnless { reset }
+        val selected = labels.selectedItem?.name?.takeUnless { reset }
         val names = (allPrs.flatMap { it.details?.labels.orEmpty() }.map { it.name } + listOfNotNull(selected))
             .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
         fillingLabels = true
@@ -383,7 +378,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     private fun updateAssignees(reset: Boolean = false) {
-        val selected = (assignees.selectedItem as? AssigneeOption)?.takeUnless { reset } ?: AssigneeOption()
+        val selected = assignees.selectedItem?.takeUnless { reset } ?: AssigneeOption()
         val names = (assigneesByPr.values.flatten() + listOfNotNull(selected.name))
             .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
         fillingAssignees = true
@@ -493,11 +488,11 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
     }
 
     private fun open(pr: OpenPullRequest): Boolean {
-        PullRequestEditors.show(project, pr, PrTarget.fromPullRequest(pr) { changed() } ?: return false)
+        PullRequestEditors.show(project, pr, PrTarget.fromPullRequest(pr) ?: return false)
         return true
     }
 
-    /** One of its pull requests was changed from here. */
+    /** A pull request was changed from here. */
     private fun changed() {
         if (isShowing) refresh() else outOfDate = true
     }
@@ -540,7 +535,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
         status.text = message("prs.loading")
         loadMoreButton.isEnabled = false
         lastRead = System.nanoTime()
-        val filter = statusFilter.selectedItem as? StatusFilter ?: StatusFilter.OPEN
+        val filter = statusFilter.selectedItem ?: StatusFilter.OPEN
         val pageSize = UpstackSettings.getInstance().pullRequestsPageSize
         load = scope.launch {
             val page = PullRequestPage(after, pageSize)
@@ -575,7 +570,7 @@ internal class PullRequestsPanel(private val project: Project) : SimpleToolWindo
                     (failure ?: OpenPullRequestRead.Success(prs, assignees, cursor)) to count
                 }
             } catch (_: GhNotFoundException) {
-                status.text = message("prs.no.gh")
+                status.text = message("state.gh.missing")
                 updateLoadMore()
                 lastRead = System.nanoTime()
                 return@launch

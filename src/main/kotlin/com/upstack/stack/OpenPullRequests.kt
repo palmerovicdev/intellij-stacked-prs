@@ -1,11 +1,9 @@
 package com.upstack.stack
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 
 data class OpenPullRequest(
     val number: Int, val title: String, val url: String, val head: String, val base: String, val draft: Boolean,
@@ -31,7 +29,7 @@ object OpenPullRequests {
     data class Page(val pullRequests: List<OpenPullRequest>, val nextCursor: String?)
 
     private fun read(text: String, partial: Boolean): Page? {
-        val pages = try { Json.parseToJsonElement(text) as? JsonArray } catch (_: IllegalArgumentException) { null } ?: return null
+        val pages = parseJson(text) as? JsonArray ?: return null
         if (pages.isEmpty() || (partial && pages.size != 1)) return null
         var nextCursor: String? = null
         val result = mutableListOf<OpenPullRequest>()
@@ -63,21 +61,18 @@ object OpenPullRequests {
         )
     }
 
-    private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
-
     internal fun parseNode(pr: JsonObject, stack: StackPosition?): OpenPullRequest? {
-        fun string(key: String) = (pr[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         return OpenPullRequest(
             pr.int("number") ?: return null,
-            string("title") ?: return null,
-            string("url") ?: return null,
-            string("headRefName") ?: return null,
-            string("baseRefName") ?: return null,
+            pr.string("title") ?: return null,
+            pr.string("url") ?: return null,
+            pr.string("headRefName") ?: return null,
+            pr.string("baseRefName") ?: return null,
             (pr["isDraft"] as? JsonPrimitive)?.booleanOrNull ?: return null,
             (pr["author"] as? JsonObject)?.get("login")?.let { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content },
-            string("createdAt"),
+            pr.string("createdAt"),
             StackJson.parsePrDetailsNode(pr),
-            string("state")?.let { name -> PullRequestState.entries.firstOrNull { it.name == name } ?: return null }
+            pr.string("state")?.let { name -> PullRequestState.entries.firstOrNull { it.name == name } ?: return null }
                 ?: PullRequestState.OPEN,
             stack,
         )

@@ -101,7 +101,7 @@ internal class PageConversation(private val page: ConversationHost) {
 
     /** [showDiff]: goes to its lines in the changes; null when it is there. */
     fun thread(
-        thread: ReviewThread, author: String?, expanded: Boolean, busy: Boolean, reply: Reply, showDiff: (() -> Unit)?, toggle: () -> Unit,
+        thread: ReviewThread, author: String?, expanded: Boolean, work: ThreadWork?, reply: Reply, showDiff: (() -> Unit)?, toggle: () -> Unit,
     ): JComponent {
         val lines = ReviewReport.lines(thread)
         val head = ends(
@@ -121,14 +121,18 @@ internal class PageConversation(private val page: ConversationHost) {
         val content = column(head, gap = 10)
         val code = ReviewReport.excerpt(thread)
         if (code.isNotEmpty()) content.add(codeBlock(code))
-        val resolve = JButton(message(if (thread.resolved) "page.unresolve" else "page.resolve")).apply {
-            isEnabled = !busy
-            showHelp(Help(message(if (thread.resolved) "help.comments.unresolve" else "help.comments.resolve"),
-                listOf(Help.gh(GhCommands.setThreadResolved(page.target.github, thread.id, !thread.resolved)))))
+        content.add(comments(thread, author, code, reply, resolveButton(thread, work)))
+        return box(content)
+    }
+
+    /** *Resolve* or *Unresolve*, as on GitHub; while it runs, it says so. */
+    fun resolveButton(thread: ReviewThread, work: ThreadWork?): JButton {
+        val key = if (thread.resolved) "unresolve" else "resolve"
+        return JButton(message(if (work == ThreadWork.RESOLVING) "page.$key.running" else "page.$key")).apply {
+            isEnabled = work == null
+            showHelp(Help(message("help.comments.$key"), listOf(Help.gh(GhCommands.setThreadResolved(page.target.github, thread.id, !thread.resolved)))))
             addActionListener { page.resolve(thread, !thread.resolved) }
         }
-        content.add(comments(thread, author, code, reply, resolve))
-        return box(content)
     }
 
     /**

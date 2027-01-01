@@ -3,15 +3,10 @@ package com.upstack.stack
 import com.upstack.gh.CommentKind
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 import java.time.Instant
-import java.time.format.DateTimeParseException
 
 /** A reaction of a comment: how many left it, and whether the user did. [content]: GitHub's name, `THUMBS_UP`. */
 data class Reaction(val content: String, val count: Int, val mine: Boolean) {
@@ -303,7 +298,7 @@ class PullRequestOverviewReader(private val repo: GitHubRepo, private val number
             result = run(GhCommands.pullRequestOverview(repo, number, extended = false))
         }
         PullRequestOverview.parse(result.stdout)?.let { return OverviewRead.Success(it) }
-        return OverviewRead.Failure(if (result.ok) "Invalid pull request response" else result.errorText.ifEmpty { "exit code ${result.exitCode}" })
+        return OverviewRead.Failure(if (result.ok) "Invalid pull request response" else result.problem)
     }
 
     private companion object {
@@ -312,15 +307,4 @@ class PullRequestOverviewReader(private val repo: GitHubRepo, private val number
 }
 
 /** What [GhCommands.pullRequestPulse] says: two equal ones mean that nothing changed. null when it is not an answer. */
-internal fun pulseOf(text: String): String? = (parseJson(text) as? JsonObject)?.obj("data")?.obj("repository")?.obj("pullRequest")?.toString()
-
-private fun parseJson(text: String): JsonElement? = try { Json.parseToJsonElement(text) } catch (_: IllegalArgumentException) { null }
-
-private fun JsonObject.obj(key: String) = this[key] as? JsonObject
-private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
-private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
-private fun JsonObject.instant(key: String): Instant? =
-    string(key)?.let { try { Instant.parse(it) } catch (_: DateTimeParseException) { null } }
-private fun JsonObject.nodesOf(): List<JsonObject> = (this["nodes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-private fun JsonObject.nodes(key: String): List<JsonObject> = obj(key)?.nodesOf().orEmpty()
+internal fun pulseOf(text: String): String? = (parseJson(text) as? JsonObject)?.pullRequest?.toString()

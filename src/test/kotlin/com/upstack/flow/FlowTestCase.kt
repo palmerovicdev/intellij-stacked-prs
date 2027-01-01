@@ -274,7 +274,7 @@ abstract class FlowTestCase : HeavyPlatformTestCase() {
      */
     /** The target of [pr] outside the Pull Requests list: its checks, changes and conversations open in windows. */
     internal fun inWindow(pr: OpenPullRequest) = PrTarget(
-        pr.url, pr.number, requireNotNull(GitHubRepo.fromPullRequestUrl(pr.url)), null, null, pr.details, pr.head, {}, pr.title, pr.base,
+        pr.url, pr.number, requireNotNull(GitHubRepo.fromPullRequestUrl(pr.url)), null, null, pr.details, pr.head, pr.title, pr.base,
     )
 
     /** The answer with the texts of several files, asked at once. */

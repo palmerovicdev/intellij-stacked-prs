@@ -2,7 +2,6 @@ package com.upstack.flow
 
 import com.intellij.openapi.util.Disposer
 import com.upstack.UpstackBundle.message
-import com.upstack.gh.GhCommands
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.stack.GitHubRepo
 import com.upstack.ui.PullRequestList
@@ -54,7 +53,8 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         awaitQuiet()
         onEdt { panel.comeBack() }
         assertEquals("it is recent", 1, gh.calls().count { it == args })
-        onEdt { list.selectedIndex = 0; panel.currentTarget()!!.onListChanged!!(); panel.comeBack() }
+        com.upstack.stack.PullRequestChanges.tell(project, "https://github.com/acme/shop/pull/12")
+        onEdt { panel.comeBack() }
         waitUntil("the new one is there") { onEdt { list.model.size == 1 && list.model.getElementAt(0).number == 13 } }
         awaitQuiet()
     }

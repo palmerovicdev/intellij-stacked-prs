@@ -2,11 +2,8 @@ package com.upstack.stack
 
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 
 /** A stack as GitHub has it, whether or not its branches are local. [layers]: from the base up. */
 data class PullRequestStack(val number: Int, val base: String, val layers: List<OpenPullRequest>)
@@ -26,13 +23,13 @@ object PullRequestStackReader {
     }
 
     fun parse(text: String): PullRequestStackRead.Success? {
-        val root = try { Json.parseToJsonElement(text) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return null
+        val root = parseJson(text) as? JsonObject ?: return null
         val pr = root.obj("data")?.obj("repository")?.obj("pullRequest") ?: return null
         val stack = pr["stack"] ?: return null
         if (stack !is JsonObject) return PullRequestStackRead.Success(null)
         val number = stack.int("number") ?: return null
         val size = stack.int("size") ?: return null
-        val base = (stack["baseRefName"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        val base = stack.string("baseRefName") ?: return null
         val nodes = stack.obj("entries")?.get("nodes") as? JsonArray ?: return null
         val layers = nodes.mapNotNull { node ->
             val entry = node as? JsonObject ?: return null
@@ -42,7 +39,4 @@ object PullRequestStackReader {
         }
         return PullRequestStackRead.Success(PullRequestStack(number, base, layers.sortedBy { it.stack?.position }))
     }
-
-    private fun JsonObject.obj(key: String) = this[key] as? JsonObject
-    private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
 }

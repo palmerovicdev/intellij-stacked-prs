@@ -2,13 +2,11 @@ package com.upstack.stack
 
 import com.upstack.gh.GhAccount
 import com.upstack.gh.MergeMethod
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import java.time.Instant
 
@@ -243,21 +241,11 @@ object StackJson {
     private fun parse(text: String): JsonElement? {
         val start = text.indexOfFirst { it == '{' || it == '[' }
         if (start < 0) return null
-        return try {
-            Json.parseToJsonElement(text.substring(start))
-        } catch (_: IllegalArgumentException) {
-            null
-        }
+        return parseJson(text.substring(start))
     }
 
-    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
-
-    private fun JsonObject.string(key: String): String? =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
+    /** Aqui, lo que falta es que no. */
     private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
-
-    private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
     private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 

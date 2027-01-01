@@ -28,8 +28,7 @@ import com.upstack.UpstackBundle.message
 import com.upstack.actions.ListPrFlows
 import com.upstack.actions.PrTarget
 import com.upstack.actions.PullRequestDataKeys
-import com.upstack.actions.StackFlows
-import com.upstack.gh.CommentKind
+import com.upstack.actions.PrFlows
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
@@ -39,14 +38,13 @@ import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.OverviewCheck
 import com.upstack.stack.OverviewChecks
 import com.upstack.stack.OverviewRead
-import com.upstack.stack.PrComment
 import com.upstack.stack.PrLink
+import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.PullRequestOverviewReader
 import com.upstack.stack.PullRequestProjects
 import com.upstack.stack.PullRequestState
-import com.upstack.stack.RepositoryNames
 import com.upstack.stack.ReviewMarkdown
 import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewNotes
@@ -54,7 +52,6 @@ import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreadRead
 import com.upstack.stack.ReviewThreadReader
 import com.upstack.stack.StackService
-import com.upstack.stack.WriteOutcome
 import com.upstack.stack.pulseOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +62,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.BorderLayout
@@ -128,19 +124,24 @@ internal class PullRequestDetailPanel(
     private val service = StackService.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
     private val runGh: suspend (List<String>) -> GhResult = { args ->
-        GhReads.getInstance(project).read(StackFlows.workDirFor(service, openedWith), args)
+        GhReads.getInstance(project).read(PrFlows.workDirFor(service, openedWith), args)
     }
-    /** As [runGh], for what there is to choose from in the repository. */
-    private suspend fun runKept(args: List<String>): GhResult =
-        GhReads.getInstance(project).readKept(StackFlows.workDirFor(service, openedWith), args)
 
     private val reader = PullRequestOverviewReader(openedWith.github, openedWith.number, runGh)
-    private val avatars = AvatarCache(PageConversation.AVATAR) { repaint() }
-    private val conversation = PageConversation(this)
+    private val writes: ConversationWrites = ConversationWrites(
+        project, openedWith, redraw = { render(); repaint() },
+        // Once it is done the page reads again, as whatever shows the pull request (PullRequestChanges).
+        written = { afterRead += it },
+        started = { showProblem(null) },
+        refused = { title, error -> showProblem(message("page.write.failed", title, error)) },
+        resolved = { thread, resolved -> expanded[thread.id] = !resolved },
+        otherEditor = { if (it == DESCRIPTION) descriptionEditor else null },
+    )
+    private val conversation = writes.conversation
     private val sideBuilder = PageSide(this, ::toggleSide)
     private val statusBuilder = PageStatusBox(this) { part -> openPart = part; render() }
 
-    override val web = with(openedWith.github) { "https://$host/$owner/$name" }
+    override val web: String get() = writes.web
 
     /** With what was last read: an edit starts from the title and the labels there are now. */
     override var target: PrTarget = targetOf(pr)
@@ -163,7 +164,6 @@ internal class PullRequestDetailPanel(
     private var loadJob: Job? = null
     private var mergeJob: Job? = null
     private var generation = 0
-    private val busy = HashSet<String>()
     private var disposed = false
 
     // What the user opened or chose: it survives every refresh.
@@ -175,11 +175,10 @@ internal class PullRequestDetailPanel(
     private var newestFirst = false
     /** Remembered in the project: the next pull request opens the same. */
     private val folded = SidePart.entries.filterTo(HashSet()) { PropertiesComponent.getInstance(project).getBoolean(FOLDED + it.name) }
-    private val replies = HashMap<String, PageConversation.Reply>()
 
     // What was accepted in a dialog and has not reached GitHub: it is there again when it is opened.
     private var reviewDraft: ReviewDraft? = null
-    override val edits = CommentEdits(this, ::render) { id, args, done -> write(id, operation("edit"), args, done) }
+    override val edits: CommentEdits get() = writes.edits
     /** While the title and the description are written over. */
     internal var descriptionEditor: InlineEditor? = null
         private set
@@ -216,7 +215,7 @@ internal class PullRequestDetailPanel(
     internal var problem: String? = null
         private set
     internal val composerArea: JBTextArea get() = composer.area
-    internal fun replyArea(threadId: String): JBTextArea = replies.getValue(threadId).area
+    internal fun replyArea(threadId: String): JBTextArea = writes.replyOf(threadId).area
     /** The conversations and comments listed, by id, in order. */
     internal val shownItems: List<String> get() = items.entries.sortedBy { list.getComponentZOrder(it.value) }.map { it.key }
 
@@ -273,6 +272,7 @@ internal class PullRequestDetailPanel(
         ApplicationManager.getApplication().messageBus.connect(this).subscribe(ApplicationActivationListener.TOPIC, object : ApplicationActivationListener {
             override fun applicationActivated(ideFrame: IdeFrame) = comeBack()
         })
+        PullRequestChanges.listen(project, this) { if (it == pr.url) reload() }
         ReviewNotes.listen(project, pr.url, this) { ApplicationManager.getApplication().invokeLater({ render() }, ModalityState.any()) }
     }
 
@@ -302,7 +302,7 @@ internal class PullRequestDetailPanel(
         when (tab) {
             PageTab.OVERVIEW -> listOf(GhCommands.pullRequestOverview(github, number))
             PageTab.CHANGES -> listOf(GhCommands.prFiles(github, number))
-            PageTab.CHECKS -> listOf(StackFlows.checksCommand(openedWith))
+            PageTab.CHECKS -> listOf(PrFlows.checksCommand(openedWith))
             PageTab.THREADS -> listOf(GhCommands.reviewThreads(github, number))
         }
     }.map(Help::gh)
@@ -426,7 +426,7 @@ internal class PullRequestDetailPanel(
                     }
                 }
             } catch (_: GhNotFoundException) {
-                problems += message("prs.no.gh")
+                problems += message("state.gh.missing")
             } catch (_: TimeoutCancellationException) {
                 problems += message("page.failed.timeout")
             }
@@ -455,13 +455,7 @@ internal class PullRequestDetailPanel(
         details = pr.details?.copy(title = read.title, isDraft = read.draft, labels = read.labels, baseRef = read.base),
     )
 
-    private fun targetOf(from: OpenPullRequest): PrTarget = PrTarget.fromPullRequest(from) { changed() } ?: openedWith
-
-    /** Something of the pull request changed on GitHub from here: this page and the list read it again. */
-    private fun changed() {
-        if (!disposed) reload()
-        openedWith.onListChanged?.invoke()
-    }
+    private fun targetOf(from: OpenPullRequest): PrTarget = PrTarget.fromPullRequest(from) ?: openedWith
 
     // ---------------------------------------------------------------- showing
 
@@ -477,7 +471,7 @@ internal class PullRequestDetailPanel(
             }
         }
         descriptionSlot.show(listOf(read.body, read.editor, read.editedAt, read.reactions, read.canEdit, descriptionEditor, descriptionEditor?.let { read.title })) { description(read) }
-        val side = PageSide.Data(read, threads, projects, projectsRead, busy.toSet(), folded.toSet(), othersOpen)
+        val side = PageSide.Data(read, threads, projects, projectsRead, writes.running, folded.toSet(), othersOpen)
         page.sideFolded = SidePart.ALL in folded
         sideSlot.show(side) { sideBuilder.build(side) }
         val unresolved = threads.orEmpty().count { !it.resolved }
@@ -515,13 +509,12 @@ internal class PullRequestDetailPanel(
             when (filter) {
                 Filter.ALL -> true
                 // One being answered stays when someone else resolves it.
-                Filter.UNRESOLVED -> !thread.resolved || !replies[thread.id]?.area?.text.isNullOrBlank()
+                Filter.UNRESOLVED -> !thread.resolved || writes.hasDraft(thread.id)
                 Filter.MINE -> viewer != null && thread.comments.any { it.author == viewer }
             }
         }.map { thread ->
-            val reply = replies.getOrPut(thread.id) { conversation.Reply(thread.id) }
-            val working = thread.id in busy
-            reply.setBusy(working)
+            val reply = writes.replyOf(thread.id)
+            val working = writes.workOn(thread.id)
             // As on GitHub, a resolved conversation starts closed. One that was open stays so if someone else resolves it.
             val open = expanded.getOrPut(thread.id) { !thread.resolved }
             Item(thread.id, thread.comments.firstOrNull()?.createdAt, listOf(thread, open, working, read.author, edits.among(thread.comments.map { it.id }))) {
@@ -587,7 +580,7 @@ internal class PullRequestDetailPanel(
 
     private fun showStack(current: OpenPullRequest, event: java.awt.event.MouseEvent) {
         val repository = service.repositoryFor(openedWith.github) ?: return
-        StackNavigator(current, { StackFlows.checkoutLayer(project, repository, it) }, { StackFlows.checkoutLayerCommand(repository, it) }, memory, runGh)
+        StackNavigator(current, { PrFlows.checkoutLayer(project, repository, it) }, { PrFlows.checkoutLayerCommand(repository, it) }, memory, runGh)
             .popup(openedWith.github).show(RelativePoint(event))
     }
 
@@ -631,7 +624,7 @@ internal class PullRequestDetailPanel(
     private fun updateComposer() {
         val read = overview ?: return
         val written = composer.text.isNotBlank()
-        val free = COMMENT !in busy && PrPage.STATE !in busy
+        val free = !writes.isBusy(COMMENT) && !writes.isBusy(PrPage.STATE)
         commentButton.isEnabled = written && free
         commentButton.showHelp(Help(message("help.page.comment"), listOf(Help.gh(GhCommands.commentOnPr(read.url, "BODY")))))
         composer.area.isEditable = free
@@ -647,7 +640,7 @@ internal class PullRequestDetailPanel(
 
     override fun now(): Instant = now.invoke()
 
-    override fun avatar(login: String): Icon = avatars.of(login, openedWith.github.host)
+    override fun avatar(login: String): Icon = writes.avatar(login)
 
     override fun openingOf(thread: ReviewThread): String = thread.comments.firstOrNull()?.let { comment ->
         ReviewReport.parts(comment.body).filterIsInstance<ReviewReport.BodyPart.Text>().firstOrNull()
@@ -655,7 +648,7 @@ internal class PullRequestDetailPanel(
     }?.let { if (it.length > OPENING) it.take(OPENING) + "…" else it } ?: message("comments.suggestion")
 
     override fun checksLink(): JComponent = textLink(message("page.checks.window"),
-        Help(message("help.page.checks.window"), listOf(Help.gh(StackFlows.checksCommand(target))))) { show(PageTab.CHECKS) }
+        Help(message("help.page.checks.window"), listOf(Help.gh(PrFlows.checksCommand(target))))) { show(PageTab.CHECKS) }
 
     override fun goTo(thread: ReviewThread) {
         show(PageTab.OVERVIEW)
@@ -681,36 +674,8 @@ internal class PullRequestDetailPanel(
 
     // ---------------------------------------------------------------- writing
 
-    /** Runs [args] on GitHub. [key]: what cannot be asked again until it ends. [done]: only when GitHub accepted it. */
-    private fun write(key: String, title: String, args: List<String>, done: () -> Unit = {}) {
-        if (!busy.add(key)) return
-        showProblem(null)
-        editorOf(key)?.setBusy(true)
-        render()
-        StackFlows.writeOnGitHub(project, target, title, args) { outcome ->
-            ApplicationManager.getApplication().invokeLater({
-                if (disposed) {
-                    if (outcome == WriteOutcome.Done) changed()
-                } else {
-                    if (outcome == WriteOutcome.Done && editorOf(key) != null) afterRead += { busy -= key; done() }
-                    else {
-                        busy -= key
-                        editorOf(key)?.setBusy(false)
-                        if (outcome == WriteOutcome.Done) done()
-                    }
-                    when (outcome) {
-                        WriteOutcome.Done -> changed()
-                        is WriteOutcome.Refused -> showProblem(message("page.write.failed", title, outcome.error))
-                        WriteOutcome.NotRun -> Unit
-                    }
-                    render()
-                }
-            }, ModalityState.any())
-        }
-    }
-
-    /** What is being written over, which stays until the page has read what was saved. */
-    private fun editorOf(key: String): InlineEditor? = if (key == DESCRIPTION) descriptionEditor else edits[key]
+    /** What is not in a card can be asked again as soon as GitHub answers. */
+    private fun write(key: String, title: String, args: List<String>, done: () -> Unit = {}) = writes.write(key, title, args, holds = false, done = done)
 
     private fun showProblem(text: String?) {
         problem = text
@@ -729,15 +694,9 @@ internal class PullRequestDetailPanel(
         write(COMMENT, operation("comment"), GhCommands.commentOnPr(openedWith.url, sent.trim())) { composer.text = afterSending(composer.text, sent) }
     }
 
-    override fun reply(threadId: String, area: JBTextArea) {
-        val sent = area.text
-        write(threadId, operation("reply"), GhCommands.replyToThread(openedWith.github, threadId, sent.trim())) { area.text = afterSending(area.text, sent) }
-    }
-
-    override fun resolve(thread: ReviewThread, resolved: Boolean) =
-        write(thread.id, message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", thread.path), GhCommands.setThreadResolved(openedWith.github, thread.id, resolved)) {
-            expanded[thread.id] = !resolved
-        }
+    override fun reply(threadId: String, area: JBTextArea) = writes.reply(threadId, area)
+    override fun resolve(thread: ReviewThread, resolved: Boolean) = writes.resolve(thread, resolved)
+    override fun react(id: String, content: String, add: Boolean) = writes.react(id, content, add)
 
     /** Writes over the title and the description in their place. */
     internal fun editDescription() {
@@ -746,7 +705,7 @@ internal class PullRequestDetailPanel(
         val editor = descriptionEditor ?: InlineEditor(web, read.title, read.body, { title, body ->
             if (body == read.body.trim()) GhCommands.editTitle(read.url, title) else GhCommands.editPr(read.url, null, title, body)
         }, onSave = ::saveDescription, onCancel = { descriptionEditor = null; render() },
-            other = textLink(message("page.edit.more"), Help(message("help.page.edit.more"))) { StackFlows.editTitle(project, target) },
+            other = textLink(message("page.edit.more"), Help(message("help.page.edit.more"))) { PrFlows.editTitle(project, target) },
         ).also { descriptionEditor = it }
         render()
         editor.scrollRectToVisible(Rectangle(0, 0, editor.width, editor.height))
@@ -755,13 +714,10 @@ internal class PullRequestDetailPanel(
 
     private fun saveDescription(editor: InlineEditor) = write(DESCRIPTION, operation("description"), editor.args) { descriptionEditor = null }
 
-    override fun react(id: String, content: String, add: Boolean) =
-        write("$id/$content", operation("react"), GhCommands.react(openedWith.github, id, content, add))
-
     private fun submitReview() {
         val read = overview ?: return
         // Not two dialogs for a double click: with comments that wait it takes a moment to open.
-        if (REVIEW in busy || !picking.add(REVIEW)) return
+        if (writes.isBusy(REVIEW) || !picking.add(REVIEW)) return
         scope.launch {
             val review = ListPrFlows.askReview(project, target, read, reviewDraft) ?: return@launch
             reviewDraft = review.draft
@@ -776,7 +732,7 @@ internal class PullRequestDetailPanel(
         val read = overview ?: return
         // Only who has not answered can be taken out; asking again someone who did starts their review over.
         val asked = read.reviewers.filter { it.state == null }.map { it.handle }.toSet()
-        pick("reviewers", GhCommands.assignableUsers(openedWith.github), "assignableUsers", "login", asked, single = false, except = read.author) {
+        pick("reviewers", ListPrFlows.Names.PEOPLE, asked, except = read.author) {
             GhCommands.editReviewers(read.url, it - asked, asked - it)
         }
     }
@@ -784,7 +740,7 @@ internal class PullRequestDetailPanel(
     override fun editAssignees() {
         val read = overview ?: return
         val now = read.assignees.toSet()
-        pick("assignees", GhCommands.assignableUsers(openedWith.github), "assignableUsers", "login", now, single = false) {
+        pick("assignees", ListPrFlows.Names.PEOPLE, now) {
             GhCommands.editAssignees(read.url, it - now, now - it)
         }
     }
@@ -793,31 +749,24 @@ internal class PullRequestDetailPanel(
 
     override fun editMilestone() {
         val read = overview ?: return
-        pick("milestone", GhCommands.openMilestones(openedWith.github), "milestones", "title", setOfNotNull(read.milestone?.title), single = true) {
+        pick("milestone", ListPrFlows.Names.MILESTONE, setOfNotNull(read.milestone?.title)) {
             GhCommands.editMilestone(read.url, it.firstOrNull())
         }
     }
 
     /** Reads what there is to choose from, asks, and writes the difference. */
-    private fun pick(
-        key: String, read: List<String>, connection: String, field: String, before: Set<String>, single: Boolean, except: String? = null,
-        commandOf: (Set<String>) -> List<String>,
-    ) {
+    private fun pick(key: String, names: ListPrFlows.Names, before: Set<String>, except: String? = null, commandOf: (Set<String>) -> List<String>) {
         // Not two dialogs for a double click: the second one would start from what there was before the first.
-        if (key in busy || !picking.add(key)) return
+        if (writes.isBusy(key) || !picking.add(key)) return
         scope.launch {
-            val result = try { runKept(read) } catch (_: GhNotFoundException) { return@launch showProblem(message("prs.no.gh")) }
-            val names = RepositoryNames.parse(result.stdout, connection, field)
-                ?: return@launch showProblem(message("page.write.failed", operation(key), result.errorText))
-            val dialog = PickDialog(project, operation(key), names.filter { it != except }, before, single, commandOf)
-            dialog.show()
-            if (dialog.isOK && dialog.chosen != before) write(key, operation(key), commandOf(dialog.chosen))
+            val failed = { error: String -> showProblem(message("page.write.failed", operation(key), error)) }
+            ListPrFlows.askNames(project, target, operation(key), names, before, except, failed, commandOf)?.let { write(key, operation(key), commandOf(it)) }
         }.invokeOnCompletion { picking -= key }
     }
 
-    override fun editLabels() = StackFlows.editLabels(project, target)
+    override fun editLabels() = PrFlows.editLabels(project, target)
 
-    override fun setDraft(draft: Boolean) = StackFlows.setDraft(project, target, draft)
+    override fun setDraft(draft: Boolean) = PrFlows.setDraft(project, target, draft)
 
     override fun merge() {
         // Not two windows for a double click: the first one takes a moment to open.

@@ -3,7 +3,7 @@ package com.upstack.flow
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.CollectionListModel
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.StackFlows
+import com.upstack.actions.PrFlows
 import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
@@ -82,8 +82,8 @@ class StackNavigatorFlowTest : FlowTestCase() {
     fun `test a layer that is local is checked out with git`() {
         git("branch", "feat/13")
         repository.update()
-        assertEquals("git checkout feat/13", StackFlows.checkoutLayerCommand(repository, pr(13)))
-        onEdt { StackFlows.checkoutLayer(project, repository, pr(13)) }
+        assertEquals("git checkout feat/13", PrFlows.checkoutLayerCommand(repository, pr(13)))
+        onEdt { PrFlows.checkoutLayer(project, repository, pr(13)) }
         waitUntil("branch checked out") { currentBranch() == "feat/13" }
         assertEquals(emptyList<Any>(), gh.writes())
     }
@@ -91,9 +91,9 @@ class StackNavigatorFlowTest : FlowTestCase() {
     fun `test a layer that is not local is brought by gh and the one checked out runs nothing`() {
         val url = pr(13).url
         gh.respond(GhCommands.checkoutPr(url))
-        assertEquals("gh pr checkout $url", StackFlows.checkoutLayerCommand(repository, pr(13)))
-        onEdt { StackFlows.checkoutLayer(project, repository, pr(13).copy(head = "main")) }
-        onEdt { StackFlows.checkoutLayer(project, repository, pr(13)) }
+        assertEquals("gh pr checkout $url", PrFlows.checkoutLayerCommand(repository, pr(13)))
+        onEdt { PrFlows.checkoutLayer(project, repository, pr(13).copy(head = "main")) }
+        onEdt { PrFlows.checkoutLayer(project, repository, pr(13)) }
         waitUntil("gh checks it out") { gh.writes().isNotEmpty() }
         waitUntil("operation over") { service.running.value == null }
         assertEquals(listOf(GhCommands.checkoutPr(url)), gh.writes())

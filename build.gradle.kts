@@ -103,6 +103,13 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.21.0 &mdash; One way to do each thing</h3>
+            <ul>
+              <li><b>People, teams, milestones and labels are picked the same way:</b> search, move with the arrows and mark with Enter or Space. What is added and taken out is always shown before applying.</li>
+              <li><b>Resolving says the same everywhere:</b> <i>Resolve</i>, <i>Unresolve</i> and, meanwhile, <i>Resolving…</i></li>
+              <li>A change to a pull request reaches the list and its page at once, wherever it was made.</li>
+              <li>Merging, editing labels and reading the stack of a pull request no longer wait for ever when GitHub does not answer.</li>
+            </ul>
             <h3>0.20.0 &mdash; Review without leaving the code</h3>
             <ul>
               <li>Click a conversation in <b>Changes</b> to answer and resolve it right there. <b>Threads</b> takes replies too.</li>

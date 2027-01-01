@@ -35,6 +35,9 @@ data class GhResult(val args: List<String>, val exitCode: Int, val stdout: Strin
     /** Lo que se ensena cuando falla: stderr, o stdout si gh dejo ahi el error. */
     val errorText: String get() = stderr.trim().ifEmpty { stdout.trim() }
 
+    /** As [errorText], and never empty: the exit code when `gh` said nothing. */
+    val problem: String get() = errorText.ifEmpty { "exit code $exitCode" }
+
     /** `gh` no conoce el subcomando `stack`: la extension no esta instalada. */
     val isMissingExtension: Boolean
         get() = !ok && MISSING_EXTENSION.any { it in stderr }

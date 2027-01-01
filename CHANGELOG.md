@@ -3,6 +3,17 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.21.0 — La misma pieza en todas partes
+
+Sobre todo por dentro: lo que estaba escrito dos o tres veces queda en un solo sitio, como base de lo que viene.
+
+- **Personas, equipos, milestone y labels se eligen igual.** Buscar, subir y bajar con las flechas y marcar con Intro o
+  Espacio, sin soltar el teclado. Siempre se ve qué se añade y qué se quita antes de aplicar.
+- **Resolver dice lo mismo en todas partes**: *Resolve* y *Unresolve*, y mientras tanto *Resolving…*.
+- **Un cambio en un PR se ve donde esté abierto**: la lista y su página se enteran a la vez, lo hagas desde donde lo hagas.
+- Fusionar, editar labels y leer la pila de un PR ya no se quedan esperando si GitHub no contesta: se cortan al minuto
+  y lo dicen, y comparten el límite de lecturas a la vez.
+
 ## 0.20.0 — Revisar sin salir del código
 
 - **Responder y resolver bajo la línea.** Un clic en una conversación de *Changes* la abre ahí mismo, entera. En

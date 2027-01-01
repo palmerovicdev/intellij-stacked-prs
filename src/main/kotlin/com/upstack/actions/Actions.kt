@@ -339,7 +339,7 @@ internal class CheckoutLayerAction : UpstackAction(AllIcons.Actions.CheckOut) {
     }
 }
 
-/** Lo que anade esta capa sobre la de debajo, en el diff del IDE (ver StackFlows.showLayerChanges). */
+/** Lo que anade esta capa sobre la de debajo, en el diff del IDE (ver PrFlows.showLayerChanges). */
 internal class ShowLayerChangesAction : UpstackAction(AllIcons.Actions.Diff) {
 
     override fun updateState(e: AnActionEvent) {
@@ -352,7 +352,7 @@ internal class ShowLayerChangesAction : UpstackAction(AllIcons.Actions.Diff) {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        StackFlows.showLayerChanges(project, e.getData(StackDataKeys.LAYER) ?: return)
+        PrFlows.showLayerChanges(project, e.getData(StackDataKeys.LAYER) ?: return)
     }
 }
 
@@ -743,7 +743,7 @@ internal class ReviewChangesAction : PrAction(AllIcons.Actions.Diff) {
         Help.gh(GhCommands.prFiles(target.github, target.number)),
         Help.gh(GhCommands.reviewThreads(target.github, target.number)),
     )
-    override fun perform(project: Project, target: PrTarget) = StackFlows.showReviewChanges(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showReviewChanges(project, target)
 }
 
 /**
@@ -753,7 +753,7 @@ internal class ReviewChangesAction : PrAction(AllIcons.Actions.Diff) {
 internal class ReviewCommentsAction : PrAction(AllIcons.General.Balloon) {
     override val needsIdle: Boolean get() = false
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.reviewThreads(target.github, target.number)))
-    override fun perform(project: Project, target: PrTarget) = StackFlows.showReviewComments(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showReviewComments(project, target)
 }
 
 /**
@@ -776,9 +776,9 @@ internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
         }
     }
 
-    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(StackFlows.checksCommand(target)))
+    override fun commands(target: PrTarget): List<String> = listOf(Help.gh(PrFlows.checksCommand(target)))
 
-    override fun perform(project: Project, target: PrTarget) = StackFlows.showChecks(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.showChecks(project, target)
 }
 
 internal class CopyPrLinkAction : PrAction(AllIcons.Actions.Copy) {
@@ -823,13 +823,13 @@ internal class CopyPrBranchAction : PrAction(AllIcons.Actions.Copy) {
 internal class MarkReadyAction : PrAction(AllIcons.Actions.Checked) {
     override fun isVisible(target: PrTarget): Boolean = isOpen(target) && target.details?.isDraft != false
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.markReady(target.url)))
-    override fun perform(project: Project, target: PrTarget) = StackFlows.setDraft(project, target, draft = false)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.setDraft(project, target, draft = false)
 }
 
 internal class MarkDraftAction : PrAction(AllIcons.Actions.Undo) {
     override fun isVisible(target: PrTarget): Boolean = isOpen(target) && target.details?.isDraft != true
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.markDraft(target.url)))
-    override fun perform(project: Project, target: PrTarget) = StackFlows.setDraft(project, target, draft = true)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.setDraft(project, target, draft = true)
 }
 
 /**
@@ -850,7 +850,7 @@ internal class ChangePrBaseAction : PrAction(AllIcons.Actions.Edit) {
     }
 
     override fun perform(project: Project, target: PrTarget) {
-        StackFlows.changeBase(project, target, parent(target) ?: return)
+        PrFlows.changeBase(project, target, parent(target) ?: return)
     }
 
     private fun wrongBase(target: PrTarget): String? = target.selection?.let { it.state.snapshot.wrongBase(it.layer, it.details) }
@@ -860,13 +860,13 @@ internal class ChangePrBaseAction : PrAction(AllIcons.Actions.Edit) {
 
 internal class EditTitleAction : PrAction(AllIcons.Actions.Edit) {
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.editTitle(target.url, "TITLE")), Help.gh(GhCommands.editPr(target.url, null, "TITLE", "BODY")))
-    override fun perform(project: Project, target: PrTarget) = StackFlows.editTitle(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.editTitle(project, target)
 }
 
 internal class EditLabelsAction : PrAction(AllIcons.Nodes.Tag) {
     override fun commands(target: PrTarget): List<String> =
         listOf(Help.gh(listOf("pr", "edit", target.url)) + " --add-label LABEL --remove-label LABEL")
-    override fun perform(project: Project, target: PrTarget) = StackFlows.editLabels(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.editLabels(project, target)
 }
 
 internal class ToggleFinalAction : PrAction(AllIcons.Nodes.Target) {
@@ -889,15 +889,15 @@ internal class ToggleFinalAction : PrAction(AllIcons.Nodes.Target) {
             true -> Help(message("help.final.remove", label), listOf(remove))
             false -> Help(
                 message("help.final.add", label),
-                listOf(add) + StackFlows.otherFinalLayers(target, label).map {
-                    Help.gh(GhCommands.editLabels(StackFlows.urlOf(it, target.github), emptyList(), listOf(label)))
+                listOf(add) + PrFlows.otherFinalLayers(target, label).map {
+                    Help.gh(GhCommands.editLabels(PrFlows.urlOf(it, target.github), emptyList(), listOf(label)))
                 },
             )
             null -> Help(message("help.final.toggle", label), listOf(Help.gh(GhCommands.prLabels(target.url)), add, remove))
         }
     }
 
-    override fun perform(project: Project, target: PrTarget) = StackFlows.toggleFinal(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.toggleFinal(project, target)
 }
 
 /** Solo en Pull Requests: traer la pila de ese PR al checkout local (`gh stack checkout <url>`). */
@@ -906,7 +906,7 @@ internal class CheckoutStackFromPrAction : PrAction(AllIcons.Actions.CheckOut) {
     override fun isVisible(target: PrTarget): Boolean =
         target.listPr?.let { it.stack != null && isOpen(target) } ?: (target.pullRequestsComponent != null)
     override fun commands(target: PrTarget): List<String> = listOf(Help.gh(GhCommands.checkout(target.url)))
-    override fun perform(project: Project, target: PrTarget) = StackFlows.checkoutFromPullRequest(project, target)
+    override fun perform(project: Project, target: PrTarget) = PrFlows.checkoutFromPullRequest(project, target)
 }
 
 // ---------------------------------------------------------------------- only in the Pull Requests list

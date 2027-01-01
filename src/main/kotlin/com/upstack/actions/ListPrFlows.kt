@@ -5,7 +5,6 @@ import com.intellij.openapi.project.Project
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
-import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhExit
 import com.upstack.gh.GhNotFoundException
@@ -13,6 +12,7 @@ import com.upstack.gh.GhReads
 import com.upstack.gh.GhResult
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.settings.UpstackSettings
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.GhCall
 import com.upstack.stack.MergeOutcome
 import com.upstack.stack.MergePlans
@@ -22,6 +22,7 @@ import com.upstack.stack.NumberCheck
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.Operation
 import com.upstack.stack.OverviewRead
+import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.PullRequestOverviewReader
@@ -37,6 +38,7 @@ import com.upstack.stack.ReviewNotes
 import com.upstack.stack.ReviewNotesReader
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackService
+import com.upstack.ui.Choice
 import com.upstack.ui.ClosePrDialog
 import com.upstack.ui.MergePrDialog
 import com.upstack.ui.PickDialog
@@ -59,7 +61,7 @@ internal object ListPrFlows {
         val repository = service.repositoryFor(target.github)
         val title = message("merge.pr.title", pr.number.toString())
         return service.launch {
-            val run = runner(service, target)
+            val run = runner(project, target)
             val shown: MergeScope
             val settings: MergeSettings?
             try {
@@ -117,7 +119,7 @@ internal object ListPrFlows {
                 else -> message("op.list.merge.done", prs, trunk)
             }
             if (stack == null) {
-                StackFlows.executeOnPr(project, target, message("op.merge", prs), calls(choice), done)
+                PrFlows.executeOnPr(project, target, message("op.merge", prs), calls(choice), done)
                 return@launch
             }
 
@@ -148,7 +150,7 @@ internal object ListPrFlows {
                                 null -> done
                             },
                         )
-                        withContext(Dispatchers.EDT) { target.onListChanged?.invoke() }
+                        PullRequestChanges.tell(project, target.url)
                     },
                     onFailure = { result ->
                         // gh-stack exits with 3 when GitHub found conflicts: it is not a local rebase.
@@ -251,7 +253,7 @@ internal object ListPrFlows {
 
     /** Looks for the lines of the comments that wait in the last commit of [target]. */
     private suspend fun followNotes(project: Project, target: PrTarget): NotesRead {
-        val run = runner(StackService.getInstance(project), target)
+        val run = runner(project, target)
         val notes = ReviewNotes.getInstance(project)
         val waiting = notes.of(target.url)
         val first = run(GhCommands.prRevisions(target.url))
@@ -291,23 +293,41 @@ internal object ListPrFlows {
         project: Project, target: PrTarget, key: String, before: Set<String>, except: String? = null,
         commandOf: (Set<String>) -> List<String>,
     ) {
-        val service = StackService.getInstance(project)
-        val operation = operation(key, target)
-        service.launch {
-            val result = try {
-                withBackgroundProgress(project, operation) {
-                    GhReads.getInstance(project).readKept(StackFlows.workDirFor(service, target), GhCommands.assignableUsers(target.github))
-                }
-            } catch (_: GhNotFoundException) {
-                return@launch Notifier.error(project, operation, message("state.gh.missing"))
+        val title = operation(key, target)
+        StackService.getInstance(project).launch {
+            val chosen = askNames(project, target, title, Names.PEOPLE, before, except, { Notifier.error(project, title, Notifier.html(it)) }, commandOf)
+            if (chosen != null) write(project, target, key, commandOf(chosen))
+        }
+    }
+
+    /** What is chosen by its name in a repository. */
+    internal enum class Names(val connection: String, val field: String, val read: (GitHubRepo) -> List<String>, val single: Boolean) {
+        PEOPLE("assignableUsers", "login", GhCommands::assignableUsers, false),
+        MILESTONE("milestones", "title", GhCommands::openMilestones, true),
+    }
+
+    /** Reads the [names] of the repository and asks which ones. null if nothing changes, or if they cannot be read, which [failed] says. */
+    internal suspend fun askNames(
+        project: Project, target: PrTarget, title: String, names: Names, before: Set<String>, except: String?, failed: (String) -> Unit,
+        commandOf: (Set<String>) -> List<String>,
+    ): Set<String>? {
+        val result = try {
+            withBackgroundProgress(project, title) {
+                GhReads.getInstance(project).readKept(PrFlows.workDirFor(StackService.getInstance(project), target), names.read(target.github))
             }
-            val names = RepositoryNames.parse(result.stdout, "assignableUsers", "login")
-                ?: return@launch Notifier.error(project, operation, Notifier.html(result.errorText))
-            withContext(Dispatchers.EDT) {
-                val dialog = PickDialog(project, operation, names.filter { it != except }, before, false, commandOf)
-                dialog.show()
-                if (dialog.isOK && dialog.chosen != before) write(project, target, key, commandOf(dialog.chosen))
-            }
+        } catch (_: GhNotFoundException) {
+            failed(message("state.gh.missing"))
+            return null
+        }
+        val found = RepositoryNames.parse(result.stdout, names.connection, names.field)
+        if (found == null) {
+            failed(result.problem)
+            return null
+        }
+        return withContext(Dispatchers.EDT) {
+            val dialog = PickDialog(project, title, found.filter { it != except }.map { Choice(it) }, before, names.single, commandOf)
+            dialog.show()
+            dialog.chosen.takeIf { dialog.isOK && it != before }
         }
     }
 
@@ -318,7 +338,7 @@ internal object ListPrFlows {
         service.launch {
             val read = try {
                 withBackgroundProgress(project, title) {
-                    PullRequestOverviewReader(target.github, target.number, runner(service, target)).read()
+                    PullRequestOverviewReader(target.github, target.number, runner(project, target)).read()
                 }
             } catch (_: GhNotFoundException) {
                 return@launch Notifier.error(project, title, message("state.gh.missing"))
@@ -330,14 +350,14 @@ internal object ListPrFlows {
         }
     }
 
-    private fun runner(service: StackService, target: PrTarget): suspend (List<String>) -> GhResult {
-        val directory = StackFlows.workDirFor(service, target)
-        return { args -> withContext(Dispatchers.IO) { GhCli.run(directory, args) } }
+    private fun runner(project: Project, target: PrTarget): suspend (List<String>) -> GhResult {
+        val directory = PrFlows.workDirFor(StackService.getInstance(project), target)
+        return { args -> GhReads.getInstance(project).read(directory, args) }
     }
 
     private fun operation(key: String, target: PrTarget): String = message("op.page.$key", target.number.toString())
 
-    private fun write(project: Project, target: PrTarget, key: String, args: List<String>, done: () -> Unit = {}) = StackFlows.executeOnPr(
+    private fun write(project: Project, target: PrTarget, key: String, args: List<String>, done: () -> Unit = {}) = PrFlows.executeOnPr(
         project, target, operation(key, target), listOf(GhCall(args)), message("op.list.$key.done", target.number.toString()), onDone = done,
     )
 }

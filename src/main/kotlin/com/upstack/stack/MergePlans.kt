@@ -135,7 +135,7 @@ object MergePlans {
 
 /**
  * La label de capa final en una pila: una pila tiene un solo final. La comparten *Mark as Final
- * Layer* (StackFlows.toggleFinal) y Merge Stack con la opcion de Settings ([MergePlans.calls]).
+ * Layer* (PrFlows.toggleFinal) y Merge Stack con la opcion de Settings ([MergePlans.calls]).
  */
 object FinalLabelPlans {
 

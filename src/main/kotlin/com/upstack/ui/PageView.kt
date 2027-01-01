@@ -1,12 +1,18 @@
 package com.upstack.ui
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.awt.BorderLayout
 import java.awt.event.ActionEvent
 import javax.swing.AbstractAction
@@ -31,7 +37,17 @@ internal abstract class PageView : JPanel(BorderLayout()), Disposable {
     var isDisposed = false
         private set
 
-    override fun dispose() { isDisposed = true }
+    /** What it reads: it stops when the view is closed. */
+    protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun dispose() {
+        isDisposed = true
+        scope.cancel(null)
+    }
+
+    /** Touches its components, whatever dialog is open, and not after it closed: Dispatchers.EDT waits for modal dialogs. */
+    protected fun onEdt(block: () -> Unit) =
+        ApplicationManager.getApplication().invokeLater({ if (!isDisposed) block() }, ModalityState.any())
 
     /** In a tab there are no buttons of a window under it: they come with it. */
     fun withButtons(): JComponent = JPanel(BorderLayout()).apply {

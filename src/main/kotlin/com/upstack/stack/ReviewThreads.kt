@@ -2,14 +2,9 @@ package com.upstack.stack
 
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 import java.time.Instant
-import java.time.format.DateTimeParseException
 
 enum class ReviewSide { LEFT, RIGHT }
 
@@ -42,12 +37,12 @@ data class ReviewThread(
 /** Strictly distinguishes a complete empty response from an incomplete or failed GraphQL read. */
 object ReviewThreads {
     fun parse(text: String): List<ReviewThread>? {
-        val pages = pages(text) ?: return null
+        val pages = graphQlPages(text) ?: return null
         val threads = mutableListOf<ReviewThread>()
         val ids = mutableSetOf<String>()
         pages.forEachIndexed { index, page ->
             val connection = page.obj("data")?.obj("repository")?.obj("pullRequest")?.obj("reviewThreads") ?: return null
-            if (!completePage(connection, index, pages.lastIndex)) return null
+            if (!connection.isPage(index, pages.lastIndex)) return null
             val nodes = connection["nodes"] as? JsonArray ?: return null
             nodes.forEach { element ->
                 val node = element as? JsonObject ?: return null
@@ -71,33 +66,20 @@ object ReviewThreads {
     }
 
     fun parseComments(text: String, threadId: String): List<ReviewComment>? {
-        val pages = pages(text) ?: return null
+        val pages = graphQlPages(text) ?: return null
         val comments = mutableListOf<ReviewComment>()
         val ids = mutableSetOf<String>()
         pages.forEachIndexed { index, page ->
             val node = page.obj("data")?.obj("node") ?: return null
             if (node.string("id") != threadId) return null
             val connection = node.obj("comments") ?: return null
-            if (!completePage(connection, index, pages.lastIndex)) return null
+            if (!connection.isPage(index, pages.lastIndex)) return null
             val parsed = parseCommentNodes(connection) ?: return null
             if (parsed.any { !ids.add(it.id) }) return null
             comments += parsed
         }
         return comments
     }
-
-    private fun pages(text: String): List<JsonObject>? {
-        val array = try { Json.parseToJsonElement(text) as? JsonArray } catch (_: IllegalArgumentException) { null } ?: return null
-        if (array.isEmpty()) return null
-        return array.map { element ->
-            val page = element as? JsonObject ?: return null
-            if ((page["errors"] as? JsonArray)?.isNotEmpty() == true) return null
-            page
-        }
-    }
-
-    private fun completePage(connection: JsonObject, index: Int, last: Int): Boolean =
-        connection.obj("pageInfo")?.bool("hasNextPage") == (index < last)
 
     private fun parseCommentNodes(connection: JsonObject): List<ReviewComment>? {
         val nodes = connection["nodes"] as? JsonArray ?: return null
@@ -108,19 +90,12 @@ object ReviewThreads {
             if (!ids.add(id)) return null
             ReviewComment(
                 id, comment.string("body") ?: return null, comment.string("url") ?: return null, comment.obj("author")?.string("login"),
-                comment.string("diffHunk"), comment.string("createdAt")?.let(::instant),
-                comment.string("authorAssociation"), comment.string("lastEditedAt")?.let(::instant),
+                comment.string("diffHunk"), comment.instant("createdAt"),
+                comment.string("authorAssociation"), comment.instant("lastEditedAt"),
                 comment.bool("viewerCanUpdate") == true, Reaction.parse(comment["reactionGroups"]),
             )
         }
     }
-
-    private fun instant(text: String): Instant? = try { Instant.parse(text) } catch (_: DateTimeParseException) { null }
-
-    private fun JsonObject.obj(key: String) = this[key] as? JsonObject
-    private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-    private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
-    private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
 }
 
 sealed interface ReviewThreadRead {

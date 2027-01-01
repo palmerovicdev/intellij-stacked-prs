@@ -6,6 +6,7 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.ui.UiInterceptors
 import com.upstack.actions.LayerSelection
 import com.upstack.actions.PrTarget
+import com.upstack.actions.PrFlows
 import com.upstack.actions.StackFlows
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.GitHubRepo
@@ -74,7 +75,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         preferredRemote = "origin"
         gh.respond(listOf("pr", "ready", Samples.URL_A))
 
-        onEdt { StackFlows.setDraft(project, fromPullRequests(Samples.URL_A, 11), draft = false) }
+        onEdt { PrFlows.setDraft(project, fromPullRequests(Samples.URL_A, 11), draft = false) }
         awaitNotificationWith(msg("op.ready.done", 11))
         assertEquals(listOf(listOf("pr", "ready", Samples.URL_A)), gh.writes())
     }
@@ -84,7 +85,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
     fun `test converting to draft`() {
         gh.respond(listOf("pr", "ready", Samples.URL_B, "--undo"))
 
-        onEdt { StackFlows.setDraft(project, fromPullRequests(Samples.URL_B, 12), draft = true) }
+        onEdt { PrFlows.setDraft(project, fromPullRequests(Samples.URL_B, 12), draft = true) }
         awaitNotificationWith(msg("op.draft.done", 12))
         assertEquals(listOf(listOf("pr", "ready", Samples.URL_B, "--undo")), gh.writes())
     }
@@ -103,7 +104,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
             }
         })
 
-        onEdt { StackFlows.editTitle(project, fromStacks(state, "feat/b")) }
+        onEdt { PrFlows.editTitle(project, fromStacks(state, "feat/b")) }
         awaitNotificationWith(msg("op.title.done", 12, "Payment API"))
         assertEquals(listOf(edit), gh.writes())
     }
@@ -122,7 +123,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
             }
         })
 
-        onEdt { StackFlows.editTitle(project, fromStacks(state, "feat/b")) }
+        onEdt { PrFlows.editTitle(project, fromStacks(state, "feat/b")) }
         awaitNotificationWith(msg("op.title.done", 12, "API"))
         assertEquals(listOf(edit), gh.writes())
     }
@@ -140,7 +141,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
             }
         })
 
-        onEdt { StackFlows.editTitle(project, fromStacks(state, "feat/b")) }
+        onEdt { PrFlows.editTitle(project, fromStacks(state, "feat/b")) }
         awaitNotificationWith(msg("op.title.done", 12, "Payment API"))
         assertEquals(listOf(edit), gh.writes())
     }
@@ -149,7 +150,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         val state = loadStack()
         gh.respond(listOf("pr", "edit", Samples.URL_B, "--base", "feat/a"))
 
-        onEdt { StackFlows.changeBase(project, fromStacks(state, "feat/b"), "feat/a") }
+        onEdt { PrFlows.changeBase(project, fromStacks(state, "feat/b"), "feat/a") }
         // La base que tenia sale de la consulta de la ventana: feat/a en las muestras.
         awaitNotificationWith(msg("op.base.done", 12, "feat/a", "feat/a"))
         assertEquals(listOf(listOf("pr", "edit", Samples.URL_B, "--base", "feat/a")), gh.writes())
@@ -159,7 +160,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         val state = loadStack()
         gh.respond(listOf("pr", "edit", Samples.URL_A, "--base", "main"), exit = 1, stderr = "GraphQL: Base ref must be a branch\n")
 
-        onEdt { StackFlows.changeBase(project, fromStacks(state, "feat/a"), "main") }
+        onEdt { PrFlows.changeBase(project, fromStacks(state, "feat/a"), "main") }
         val error = awaitNotificationWith(msg("operation.failed", msg("op.base", 11, "main")))
         assertEquals(NotificationType.ERROR, error.type)
         assertEquals("GraphQL: Base ref must be a branch", error.content)
@@ -172,7 +173,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         gh.respond(listOf("pr", "edit", Samples.URL_A, "--add-label", "stack-final"))
         gh.respond(listOf("pr", "edit", Samples.URL_B, "--remove-label", "stack-final"))
 
-        onEdt { StackFlows.toggleFinal(project, fromStacks(state, "feat/a")) }
+        onEdt { PrFlows.toggleFinal(project, fromStacks(state, "feat/a")) }
         awaitNotificationWith(msg("op.final.moved", "stack-final", 11, "#12"))
         assertEquals(
             listOf(
@@ -187,7 +188,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         val state = loadStack()
         gh.respond(listOf("pr", "edit", Samples.URL_B, "--remove-label", "stack-final"))
 
-        onEdt { StackFlows.toggleFinal(project, fromStacks(state, "feat/b")) }
+        onEdt { PrFlows.toggleFinal(project, fromStacks(state, "feat/b")) }
         awaitNotificationWith(msg("op.final.removed", "stack-final", 12))
         assertEquals(listOf(listOf("pr", "edit", Samples.URL_B, "--remove-label", "stack-final")), gh.writes())
     }
@@ -196,7 +197,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         gh.respond(listOf("pr", "view", Samples.URL_B, "--json", "labels"), stdout = """{"labels":[{"name":"Stack-Final"}]}""")
         gh.respond(listOf("pr", "edit", Samples.URL_B, "--remove-label", "stack-final"))
 
-        onEdt { StackFlows.toggleFinal(project, fromPullRequests(Samples.URL_B, 12)) }
+        onEdt { PrFlows.toggleFinal(project, fromPullRequests(Samples.URL_B, 12)) }
         awaitNotificationWith(msg("op.final.removed", "stack-final", 12))
         assertEquals(
             listOf(
@@ -214,7 +215,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         gh.respond(listOf("label", "create", "stack-final"), prefix = true)
         gh.respond(add)
 
-        onEdt { StackFlows.toggleFinal(project, fromPullRequests(Samples.URL_A, 11)) }
+        onEdt { PrFlows.toggleFinal(project, fromPullRequests(Samples.URL_A, 11)) }
         val missing = awaitNotificationWith(msg("final.missing", "stack-final", "acme/shop"))
         assertEquals(NotificationType.WARNING, missing.type)
         // Ni el aviso generico de error: el flujo ya explico que pasa.
@@ -244,7 +245,7 @@ class GitHubWritesFlowTest : FlowTestCase() {
         gh.respond(listOf("label", "create", "stack-final"), prefix = true)
         gh.respond(add)
 
-        onEdt { StackFlows.toggleFinal(project, fromPullRequests(Samples.URL_A, 11)) }
+        onEdt { PrFlows.toggleFinal(project, fromPullRequests(Samples.URL_A, 11)) }
         val missing = awaitNotificationWith(msg("final.missing", "stack-final", "acme/shop"))
         awaitIdle()
         press(missing, msg("final.create"))

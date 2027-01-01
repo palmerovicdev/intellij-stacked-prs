@@ -365,7 +365,7 @@ class StackService(private val project: Project, private val cs: CoroutineScope)
                 result.exitCode == GhExit.NOT_IN_STACK || result.exitCode == GhExit.DISAMBIGUATE ->
                     _state.value = StackState.NotInStack(ref, branch, localStacks(repository))
                 result.isMissingExtension -> _state.value = StackState.ExtensionMissing
-                else -> _state.value = StackState.Failed(ref, result.errorText.ifEmpty { "exit code ${result.exitCode}" })
+                else -> _state.value = StackState.Failed(ref, result.problem)
             }
         } finally {
             early?.second?.cancel(null)

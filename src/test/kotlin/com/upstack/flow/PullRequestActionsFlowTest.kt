@@ -23,6 +23,7 @@ import com.upstack.stack.StackJson
 import com.upstack.ui.ClosePrDialog
 import com.upstack.ui.EditPrDialog
 import com.upstack.ui.MergePrDialog
+import com.upstack.ui.PickDialog
 import com.upstack.ui.PullRequestList
 import com.upstack.ui.PullRequestsPanel
 import com.upstack.ui.SubmitReviewDialog
@@ -33,10 +34,15 @@ import java.util.concurrent.atomic.AtomicInteger
 class PullRequestActionsFlowTest : FlowTestCase() {
     private val changes = AtomicInteger()
 
+    override fun setUp() {
+        super.setUp()
+        com.upstack.stack.PullRequestChanges.listen(project, testRootDisposable) { changes.incrementAndGet() }
+    }
+
     private fun target(draft: Boolean = false): PrTarget {
         val details = StackJson.parsePrDetails(Samples.DETAILS_TWO_LAYERS).getValue(12).copy(isDraft = draft)
         val pr = OpenPullRequest(12, details.title, Samples.URL_B, "feat/b", "feat/a", draft, details = details)
-        return requireNotNull(PrTarget.fromPullRequest(pr) { changes.incrementAndGet() })
+        return requireNotNull(PrTarget.fromPullRequest(pr))
     }
 
     private fun event(id: String, target: PrTarget): com.intellij.openapi.actionSystem.AnActionEvent {
@@ -82,7 +88,7 @@ class PullRequestActionsFlowTest : FlowTestCase() {
     }
 
     fun `test list selection rejects a URL for a different pull request`() {
-        assertNull(PrTarget.fromPullRequest(OpenPullRequest(99, "Title", Samples.URL_B, "branch", "main", false)) {})
+        assertNull(PrTarget.fromPullRequest(OpenPullRequest(99, "Title", Samples.URL_B, "branch", "main", false)))
     }
 
     /** The menu as it reads: `-` is a separator and a submenu lists what it holds. */
@@ -126,6 +132,35 @@ class PullRequestActionsFlowTest : FlowTestCase() {
         assertEquals(0, changes.get())
     }
 
+    fun `test labels are picked from the keyboard and only the difference is written`() {
+        val edit = GhCommands.editLabels(Samples.URL_B, listOf("docs"), listOf("old"))
+        gh.respond(GhCommands.repoLabels(github), stdout = """[{"name":"bug","color":"d73a4a","description":"It fails"},{"name":"docs","color":"","description":"Only words"}]""")
+        gh.respond(GhCommands.prLabels(Samples.URL_B), stdout = """{"labels":[{"name":"bug"},{"name":"old"}]}""")
+        gh.respond(edit)
+        UiInterceptors.register(object : UiInterceptors.UiInterceptor<PickDialog>(PickDialog::class.java) {
+            override fun doIntercept(component: PickDialog) {
+                Disposer.register(testRootDisposable, component.disposable)
+                fun press(key: Int) = component.search.textEditor.let { field ->
+                    val event = java.awt.event.KeyEvent(field, java.awt.event.KeyEvent.KEY_PRESSED, 0, 0, key, java.awt.event.KeyEvent.CHAR_UNDEFINED)
+                    field.keyListeners.forEach { it.keyPressed(event) }
+                }
+                fun listed() = (0 until component.list.model.size).map { component.list.model.getElementAt(it).name }
+                assertEquals("one that the repository no longer has can be taken out", listOf("bug", "docs", "old"), listed())
+                assertFalse("nothing changed yet", component.isOKActionEnabled)
+                component.search.text = "only words"
+                assertEquals("its description is searched too", listOf("docs"), listed())
+                press(java.awt.event.KeyEvent.VK_ENTER)
+                component.search.text = ""
+                press(java.awt.event.KeyEvent.VK_DOWN); press(java.awt.event.KeyEvent.VK_DOWN); press(java.awt.event.KeyEvent.VK_ENTER)
+                assertEquals(setOf("bug", "docs"), component.chosen)
+                component.close(DialogWrapper.OK_EXIT_CODE)
+            }
+        })
+        com.upstack.actions.PrFlows.editLabels(project, target())
+        waitUntil("they are written") { changes.get() == 1 }
+        assertEquals(listOf(edit), gh.calls().filter { "edit" in it })
+    }
+
     fun `test selected list row supplies its target to menu data context`() {
         onEdt {
             val panel = PullRequestsPanel(project)
@@ -150,7 +185,7 @@ class PullRequestActionsFlowTest : FlowTestCase() {
     private fun card(draft: Boolean = false, stack: StackPosition? = null, state: PullRequestState = PullRequestState.OPEN): PrTarget {
         val details = StackJson.parsePrDetails(Samples.DETAILS_TWO_LAYERS).getValue(12).copy(isDraft = draft)
         val pr = OpenPullRequest(12, details.title, Samples.URL_B, "feat/b", "feat/a", draft, details = details, state = state, stack = stack)
-        return requireNotNull(PrTarget.fromPullRequest(pr) { changes.incrementAndGet() })
+        return requireNotNull(PrTarget.fromPullRequest(pr))
     }
 
     private fun run(id: String, target: PrTarget) {
@@ -235,7 +270,7 @@ class PullRequestActionsFlowTest : FlowTestCase() {
     /** #13, the middle one of the stack 40 (#12, #13, #14) as GitHub lists it. */
     private fun middleCard(): PrTarget {
         val pr = OpenPullRequest(13, "PR 13", "https://github.com/acme/shop/pull/13", "feat/13", "main", false, stack = StackPosition(40, 3, 2))
-        return requireNotNull(PrTarget.fromPullRequest(pr) { changes.incrementAndGet() })
+        return requireNotNull(PrTarget.fromPullRequest(pr))
     }
 
     private fun readable(number: Int, stack: String) {
@@ -303,7 +338,7 @@ class PullRequestActionsFlowTest : FlowTestCase() {
             }
         })
         val old = OpenPullRequest(13, "PR 13", "https://github.com/acme/shop/pull/13", "feat/13", "main", false)
-        run("Upstack.MergePr", requireNotNull(PrTarget.fromPullRequest(old) {}))
+        run("Upstack.MergePr", requireNotNull(PrTarget.fromPullRequest(old)))
         waitUntil("dialog shown") { seen.isNotEmpty() }
         assertEquals(listOf(12, 13), seen)
     }

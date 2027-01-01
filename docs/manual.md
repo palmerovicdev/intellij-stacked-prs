@@ -105,6 +105,7 @@ cualquier momento.
   y conversaciones por fecha, con filtros (todos, sin resolver, los tuyos), y a un lado
   revisores, asignados, labels, proyectos, milestone, issues, despliegues y las acciones del PR.
   Ese lateral se pliega entero con *Details*, y *Activity* también por separado; se recuerda para los demás PRs.
+  Revisores, asignados, milestone y labels se eligen igual: buscar, flechas, e Intro o Espacio para marcar.
   Desde ahí se comenta, responde, resuelve, reacciona, revisa, cierra, reabre, archiva o bloquea. El lápiz
   convierte la descripción, o un comentario tuyo, en su editor: ⌘↩ guarda y Escape sale.
   Sus pestañas *Changes*, *Checks* y *Threads* tienen los cambios, los checks y las conversaciones

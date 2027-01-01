@@ -18,7 +18,7 @@ class PullRequestBranchActionsFlowTest : FlowTestCase() {
     private fun target(state: PrState = PrState.OPEN): PrTarget {
         val details = StackJson.parsePrDetails(Samples.DETAILS_TWO_LAYERS).getValue(12).copy(state = state)
         val pr = OpenPullRequest(12, details.title, Samples.URL_B, "feat/b", "feat/a", false, details = details)
-        return requireNotNull(PrTarget.fromPullRequest(pr) {})
+        return requireNotNull(PrTarget.fromPullRequest(pr))
     }
 
     private fun event(id: String, target: PrTarget): AnActionEvent {

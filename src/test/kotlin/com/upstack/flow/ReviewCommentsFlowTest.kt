@@ -268,12 +268,13 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     fun `test resolving one in its tab changes the count of the page`() {
         with(OverviewSamples) { gh.answerPage(threads = threadsJson) }
         val changes = java.util.concurrent.atomic.AtomicInteger()
-        val target = com.upstack.actions.PrTarget.fromPullRequest(pr) { changes.incrementAndGet() }!!
+        val target = com.upstack.actions.PrTarget.fromPullRequest(pr)!!
+        com.upstack.stack.PullRequestChanges.listen(project, testRootDisposable) { if (it == pr.url) changes.incrementAndGet() }
         val panel = onEdt { ReviewCommentsPanel(project, target).also { Disposer.register(testRootDisposable, it) } }
-        waitUntil("they are read") { onEdt { panel.buttonTexts() }.contains(message("comments.resolve")) }
+        waitUntil("they are read") { onEdt { panel.buttonTexts() }.contains(message("page.resolve")) }
         val command = GhCommands.setThreadResolved(github, "T1", true)
         gh.respond(command, stdout = resolvedJson("T1", true))
-        click(panel, message("comments.resolve"))
+        click(panel, message("page.resolve"))
         waitUntil("who shows the pull request is told") { changes.get() == 1 }
         awaitQuiet()
     }
@@ -449,11 +450,11 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     fun `test Resolve conversation resolves it on GitHub and it stays listed until the filter changes`() {
         gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
         val dialog = open()
-        val help = onEdt { dialog.helpOf(message("comments.resolve")) }
+        val help = onEdt { dialog.helpOf(message("page.resolve")) }
         assertTrue(help, help.contains("resolveReviewThread"))
         assertTrue(help, help.contains("threadId=T1"))
 
-        click(dialog, message("comments.resolve"))
+        click(dialog, message("page.resolve"))
         waitUntil({ "it is resolved: ${onEdt { dialog.shownBanner }}" }) {
             onEdt { dialog.shownBanner } == message("comments.banner.resolved", "src/a.kt:3–4")
         }
@@ -464,8 +465,8 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         assertEquals(listOf("src/a.kt:3-4", "src/a.kt:10", "src/b.kt:7"), rows(dialog))
         assertEquals("src/a.kt:3-4", onEdt { dialog.selected })
         assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.resolved")))
-        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.unresolve"), "Unresolved 2", "Resolved 2", "All 4")))
-        assertFalse(onEdt { dialog.buttonTexts() }.contains(message("comments.resolve")))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("page.unresolve"), "Unresolved 2", "Resolved 2", "All 4")))
+        assertFalse(onEdt { dialog.buttonTexts() }.contains(message("page.resolve")))
         assertEquals("feat/b → feat/a · 4 conversations · 2 unresolved · 1 outdated", onEdt { dialog.shownStatus })
         assertEquals("$ ${GhCommands.display(resolve("T1"))}", onEdt { dialog.shownCommand })
 
@@ -479,9 +480,9 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(unresolve("T3"), stdout = resolvedJson("T3", false))
         val dialog = open()
         click(dialog, "Resolved 1")
-        assertTrue(onEdt { dialog.helpOf(message("comments.unresolve")) }.contains("unresolveReviewThread"))
+        assertTrue(onEdt { dialog.helpOf(message("page.unresolve")) }.contains("unresolveReviewThread"))
 
-        click(dialog, message("comments.unresolve"))
+        click(dialog, message("page.unresolve"))
         waitUntil({ "it is unresolved: ${onEdt { dialog.shownBanner }}" }) {
             onEdt { dialog.shownBanner } == message("comments.banner.unresolved", "README.md:2")
         }
@@ -490,7 +491,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
 
         assertEquals(listOf(unresolve("T3")), gh.writes())
         assertEquals(listOf("README.md:2"), rows(dialog))
-        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.resolve"), "Unresolved 4", "Resolved 0")))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("page.resolve"), "Unresolved 4", "Resolved 0")))
         assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.unresolved")))
     }
 
@@ -500,16 +501,16 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
         val dialog = open()
 
-        click(dialog, message("comments.resolve"))
+        click(dialog, message("page.resolve"))
         waitUntil({ "the error is shown: ${onEdt { dialog.shownBanner }}" }) { onEdt { dialog.shownBanner }?.contains(refusal) == true }
         awaitIdle()
         awaitQuiet()
 
-        assertEquals(message("comments.resolve.failed", "src/a.kt:3–4", refusal), onEdt { dialog.shownBanner })
-        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.resolve"), "Unresolved 3", "Resolved 1")))
+        assertEquals(message("page.write.failed", message("op.resolve.thread", "src/a.kt:3-4"), refusal), onEdt { dialog.shownBanner })
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("page.resolve"), "Unresolved 3", "Resolved 1")))
         assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.unresolved")))
 
-        click(dialog, message("comments.resolve"))
+        click(dialog, message("page.resolve"))
         waitUntil({ "resolved on the second try: ${onEdt { dialog.shownBanner }}" }) {
             onEdt { dialog.shownBanner } == message("comments.banner.resolved", "src/a.kt:3–4")
         }
@@ -520,14 +521,14 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     fun `test a Resolve changes nothing until GitHub answers and a second click asks once`() {
         val held = gh.respond(resolve("T1"), stdout = resolvedJson("T1", true), hold = true)
         val dialog = open()
-        val button = onEdt { dialog.buttonOf(message("comments.resolve")) }
+        val button = onEdt { dialog.buttonOf(message("page.resolve")) }
         onEdt {
             button.doClick()
             button.doClick()
         }
         waitUntil("the write reaches gh") { resolve("T1") in gh.writes() }
-        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("comments.resolving"), "Unresolved 3", "Resolved 1")))
-        assertFalse(onEdt { dialog.buttonTexts() }.contains(message("comments.resolve")))
+        assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf(message("page.resolve.running"), "Unresolved 3", "Resolved 1")))
+        assertFalse(onEdt { dialog.buttonTexts() }.contains(message("page.resolve")))
         assertTrue(texts(dialog), texts(dialog).contains(message("comments.state.unresolved")))
         assertEquals("$ ${GhCommands.display(resolve("T1"))}", onEdt { dialog.shownCommand })
 
@@ -548,9 +549,9 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
         val dialog = open()
 
-        click(dialog, message("comments.resolve"))
+        click(dialog, message("page.resolve"))
         waitUntil({ "the button is back: ${onEdt { dialog.buttonTexts() }}" }) {
-            onEdt { dialog.buttonTexts() }.let { message("comments.resolve") in it && message("comments.resolving") !in it }
+            onEdt { dialog.buttonTexts() }.let { message("page.resolve") in it && message("page.resolve.running") !in it }
         }
         assertNull(onEdt { dialog.shownBanner })
         assertTrue(onEdt { dialog.buttonTexts() }.containsAll(listOf("Unresolved 3", "Resolved 1")))
@@ -562,7 +563,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     private fun resolved(respond: Boolean = true): ReviewCommentsPanel {
         gh.respond(resolve("T1"), stdout = resolvedJson("T1", true))
         val dialog = open(respond)
-        click(dialog, message("comments.resolve"))
+        click(dialog, message("page.resolve"))
         waitUntil({ "it is resolved: ${onEdt { dialog.shownBanner }}" }) { onEdt { dialog.shownBanner } != null }
         awaitIdle()
         awaitQuiet()
@@ -601,10 +602,10 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(resolve("T3"), stdout = resolvedJson("T3", true))
         val dialog = open()
         click(dialog, "Resolved 1")
-        click(dialog, message("comments.unresolve"))
+        click(dialog, message("page.unresolve"))
         waitUntil("unresolved") { onEdt { dialog.shownBanner } == message("comments.banner.unresolved", "README.md:2") }
         awaitIdle()
-        click(dialog, message("comments.resolve"))
+        click(dialog, message("page.resolve"))
         waitUntil("resolved again") { onEdt { dialog.shownBanner } == message("comments.banner.resolved", "README.md:2") }
         awaitIdle()
         awaitQuiet()

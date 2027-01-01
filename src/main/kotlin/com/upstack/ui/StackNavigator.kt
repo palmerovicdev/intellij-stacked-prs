@@ -115,7 +115,7 @@ internal class StackNavigator(
         memory.stack(github, current)?.let(::showLayers)
         scope.launch {
             val read = try { PullRequestStackReader.read(github, current.number, runGh) }
-            catch (_: GhNotFoundException) { PullRequestStackRead.Failure(message("prs.no.gh")) }
+            catch (_: GhNotFoundException) { PullRequestStackRead.Failure(message("state.gh.missing")) }
             if (read is PullRequestStackRead.Success) memory.keep(github, current, read.stack)
             show(read)
         }

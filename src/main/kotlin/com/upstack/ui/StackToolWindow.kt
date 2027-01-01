@@ -7,6 +7,7 @@ import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.openapi.wm.ToolWindowManager
@@ -38,6 +39,7 @@ class StackToolWindowFactory : ToolWindowFactory, DumbAware {
         }
         val log = factory.createContent(logPanel, message("toolwindow.tab.log"), false)
         log.isCloseable = false
+        log.putUserData(StackToolWindow.LOG, true)
         log.setDisposer {
             service.log.detach(console)
             Disposer.dispose(console)
@@ -45,7 +47,6 @@ class StackToolWindowFactory : ToolWindowFactory, DumbAware {
         service.log.attach(console)
         contents.addContent(log)
 
-        // Keep Log at index 1: showLog() uses that position.
         val prsPanel = PullRequestsPanel(project)
         val prs = factory.createContent(prsPanel, message("toolwindow.tab.prs"), false)
         prs.isCloseable = false
@@ -62,6 +63,9 @@ object StackToolWindow {
 
     const val ID = "Upstack"
 
+    /** The tab of the log, wherever it is. */
+    internal val LOG = Key.create<Boolean>("upstack.log.tab")
+
     fun show(project: Project) {
         ToolWindowManager.getInstance(project).getToolWindow(ID)?.activate(null)
     }
@@ -70,7 +74,7 @@ object StackToolWindow {
         val window = ToolWindowManager.getInstance(project).getToolWindow(ID) ?: return
         window.activate {
             val contents = window.contentManager
-            contents.getContent(1)?.let(contents::setSelectedContent)
+            contents.contents.firstOrNull { it.getUserData(LOG) == true }?.let(contents::setSelectedContent)
         }
     }
 }

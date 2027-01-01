@@ -2,11 +2,8 @@ package com.upstack.ui
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
-import com.intellij.ui.CheckBoxList
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.InlineBanner
-import com.intellij.ui.ScrollPaneFactory
-import com.intellij.ui.SearchTextField
 import com.intellij.ui.components.JBRadioButton
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
@@ -268,56 +265,4 @@ internal class SubmitReviewDialog(
     }
 
     override fun getPreferredFocusedComponent(): JComponent = composer.area
-}
-
-/** Picks among [names]: several, or with [single] one or none. [commandOf]: what accepting runs. */
-internal class PickDialog(
-    project: Project, title: String, names: List<String>, private val before: Set<String>, private val single: Boolean,
-    private val commandOf: (Set<String>) -> List<String>,
-) : DialogWrapper(project) {
-    // Someone who is there but is no longer offered is listed too, to take them out.
-    private val all = (names + before).distinct().sortedBy { it.lowercase() }
-    private val picked = LinkedHashSet(before)
-    private val list = CheckBoxList<String>()
-    private val search = SearchTextField(false)
-    private val preview = CommandPreview()
-
-    val chosen: Set<String> get() = picked.toSet()
-
-    init {
-        this.title = title
-        setOKButtonText(message("page.pick.ok"))
-        list.emptyText.text = message("page.pick.empty")
-        list.setCheckBoxListListener { index, value -> list.getItemAt(index)?.let { pick(it, value) } }
-        search.textEditor.onChange(::fill)
-        init()
-        fill()
-        update()
-    }
-
-    internal fun pick(name: String, value: Boolean) {
-        if (single && value) picked.clear()
-        if (value) picked += name else picked -= name
-        if (single) fill()
-        update()
-    }
-
-    private fun fill() {
-        val query = search.text.trim()
-        list.clear()
-        all.filter { it.contains(query, ignoreCase = true) }.forEach { list.addItem(it, it, it in picked) }
-    }
-
-    private fun update() {
-        isOKActionEnabled = picked != before
-        if (picked != before) preview.show(listOf(commandOf(chosen))) else preview.text = ""
-    }
-
-    override fun createCenterPanel(): JComponent = JPanel(BorderLayout(0, JBUI.scale(6))).apply {
-        add(search, BorderLayout.NORTH)
-        add(ScrollPaneFactory.createScrollPane(list).apply { preferredSize = JBUI.size(380, 300) }, BorderLayout.CENTER)
-        add(preview, BorderLayout.SOUTH)
-    }
-
-    override fun getPreferredFocusedComponent(): JComponent = search.textEditor
 }

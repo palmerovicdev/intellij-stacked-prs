@@ -3,11 +3,8 @@ package com.upstack.ui
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.actionSystem.CommonShortcuts
-import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.fileTypes.FileTypeManager
-import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
@@ -16,9 +13,7 @@ import com.intellij.ui.CollectionListModel
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.IdeBorderFactory
 import com.intellij.ui.InlineBanner
-import com.intellij.ui.JBColor
 import com.intellij.ui.OnePixelSplitter
-import com.intellij.ui.RoundedLineBorder
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
@@ -33,12 +28,11 @@ import com.intellij.util.ui.NamedColorUtil
 import com.intellij.util.ui.UIUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
-import com.upstack.actions.StackFlows
+import com.upstack.actions.PrFlows
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.gh.GhResult
-import com.upstack.stack.HunkKind
 import com.upstack.stack.HunkLine
 import com.upstack.stack.ReviewComment
 import com.upstack.stack.ReviewMarkdown
@@ -49,19 +43,13 @@ import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreadRead
 import com.upstack.stack.ReviewThreadReader
 import com.upstack.stack.StackService
-import com.upstack.stack.WriteOutcome
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.awt.BorderLayout
-import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.Font
-import java.awt.Graphics
 import java.awt.Point
-import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -70,7 +58,6 @@ import java.time.Instant
 import javax.swing.AbstractAction
 import javax.swing.AbstractButton
 import javax.swing.Action
-import javax.swing.BorderFactory
 import javax.swing.ButtonGroup
 import javax.swing.Icon
 import javax.swing.JCheckBox
@@ -102,13 +89,13 @@ internal class ReviewCommentsPanel(
     private val inPage: Boolean = false,
     known: List<ReviewThread>? = null,
     /** Shows the changes of a file. */
-    private val showDiff: (String) -> Unit = { StackFlows.showReviewChanges(project, target, it) },
+    private val showDiff: (String) -> Unit = { PrFlows.showReviewChanges(project, target, it) },
 ) : PageView() {
 
     private val service = StackService.getInstance(project)
     private val readCommand = GhCommands.reviewThreads(target.github, target.number)
     private val runGh: suspend (List<String>) -> GhResult = { args ->
-        GhReads.getInstance(project).read(StackFlows.workDirFor(service, target), args)
+        GhReads.getInstance(project).read(PrFlows.workDirFor(service, target), args)
     }
 
     // The number as text: MessageFormat would group its digits (#1,459).
@@ -134,13 +121,19 @@ internal class ReviewCommentsPanel(
             if (checkboxAt(event.point) != null) Help(message("help.comments.check")).html
             else locationToIndex(event.point).takeIf { it >= 0 && getCellBounds(it, it).contains(event.point) }?.let { Help(shownLocation(model.getElementAt(it))).html }
     }
-    private val writes = ConversationWrites(project, target, ::rebuild) { done ->
-        afterRead += done
-        // One that was just resolved stays in the list, as it does before the answer.
-        val keep = kept.toSet()
-        afterRead += { kept += keep }
-        reload()
-    }
+    private val writes: ConversationWrites = ConversationWrites(
+        project, target, ::rebuild,
+        written = { done ->
+            afterRead += done
+            // One that was just resolved stays in the list, as it does before the answer.
+            val keep = kept.toSet()
+            afterRead += { kept += keep }
+            reload()
+        },
+        started = { preview.show(listOf(it)) },
+        refused = { title, error -> showBanner(message("page.write.failed", title, error), EditorNotificationPanel.Status.Error) },
+        resolved = ::showResolved, readsResolved = false,
+    )
     /** What runs once the conversations are read again. */
     private val afterRead = ArrayList<() -> Unit>()
     private val detail = Column()
@@ -150,7 +143,6 @@ internal class ReviewCommentsPanel(
     private val search = SearchTextField(false)
     private val outdatedBox = JBCheckBox(message("comments.outdated"), true)
     private val filterButtons = Filter.entries.associateWith { ChoiceButton("") }
-    private val jobs = mutableListOf<Job>()
 
     /** The conversations last read, by file and line; null until the first read succeeds. */
     private var threads: List<ReviewThread>? = null
@@ -168,9 +160,6 @@ internal class ReviewCommentsPanel(
     private var builtId: String? = null
     /** The one that was asked for from its line in the changes: listed whatever its state. */
     private var askedId: String? = null
-
-    /** The conversations being resolved or unresolved now, by id. */
-    private val changing = HashSet<String>()
 
     /** The conversations resolved or unresolved here: listed whatever their state until the filters change. */
     private val kept = HashSet<String>()
@@ -381,11 +370,6 @@ internal class ReviewCommentsPanel(
         showHelp(Help(message(help)))
     }
 
-    override fun dispose() {
-        jobs.forEach { it.cancel(null) }
-        super.dispose()
-    }
-
     // ---------------------------------------------------------------- reading
 
     private fun reload() {
@@ -394,11 +378,11 @@ internal class ReviewCommentsPanel(
         refreshAction.isEnabled = false
         showStatus(AnimatedIcon.Default(), message("comments.loading", number))
         preview.show(listOf(readCommand))
-        jobs += service.launch {
+        scope.launch {
             val result = try {
                 ReviewThreadReader.read(target.github, target.number, runGh)
             } catch (_: GhNotFoundException) {
-                ReviewThreadRead.Failure(message("prs.no.gh"))
+                ReviewThreadRead.Failure(message("state.gh.missing"))
             }
             onEdt { if (read == reads) loaded(result) }
         }
@@ -407,7 +391,7 @@ internal class ReviewCommentsPanel(
     /** What the page of the pull request read: it is not asked for again, and if it is the same nothing moves. */
     internal fun feed(read: List<ReviewThread>) {
         // One being resolved is newer here than in what was read before.
-        if (reading || changing.isNotEmpty() || threads == sorted(read)) return
+        if (reading || writes.running.isNotEmpty() || threads == sorted(read)) return
         preview.show(listOf(readCommand))
         val keep = kept.toSet()
         loaded(ReviewThreadRead.Success(read))
@@ -592,7 +576,7 @@ internal class ReviewCommentsPanel(
         val local = repository != null && file != null && head != null && repository.currentBranchName == head
         val line = thread.line ?: thread.originalLine
         return ActionLink(message("comments.open.editor")) {
-            if (local && file != null) OpenFileDescriptor(project, file, ((line ?: 1) - 1).coerceAtLeast(0), 0).navigate(true)
+            if (local) OpenFileDescriptor(project, file, ((line ?: 1) - 1).coerceAtLeast(0), 0).navigate(true)
             else showDiff(thread.path)
         }.apply {
             showHelp(
@@ -622,7 +606,7 @@ internal class ReviewCommentsPanel(
 
     /** The conversation as in the page of the pull request, where one can answer it; each comment is copied with its context. */
     private fun conversationBox(thread: ReviewThread, code: List<HunkLine>): JComponent =
-        box(writes.conversation.comments(thread, null, code, writes.replyOf(thread.id), resolveButton(thread), ::copyLink))
+        box(writes.conversation.comments(thread, null, code, writes.replyOf(thread.id), writes.conversation.resolveButton(thread, writes.workOn(thread.id)), ::copyLink))
 
     private fun copyLink(comment: ReviewComment): JComponent? {
         val thread = selectedThread()?.takeIf { comment in it.comments } ?: return null
@@ -632,55 +616,14 @@ internal class ReviewCommentsPanel(
         }.apply { showHelp(Help(message("help.comments.copy.comment", author))) }
     }
 
-    /** *Resolve conversation* or *Unresolve conversation*, as on GitHub; while it runs, it says so. */
-    private fun resolveButton(thread: ReviewThread): JComponent {
-        val resolve = !thread.resolved
-        val running = thread.id in changing
-        val label = when {
-            running && resolve -> message("comments.resolving")
-            running -> message("comments.unresolving")
-            resolve -> message("comments.resolve")
-            else -> message("comments.unresolve")
-        }
-        return javax.swing.JButton(label).apply {
-            isEnabled = !running
-            showHelp(Help(
-                message(if (resolve) "help.comments.resolve" else "help.comments.unresolve"),
-                listOf(Help.gh(GhCommands.setThreadResolved(target.github, thread.id, resolve))),
-            ))
-            addActionListener { setResolved(thread, resolve) }
-        }
-    }
-
-    /** Resolves [thread] on GitHub ([resolved] false: opens it again); it changes here once GitHub says so. */
-    private fun setResolved(thread: ReviewThread, resolved: Boolean) {
-        if (!changing.add(thread.id)) return
-        val where = shownLocation(thread)
-        preview.show(listOf(GhCommands.setThreadResolved(target.github, thread.id, resolved)))
-        rebuild()
-        StackFlows.writeOnGitHub(project, target, message(if (resolved) "op.resolve.thread" else "op.unresolve.thread", where),
-            GhCommands.setThreadResolved(target.github, thread.id, resolved)) { outcome ->
-            onEdt {
-                changing.remove(thread.id)
-                when (outcome) {
-                    WriteOutcome.Done -> {
-                        val changed = threads?.map { if (it.id == thread.id) it.copy(resolved = resolved) else it }
-                        threads = changed
-                        kept += thread.id
-                        changed?.let { showStatus(null, summary(it)) }
-                        showBanner(message(if (resolved) "comments.banner.resolved" else "comments.banner.unresolved", where))
-                        refilter()
-                        // The count of the page, and its conversations in the other tabs.
-                        target.onListChanged?.invoke()
-                    }
-                    is WriteOutcome.Refused -> {
-                        showBanner(message("comments.resolve.failed", where, outcome.error), EditorNotificationPanel.Status.Error)
-                        rebuild()
-                    }
-                    WriteOutcome.NotRun -> rebuild()
-                }
-            }
-        }
+    /** GitHub has it: it changes here without reading them again, and stays listed until the filters change. */
+    private fun showResolved(thread: ReviewThread, resolved: Boolean) {
+        val changed = threads?.map { if (it.id == thread.id) it.copy(resolved = resolved) else it }
+        threads = changed
+        kept += thread.id
+        changed?.let { showStatus(null, summary(it)) }
+        showBanner(message(if (resolved) "comments.banner.resolved" else "comments.banner.unresolved", shownLocation(thread)))
+        refilter()
     }
 
     /** A button that copies what [text] gives (the text and how the banner names it) and says "Copied" for a moment. */
@@ -702,23 +645,10 @@ internal class ReviewCommentsPanel(
 
     // ---------------------------------------------------------------- copying
 
-    /** Puts [text] on the clipboard, says what in the banner and, on [button], "Copied" for a moment. */
+    /** Puts [text] on the clipboard, says what in the banner and, for a moment, on [button]. */
     private fun copy(text: String, button: AbstractButton?, what: String) {
-        CopyPasteManager.getInstance().setContents(StringSelection(text))
+        Copying.copy(text, button)
         showBanner(message("comments.banner.copied", what))
-        if (button == null) return
-        // What it said before the first copy: a second click while it says "Copied" keeps it.
-        val before = (button.getClientProperty(BEFORE_COPY) as? String) ?: button.text.also { button.putClientProperty(BEFORE_COPY, it) }
-        button.text = message("checks.copied")
-        val copies = ((button.getClientProperty(COPIES) as? Int) ?: 0) + 1
-        button.putClientProperty(COPIES, copies)
-        javax.swing.Timer(COPIED_MILLIS) {
-            onEdt {
-                if (button.getClientProperty(COPIES) != copies) return@onEdt
-                button.text = before
-                button.putClientProperty(BEFORE_COPY, null)
-            }
-        }.apply { isRepeats = false; start() }
     }
 
     private fun showBanner(text: String, status: EditorNotificationPanel.Status = EditorNotificationPanel.Status.Info) {
@@ -797,11 +727,6 @@ internal class ReviewCommentsPanel(
         else -> emptyList()
     }
 
-    // Only to touch its components, whatever dialog is open, and not after it closed.
-    private fun onEdt(block: () -> Unit) {
-        ApplicationManager.getApplication().invokeLater({ if (!isDisposed) block() }, ModalityState.any())
-    }
-
     /** The conversations on the left: each with its box, state, lines, first words and who wrote it, under a title per file. */
     private inner class ThreadRenderer : ListCellRenderer<ReviewThread> {
         override fun getListCellRendererComponent(list: JList<out ReviewThread>, value: ReviewThread, index: Int, selected: Boolean, focused: Boolean): Component {
@@ -874,9 +799,6 @@ internal class ReviewCommentsPanel(
         private const val LIST_PROPORTION = 0.36f
         private const val SEARCH_WIDTH = 230
         private const val LINK_GAP = 12
-        private const val COPIED_MILLIS = 1500
         private const val TOGGLE = "upstack.comments.toggle"
-        private const val BEFORE_COPY = "upstack.comments.beforeCopy"
-        private const val COPIES = "upstack.comments.copies"
     }
 }

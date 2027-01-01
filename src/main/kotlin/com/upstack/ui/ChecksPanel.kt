@@ -3,9 +3,6 @@ package com.upstack.ui
 import com.intellij.CommonBundle
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
-import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
@@ -28,7 +25,7 @@ import com.intellij.util.ui.NamedColorUtil
 import com.intellij.util.ui.UIUtil
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.PrTarget
-import com.upstack.actions.StackFlows
+import com.upstack.actions.PrFlows
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
 import com.upstack.stack.ActionsJob
@@ -45,7 +42,7 @@ import com.upstack.stack.StackService
 import com.upstack.stack.StepLog
 import com.upstack.stack.StepStatus
 import com.upstack.stack.WriteOutcome
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Container
@@ -54,7 +51,6 @@ import java.awt.Dimension
 import java.awt.Font
 import java.awt.Point
 import java.awt.Rectangle
-import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -70,7 +66,6 @@ import javax.swing.KeyStroke
 import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.ScrollPaneConstants
-import javax.swing.Scrollable
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.text.AttributeSet
@@ -100,7 +95,7 @@ internal class ChecksPanel(
 ) : PageView() {
 
     private val service = StackService.getInstance(project)
-    private val readCommand = StackFlows.checksCommand(target)
+    private val readCommand = PrFlows.checksCommand(target)
 
     // The number as text: MessageFormat would group its digits (#1,459).
     private val number = target.number.toString()
@@ -149,7 +144,6 @@ internal class ChecksPanel(
 
     /** What was last asked of each run from this window. */
     private val asked = HashMap<Long, Asked>()
-    private val jobs = mutableListOf<Job>()
 
     /** The steps of the selected job as last built, by [stepKey], in order; and the log of each open one. */
     private val stepRows = LinkedHashMap<String, StepRow>()
@@ -239,11 +233,6 @@ internal class ChecksPanel(
         add(preview, BorderLayout.SOUTH)
     }
 
-    override fun dispose() {
-        jobs.forEach { it.cancel(null) }
-        super.dispose()
-    }
-
     // ---------------------------------------------------------------- reading
 
     private fun reload() {
@@ -252,8 +241,8 @@ internal class ChecksPanel(
         refreshAction.isEnabled = false
         showStatus(AnimatedIcon.Default(), message("checks.loading", number))
         preview.show(listOf(readCommand))
-        jobs += service.launch {
-            val result = StackFlows.readChecks(project, target)
+        scope.launch {
+            val result = PrFlows.readChecks(project, target)
             onEdt { if (read == reads) loaded(result) }
         }
     }
@@ -326,11 +315,11 @@ internal class ChecksPanel(
         runs[run.id] = Read.Reading
         preview.show(listOf(GhCommands.runJobs(run)))
         val read = generation
-        jobs += service.launch {
+        scope.launch {
             val result: Read<List<ActionsJob>> = try {
-                val output = StackFlows.readRunJobs(project, target, run)
+                val output = PrFlows.readRunJobs(project, target, run)
                 StackJson.parseRunJobs(output.stdout)?.let { Read.Done(it) }
-                    ?: Read.Failed(output.errorText.ifEmpty { "exit code ${output.exitCode}" })
+                    ?: Read.Failed(output.problem)
             } catch (_: GhNotFoundException) {
                 Read.Failed(message("state.gh.missing"))
             }
@@ -358,11 +347,11 @@ internal class ChecksPanel(
         logs[job.id] = Read.Reading
         preview.show(listOf(GhCommands.jobLog(run, job.id)))
         val read = generation
-        jobs += service.launch {
+        scope.launch {
             val result: Read<Map<Int, StepLog>> = try {
-                val output = StackFlows.readJobLog(project, target, run, job.id)
+                val output = PrFlows.readJobLog(project, target, run, job.id)
                 if (output.ok) Read.Done(JobLogs.split(output.stdout, job.steps))
-                else Read.Failed(output.errorText.ifEmpty { "exit code ${output.exitCode}" })
+                else Read.Failed(output.problem)
             } catch (_: GhNotFoundException) {
                 Read.Failed(message("state.gh.missing"))
             }
@@ -394,62 +383,43 @@ internal class ChecksPanel(
     }
 
     private fun copyFailure(check: PrCheck, link: ActionLink) {
-        val run = check.run ?: return copy(CheckReport.app(target.number, prTitle, check), link)
+        val run = check.run ?: return Copying.copy(CheckReport.app(target.number, prTitle, check), link)
         val job = jobOf(check) ?: return
         when (val log = logs[job.id]) {
-            is Read.Done -> copy(CheckReport.failure(target.number, prTitle, check, job, log.value), link)
+            is Read.Done -> Copying.copy(CheckReport.failure(target.number, prTitle, check, job, log.value), link)
             Read.Reading, null -> {
-                if (!job.status.finished) return copy(CheckReport.failure(target.number, prTitle, check, job, emptyMap()), link)
+                if (!job.status.finished) return Copying.copy(CheckReport.failure(target.number, prTitle, check, job, emptyMap()), link)
                 // Once read; the link is a new one by then.
                 pendingCopies[job.id] = { copyFailure(check, currentLink(message("checks.copy.failure")) ?: link) }
                 readLog(run, job)
             }
-            is Read.Failed -> copy(CheckReport.failure(target.number, prTitle, check, job, emptyMap()), link)
+            is Read.Failed -> Copying.copy(CheckReport.failure(target.number, prTitle, check, job, emptyMap()), link)
         }
     }
 
     private fun copyStep(check: PrCheck, run: ActionsRun, job: ActionsJob, step: JobStep) {
         val key = stepKey(job, step)
         when (val log = logs[job.id]) {
-            is Read.Done -> copy(CheckReport.step(target.number, prTitle, check, job, step, log.value[step.number] ?: StepLog.EMPTY), stepRows[key]?.copyLink)
+            is Read.Done -> Copying.copy(CheckReport.step(target.number, prTitle, check, job, step, log.value[step.number] ?: StepLog.EMPTY), stepRows[key]?.copyLink)
             Read.Reading, null -> {
-                if (!job.status.finished) return copy(CheckReport.step(target.number, prTitle, check, job, step, StepLog.EMPTY), stepRows[key]?.copyLink)
+                if (!job.status.finished) return Copying.copy(CheckReport.step(target.number, prTitle, check, job, step, StepLog.EMPTY), stepRows[key]?.copyLink)
                 pendingCopies[job.id] = { copyStep(check, run, job, step) }
                 readLog(run, job)
             }
-            is Read.Failed -> copy(CheckReport.step(target.number, prTitle, check, job, step, StepLog.EMPTY), stepRows[key]?.copyLink)
+            is Read.Failed -> Copying.copy(CheckReport.step(target.number, prTitle, check, job, step, StepLog.EMPTY), stepRows[key]?.copyLink)
         }
-    }
-
-    /** Puts [text] on the clipboard; [link] says so for a moment (a text link "Copied", an icon a tick). */
-    private fun copy(text: String, link: ActionLink?) {
-        CopyPasteManager.getInstance().setContents(StringSelection(text))
-        if (link == null) return
-        // What it said before the first copy: a second click while it says "Copied" keeps it.
-        val before = (link.getClientProperty(BEFORE_COPY) as? Pair<*, *>) ?: (link.text to link.icon).also { link.putClientProperty(BEFORE_COPY, it) }
-        val (text, icon) = before
-        if ((text as String).isEmpty()) link.icon = AllIcons.Actions.Checked else link.text = message("checks.copied")
-        val copies = ((link.getClientProperty(COPIES) as? Int) ?: 0) + 1
-        link.putClientProperty(COPIES, copies)
-        javax.swing.Timer(COPIED_MILLIS) {
-            onEdt {
-                // Only the last copy puts it back.
-                if (link.getClientProperty(COPIES) != copies) return@onEdt
-                if (text.isEmpty()) link.icon = icon as Icon? else link.text = text
-            }
-        }.apply { isRepeats = false; start() }
     }
 
     private fun currentLink(text: String): ActionLink? = links(detail).firstOrNull { it.text == text }
 
     private fun rerun(check: PrCheck) {
         val run = check.run ?: return
-        ask(run, Ask.RerunFailed, GhCommands.rerunFailed(run)) { StackFlows.rerunFailed(project, target, check, it) }
+        ask(run, Ask.RerunFailed, GhCommands.rerunFailed(run)) { PrFlows.rerunFailed(project, target, check, it) }
     }
 
     private fun rerunJob(check: PrCheck, job: ActionsJob) {
         val run = check.run ?: return
-        ask(run, Ask.RerunJob(check.name), GhCommands.rerunJob(run, job.id)) { StackFlows.rerunJob(project, target, check, job.id, it) }
+        ask(run, Ask.RerunJob(check.name), GhCommands.rerunJob(run, job.id)) { PrFlows.rerunJob(project, target, check, job.id, it) }
     }
 
     /** Asks first: what the jobs had done is lost. */
@@ -464,7 +434,7 @@ internal class ChecksPanel(
             .noText(CommonBundle.getCancelButtonText())
             .icon(Messages.getWarningIcon())
             .ask(project)
-        if (confirmed) ask(run, Ask.Stop, GhCommands.cancelRun(run)) { StackFlows.stopRun(project, target, check, it) }
+        if (confirmed) ask(run, Ask.Stop, GhCommands.cancelRun(run)) { PrFlows.stopRun(project, target, check, it) }
     }
 
     private fun ask(run: ActionsRun, what: Ask, command: List<String>, start: ((WriteOutcome) -> Unit) -> Unit) {
@@ -863,11 +833,6 @@ internal class ChecksPanel(
         else -> emptyList()
     }
 
-    // Only to touch its components, whatever dialog is open, and not after it closed.
-    private fun onEdt(block: () -> Unit) {
-        ApplicationManager.getApplication().invokeLater({ if (!isDisposed) block() }, ModalityState.any())
-    }
-
     /**
      * One step: a click (or Enter, or Space) opens or closes its log. Its state, name and duration,
      * and a button that copies it with its context.
@@ -1002,8 +967,5 @@ internal class ChecksPanel(
         private const val LOG_HEIGHT = 280
         private const val LOG_MIN_WIDTH = 80
         private const val LINK_GAP = 12
-        private const val COPIED_MILLIS = 1500
-        private const val BEFORE_COPY = "upstack.checks.beforeCopy"
-        private const val COPIES = "upstack.checks.copies"
     }
 }

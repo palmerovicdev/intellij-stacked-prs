@@ -2,12 +2,8 @@ package com.upstack.stack
 
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhResult
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 
 sealed interface OpenPullRequestRead {
     /** [nextCursor] is only set for a cursor-paged read that has more pull requests after this page. */
@@ -71,7 +67,7 @@ object OpenPullRequestReader {
     private data class InitialState(val labelsMore: Boolean, val assignees: List<String>, val assigneesMore: Boolean)
 
     private fun initialStates(text: String): List<InitialState>? {
-        val pages = pages(text) ?: return null
+        val pages = graphQlPages(text) ?: return null
         val states = mutableListOf<InitialState>()
         for (page in pages) {
             val nodes = page.obj("data")?.obj("repository")?.obj("pullRequests")?.get("nodes") as? JsonArray ?: return null
@@ -92,79 +88,37 @@ object OpenPullRequestReader {
         return states
     }
 
-    private fun parseAssigneePages(text: String, number: Int): List<String>? {
-        val pages = pages(text) ?: return null
-        val result = mutableListOf<String>()
+    /** What the connection [key] of pull request [number] has in all its pages; null when one is missing or repeated. */
+    private fun <T> parsePages(text: String, number: Int, key: String, read: (JsonObject) -> List<T>?, name: (T) -> String): List<T>? {
+        val pages = graphQlPages(text) ?: return null
         val names = mutableSetOf<String>()
-        for ((index, page) in pages.withIndex()) {
-            val pr = page.obj("data")?.obj("repository")?.obj("pullRequest") ?: return null
-            if ((pr["number"] as? JsonPrimitive)?.intOrNull != number) return null
-            val connection = pr.obj("assignees") ?: return null
-            val info = connection.obj("pageInfo") ?: return null
-            val hasNext = info.bool("hasNextPage") ?: return null
-            if (hasNext != (index < pages.lastIndex)) return null
-            if (hasNext && info.string("endCursor").isNullOrBlank()) return null
-            for (login in assignees(connection) ?: return null) {
-                if (!names.add(login.lowercase())) return null
-                result += login
-            }
-        }
-        return result
-    }
-
-    private fun assignees(connection: JsonObject): List<String>? {
-        val nodes = connection["nodes"] as? JsonArray ?: return null
-        val names = mutableSetOf<String>()
-        return nodes.map { element ->
-            val login = (element as? JsonObject)?.string("login")?.takeIf(String::isNotBlank) ?: return null
-            if (!names.add(login.lowercase())) return null
-            login
+        return pages.flatMapIndexed { index, page ->
+            val pr = page.pullRequest?.takeIf { it.int("number") == number } ?: return null
+            val connection = pr.obj(key)?.takeIf { it.isPage(index, pages.lastIndex) } ?: return null
+            if (index < pages.lastIndex && connection.obj("pageInfo")?.string("endCursor").isNullOrBlank()) return null
+            val items = read(connection) ?: return null
+            if (items.any { !names.add(name(it).lowercase()) }) return null
+            items
         }
     }
 
-    private fun parseLabelPages(text: String, number: Int): List<PrLabel>? {
-        val pages = pages(text) ?: return null
-        val result = mutableListOf<PrLabel>()
-        val names = mutableSetOf<String>()
-        for ((index, page) in pages.withIndex()) {
-            val pr = page.obj("data")?.obj("repository")?.obj("pullRequest") ?: return null
-            if ((pr["number"] as? JsonPrimitive)?.intOrNull != number) return null
-            val connection = pr.obj("labels") ?: return null
-            val info = connection.obj("pageInfo") ?: return null
-            val hasNext = info.bool("hasNextPage") ?: return null
-            if (hasNext != (index < pages.lastIndex)) return null
-            if (hasNext && info.string("endCursor").isNullOrBlank()) return null
-            for (label in labels(connection) ?: return null) {
-                if (!names.add(label.name.lowercase())) return null
-                result += label
-            }
-        }
-        return result
-    }
+    private fun parseAssigneePages(text: String, number: Int): List<String>? = parsePages(text, number, "assignees", ::assignees) { it }
 
-    private fun labels(connection: JsonObject): List<PrLabel>? {
-        val nodes = connection["nodes"] as? JsonArray ?: return null
+    private fun parseLabelPages(text: String, number: Int): List<PrLabel>? = parsePages(text, number, "labels", ::labels) { it.name }
+
+    private fun assignees(connection: JsonObject): List<String>? = named(connection, { it.string("login") }) { _, login -> login }
+
+    private fun labels(connection: JsonObject): List<PrLabel>? =
+        named(connection, { it.string("name") }) { node, name -> node.string("color")?.let { PrLabel(name, it) } }
+
+    /** null when a node has no name, or one that is already there. */
+    private fun <T> named(connection: JsonObject, nameOf: (JsonObject) -> String?, item: (JsonObject, String) -> T?): List<T>? {
         val names = mutableSetOf<String>()
-        return nodes.map { element ->
+        return (connection["nodes"] as? JsonArray ?: return null).map { element ->
             val node = element as? JsonObject ?: return null
-            val name = node.string("name")?.takeIf(String::isNotBlank) ?: return null
-            val color = node.string("color") ?: return null
+            val name = nameOf(node)?.takeIf(String::isNotBlank) ?: return null
             if (!names.add(name.lowercase())) return null
-            PrLabel(name, color)
+            item(node, name) ?: return null
         }
     }
-
-    private fun pages(text: String): List<JsonObject>? {
-        val array = try { Json.parseToJsonElement(text) as? JsonArray } catch (_: IllegalArgumentException) { null } ?: return null
-        if (array.isEmpty()) return null
-        return array.map { element ->
-            val page = element as? JsonObject ?: return null
-            if ((page["errors"] as? JsonArray)?.isNotEmpty() == true) return null
-            page
-        }
-    }
-
-    private fun JsonObject.obj(key: String) = this[key] as? JsonObject
-    private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-    private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
 }

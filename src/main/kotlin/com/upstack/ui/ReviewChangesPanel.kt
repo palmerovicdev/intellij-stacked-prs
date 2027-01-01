@@ -24,7 +24,6 @@ import com.intellij.ui.InlineBanner
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.SimpleTextAttributes
-import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBList
 import com.intellij.ui.awt.RelativePoint
@@ -37,7 +36,7 @@ import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
 import com.upstack.actions.ListPrFlows
 import com.upstack.actions.PrTarget
-import com.upstack.actions.StackFlows
+import com.upstack.actions.PrFlows
 import com.upstack.gh.GhReads
 import com.upstack.gh.GhCommands
 import com.upstack.gh.GhNotFoundException
@@ -61,14 +60,12 @@ import com.upstack.stack.ReviewThreadReader
 import com.upstack.stack.StackService
 import com.upstack.stack.ViewedFiles
 import com.upstack.stack.WriteOutcome
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.plus
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
@@ -104,9 +101,9 @@ internal class ReviewChangesPanel(
 ) : PageView() {
     private val service = StackService.getInstance(project)
     private val memory = PullRequestMemory.getInstance(project)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
+    private val edt = scope + Dispatchers.EDT
     private val runGh: suspend (List<String>) -> GhResult = { args ->
-        GhReads.getInstance(project).read(StackFlows.workDirFor(service, target), args)
+        GhReads.getInstance(project).read(PrFlows.workDirFor(service, target), args)
     }
 
     private val model = CollectionListModel<ReviewFile>()
@@ -282,11 +279,6 @@ internal class ReviewChangesPanel(
         showWaiting()
     }
 
-    override fun dispose() {
-        super.dispose()
-        scope.cancel()
-    }
-
     // ---------------------------------------------------------------- reading
 
     private fun reload() {
@@ -295,10 +287,10 @@ internal class ReviewChangesPanel(
         fileJob?.cancel(null)
         status.text = message(if (snapshot == null) "review.changes.loading" else "changes.again")
         if (snapshot == null) diff.setRequest(MessageDiffRequest(message("review.changes.loading")))
-        loadJob = scope.launch {
+        loadJob = edt.launch {
             val marks = async { try { runGh(GhCommands.viewedFiles(target.github, target.number)) } catch (_: GhNotFoundException) { null } }
             val result = try { ReviewDiffReader.read(target.github, target.number, target.url, runGh) }
-            catch (_: GhNotFoundException) { showError(message("prs.no.gh")); return@launch }
+            catch (_: GhNotFoundException) { showError(message("state.gh.missing")); return@launch }
             when (result) {
                 is ReviewDiffRead.Failure -> showError(result.message)
                 is ReviewDiffRead.Success -> {
@@ -337,7 +329,7 @@ internal class ReviewChangesPanel(
     private fun readThreads(after: () -> Unit) {
         // What is being read may be from before the change.
         if (snapshot == null || loadJob?.isActive == true) { reload(); after(); return }
-        scope.launch {
+        edt.launch {
             val read = try { ReviewThreadReader.read(target.github, target.number, runGh) } catch (_: GhNotFoundException) { null }
             if (read is ReviewThreadRead.Success) feed(read.threads, null)
             after()
@@ -350,7 +342,7 @@ internal class ReviewChangesPanel(
      */
     private fun readAhead(read: ReviewSnapshot) {
         aheadJob?.cancel(null)
-        aheadJob = scope.launch {
+        aheadJob = edt.launch {
             fileJob?.join()
             val blobs = read.files.filter { it.pieces != null }.take(MOST_AHEAD).flatMap { blobsOf(it, read) }
             blobs.filter { memory.file(target.github, it.commit, it.path) == null }.chunked(AT_ONCE).forEach { some ->
@@ -386,7 +378,7 @@ internal class ReviewChangesPanel(
     private fun followNotes(read: ReviewSnapshot) {
         val waiting = notes.of(target.url)
         if (waiting.all { it.commit == read.revisions.head && !it.lost }) return
-        scope.launch {
+        edt.launch {
             // The file that is being opened is likely one of theirs.
             fileJob?.join()
             val found = try { ReviewNotesReader.follow(read, waiting) { memory.contents(target.github, it, runGh) } } catch (_: GhNotFoundException) { return@launch }
@@ -431,11 +423,11 @@ internal class ReviewChangesPanel(
         shown = null
         elsewhere.isVisible = false
         status.text = message("review.changes.loading.file", file.path)
-        fileJob = scope.launch {
+        fileJob = edt.launch {
             arriving?.let { (some, read) -> if (blobsOf(file, current).any(some::contains)) read.join() }
             val contents = try {
                 memory.contents(target.github, blobsOf(file, current), runGh)
-            } catch (_: GhNotFoundException) { showError(message("prs.no.gh")); return@launch }
+            } catch (_: GhNotFoundException) { showError(message("state.gh.missing")); return@launch }
             if (version != generation) return@launch
             val failure = contents.values.filterIsInstance<ReviewFileRead.Failure>().firstOrNull()
             if (failure != null) { showError(failure.message); return@launch }
@@ -639,13 +631,12 @@ internal class ReviewChangesPanel(
         // Until GitHub has it: opening the same lines again brings it back.
         commentDrafts[lines] = body
         val title = message("op.changes.comment", "$lines")
-        StackFlows.writeOnGitHub(project, target, title, commandFor(lines, head, body)) { outcome ->
+        PrFlows.writeOnGitHub(project, target, title, commandFor(lines, head, body)) { outcome ->
             SwingUtilities.invokeLater {
                 when (outcome) {
                     WriteOutcome.Done -> {
                         commentDrafts -= lines
                         sent()
-                        target.onListChanged?.invoke()
                         if (!isDisposed) readThreads {}
                     }
                     is WriteOutcome.Refused -> Notifier.error(project, title, Notifier.html(outcome.error))
@@ -697,8 +688,8 @@ internal class ReviewChangesPanel(
         marked = path to value
         val id = viewed?.id ?: return
         val title = message(if (value) "op.changes.viewed" else "op.changes.unviewed", path)
-        StackFlows.writeOnGitHub(project, target, title,
-            GhCommands.markViewed(target.github, id, path, value)) { outcome ->
+        PrFlows.writeOnGitHub(project, target, title,
+            GhCommands.markViewed(target.github, id, path, value), changes = false) { outcome ->
             SwingUtilities.invokeLater {
                 marked = null
                 if (isDisposed) return@invokeLater
