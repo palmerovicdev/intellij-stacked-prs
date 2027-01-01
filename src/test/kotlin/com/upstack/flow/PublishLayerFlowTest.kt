@@ -1,15 +1,15 @@
 package com.upstack.flow
 
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.TestDialog
+import com.intellij.openapi.ui.TestDialogManager
 import com.intellij.ui.UiInterceptors
 import com.upstack.actions.StackFlows
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.PrTemplate
 import com.upstack.stack.StackState
-import com.upstack.ui.PublishDialog
-import com.upstack.ui.PublishLayerDialog
-import com.intellij.openapi.ui.TestDialog
-import com.intellij.openapi.ui.TestDialogManager
+import com.upstack.ui.stack.PublishDialog
+import com.upstack.ui.stack.PublishLayerDialog
 import java.nio.file.Files
 
 /** *Publish as Draft…* / *Ready for Review…* desde el menu de una capa sin PR. */

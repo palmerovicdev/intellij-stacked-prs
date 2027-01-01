@@ -68,8 +68,27 @@ class GhReadsFlowTest : FlowTestCase() {
         kept()
         assertEquals("a label was made from here", 3, started("api"))
         reads.keptMs = 0
-        try { kept() } finally { reads.keptMs = 120_000 }
+        try { kept() } finally { reads.keptMs = 300_000 }
         assertEquals(4, started("api"))
+    }
+
+    fun `test changing a label or a milestone forgets what was kept of them`() {
+        val repo = com.upstack.stack.GitHubRepo("github.com", "acme", "shop")
+        val memory = com.upstack.stack.IssueMemory.getInstance(project)
+        for (write in listOf(com.upstack.gh.RepositoryCommands.openMilestone(repo, 1, false), com.upstack.gh.RepositoryCommands.deleteLabel(repo, "bug"))) {
+            val args = listOf("api", write.first())
+            gh.respond(args, stdout = "old", times = 1)
+            gh.respond(args, stdout = "new")
+            gh.respond(write, stdout = "{}")
+            assertEquals("old", runBlocking { reads.readKept(repoDir, args).stdout })
+            assertEquals("old", runBlocking { reads.readKept(repoDir, args).stdout })
+            memory.keepChoices(repo, "milestone", emptyList())
+            val done = java.util.concurrent.CountDownLatch(1)
+            com.upstack.actions.PrFlows.writeOnGitHub(project, com.upstack.stack.Subject("", 1, repo), "Change", write, changes = false, waits = true) { done.countDown() }
+            assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("new", runBlocking { reads.readKept(repoDir, args).stdout })
+            assertNull(memory.choices(repo, "milestone"))
+        }
     }
 
     fun `test one that nobody waits for is stopped, and one that takes too long says so`() {

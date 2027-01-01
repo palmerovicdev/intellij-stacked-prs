@@ -24,6 +24,7 @@ import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.Operation
 import com.upstack.stack.OverviewRead
 import com.upstack.stack.PrState
+import com.upstack.stack.PrTarget
 import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.PullRequestOverview
@@ -41,11 +42,11 @@ import com.upstack.stack.ReviewNotes
 import com.upstack.stack.ReviewNotesReader
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackService
-import com.upstack.ui.Choice
-import com.upstack.ui.ClosePrDialog
-import com.upstack.ui.MergePrDialog
-import com.upstack.ui.PickDialog
-import com.upstack.ui.SubmitReviewDialog
+import com.upstack.ui.kit.Choice
+import com.upstack.ui.kit.PickDialog
+import com.upstack.ui.pr.ClosePrDialog
+import com.upstack.ui.pr.MergePrDialog
+import com.upstack.ui.review.SubmitReviewDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -274,7 +275,7 @@ internal object ListPrFlows {
         val head = ReviewDiff.parseRevisions(first.stdout)?.head ?: return NotesRead.Failure(first.errorText.ifBlank { message("review.changes.error.unknown") })
         if (waiting.all { it.commit == head && !it.lost }) return NotesRead.Success(head, waiting)
         val memory = PullRequestMemory.getInstance(project)
-        val snapshot = when (val read = ReviewDiffReader.read(target.github, target.number, target.url, run)) {
+        val snapshot = when (val read = ReviewDiffReader.read(target.github, target.number, target.url, memory.changes(target.url), run = run)) {
             is ReviewDiffRead.Failure -> return NotesRead.Failure(read.message)
             is ReviewDiffRead.Success -> read.snapshot.also { memory.keep(target.url, it) }
         }
@@ -314,11 +315,14 @@ internal object ListPrFlows {
         }
     }
 
-    /** What is chosen by its name in a repository. */
-    internal enum class Names(val connection: String, val field: String, val read: (GitHubRepo) -> List<String>, val single: Boolean) {
-        PEOPLE("assignableUsers", "login", GhCommands::assignableUsers, false),
-        MILESTONE("milestones", "title", GhCommands::openMilestones, true),
+    /** What is chosen by its name in a repository. [choices]: the ones in an answer of [read]; null: it is not one. */
+    internal enum class Names(val read: (GitHubRepo) -> List<String>, val single: Boolean, val choices: (GhResult) -> List<Choice>?) {
+        PEOPLE(GhCommands::assignableUsers, false, { named(it, "assignableUsers", "login") }),
+        MILESTONE(GhCommands::openMilestones, true, { named(it, "milestones", "title") }),
+        LABELS(GhCommands::repoLabels, false, { read -> if (read.ok) StackJson.parseRepoLabels(read.stdout).map { Choice(it.name, it.color, it.description) } else null }),
     }
+
+    private fun named(read: GhResult, connection: String, field: String): List<Choice>? = RepositoryNames.parse(read.stdout, connection, field)?.map { Choice(it) }
 
     /** Reads the [names] of the repository and asks which ones. null if nothing changes, or if they cannot be read, which [failed] says. */
     internal suspend fun askNames(
@@ -333,16 +337,12 @@ internal object ListPrFlows {
             failed(message("state.gh.missing"))
             return null
         }
-        val found = RepositoryNames.parse(result.stdout, names.connection, names.field)
+        val found = names.choices(result)
         if (found == null) {
             failed(result.problem)
             return null
         }
-        return withContext(Dispatchers.EDT) {
-            val dialog = PickDialog(project, title, found.filter { it != except }.map { Choice(it) }, before, names.single, commandOf)
-            dialog.show()
-            dialog.chosen.takeIf { dialog.isOK && it != before }
-        }
+        return PickDialog.ask(project, title, found.filter { it.name != except }, before, names.single, commandOf)
     }
 
     /** Reads the pull request as its page does and, on the EDT, goes on with it. */

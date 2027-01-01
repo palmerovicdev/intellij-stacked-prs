@@ -1,16 +1,12 @@
 package com.upstack.actions
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.intellij.openapi.application.EDT
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.ex.TooltipDescriptionProvider
-import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
@@ -30,31 +26,37 @@ import com.upstack.stack.DropBlock
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.IssueMemory
 import com.upstack.stack.LayerPlans
+import com.upstack.stack.LayerSelection
 import com.upstack.stack.LocalStackEntry
 import com.upstack.stack.MergePlans
 import com.upstack.stack.MissingBranch
 import com.upstack.stack.Position
 import com.upstack.stack.PrState
+import com.upstack.stack.PrTarget
 import com.upstack.stack.PrText
 import com.upstack.stack.PublishPlans
 import com.upstack.stack.PullRequestState
 import com.upstack.stack.RenameBlock
+import com.upstack.stack.StackDataKeys
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackPlans
 import com.upstack.stack.StackService
 import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
 import com.upstack.stack.repo
-import com.upstack.ui.DeleteLayerDialog
-import com.upstack.ui.GitHubLinks
-import com.upstack.ui.Help
-import com.upstack.ui.Helps
-import com.upstack.ui.IssueProperties
-import com.upstack.ui.NewIssue
-import com.upstack.ui.PageTab
-import com.upstack.ui.mergeBlockText
-import com.upstack.ui.showHelp
-import java.awt.datatransfer.StringSelection
+import com.upstack.ui.issues.IssueProperties
+import com.upstack.ui.issues.NewIssue
+import com.upstack.ui.kit.Copying
+import com.upstack.ui.kit.Help
+import com.upstack.ui.kit.Helps
+import com.upstack.ui.kit.showHelp
+import com.upstack.ui.page.GitHubLinks
+import com.upstack.ui.pr.PageTab
+import com.upstack.ui.stack.DeleteLayerDialog
+import com.upstack.ui.stack.mergeBlockText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.swing.Icon
 
 /**
@@ -293,7 +295,7 @@ internal abstract class RebaseScopeAction(icon: Icon, private val scope: RebaseS
         val project = e.project ?: return
         val service = StackService.getInstance(project)
         val repository = (service.state.value as? StackState.Loaded)?.repo?.let(service::repositoryFor) ?: return
-        service.rebase(scope, repository)
+        service.rebases.start(scope, repository)
     }
 }
 
@@ -858,7 +860,7 @@ internal class ChecksAction : PrAction(AllIcons.Nodes.Test) {
 
 internal class CopyPrLinkAction : PrAction(AllIcons.Actions.Copy) {
     override val needsIdle: Boolean get() = false
-    override fun perform(project: Project, target: PrTarget) = CopyPasteManager.getInstance().setContents(StringSelection(target.url))
+    override fun perform(project: Project, target: PrTarget) = Copying.copy(target.url)
 }
 
 /** Solo en Pull Requests (la rama sale de la lista): cambia a la rama de origen del PR con el checkout del IDE. */
@@ -893,7 +895,7 @@ internal class CopyPrBranchAction : PrAction(AllIcons.Actions.Copy) {
     override val needsIdle: Boolean get() = false
     override fun isVisible(target: PrTarget): Boolean = target.listBranch != null
     override fun perform(project: Project, target: PrTarget) {
-        CopyPasteManager.getInstance().setContents(StringSelection(target.listBranch ?: return))
+        Copying.copy(target.listBranch ?: return)
     }
 }
 

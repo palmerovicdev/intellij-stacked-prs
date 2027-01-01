@@ -9,9 +9,9 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.TestDialog
 import com.intellij.openapi.ui.TestDialogManager
 import com.intellij.testFramework.TestActionEvent
-import com.upstack.actions.StackDataKeys
 import com.upstack.stack.LocalStack
 import com.upstack.stack.LocalStackEntry
+import com.upstack.stack.StackDataKeys
 import com.upstack.stack.StackState
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList

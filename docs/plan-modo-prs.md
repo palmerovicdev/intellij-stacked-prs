@@ -80,6 +80,6 @@ Las capturas aportadas por el usuario son la referencia para los flujos y su pre
 - **Lista, búsqueda, filtros, orden y selección:** `Image #13`–`Image #20`.
 
 - [`StackFlows.kt`](../src/main/kotlin/com/upstack/actions/StackFlows.kt): edición de PR y diff de capas.
-- [`PrTarget.kt`](../src/main/kotlin/com/upstack/actions/PrTarget.kt): selección de PR desde stacks o la ventana nativa.
+- [`PrTarget.kt`](../src/main/kotlin/com/upstack/stack/PrTarget.kt): selección de PR desde stacks o la ventana nativa.
 - [`upstack-github.xml`](../src/main/resources/META-INF/upstack-github.xml): acciones integradas en la ventana nativa.
 - [`README.md`](../README.md): capacidades de stacks.

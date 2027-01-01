@@ -103,6 +103,15 @@ intellijPlatform {
 
         changeNotes = provider {
             """
+            <h3>0.30.0 &mdash; Ask GitHub for less, and one name for each thing</h3>
+            <ul>
+              <li><b>Opening a pull request or an issue again does not read it again:</b> nothing is asked if it was read a moment ago; otherwise, one short question, and the rest only if something changed.</li>
+              <li><b>A page appears part by part,</b> as each one arrives, and <i>Changes</i> uses what the page has already read.</li>
+              <li><b>Refresh keeps the pages</b> that <i>Load more</i> brought.</li>
+              <li><b>Delete the lists kept on disk</b> in <i>Settings | Version Control | Upstack</i>, which says how much they take.</li>
+              <li><b>Each action has one name,</b> and the checks have the same icons everywhere. <i>Open on GitHub</i> is in the page of a pull request too.</li>
+              <li><b>An empty list says why</b> in its center, and the repository is only asked for when there are several.</li>
+            </ul>
             <h3>0.29.0 &mdash; Review only what is new</h3>
             <ul>
               <li><b>What changed since your review:</b> if a pull request has changes after you reviewed it, <i>Changes</i> says in how many files, and <i>See Only That</i> shows them against the version you reviewed. It works after a rebase too.</li>

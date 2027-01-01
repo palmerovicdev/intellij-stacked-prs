@@ -7,6 +7,12 @@ import com.upstack.gh.GhResult
 import com.upstack.gh.ReviewVerdict
 import java.time.Instant
 
+/**
+ * When everything of a page was last read: [pulse] is what the short question said then, null if it had no answer; [at] is of
+ * [System.nanoTime], and [writes] how many there had been from here (GhReads.writes).
+ */
+data class WholeRead(val pulse: String?, val at: Long, val writes: Int)
+
 /** A review that did not reach GitHub. */
 class ReviewDraft(val verdict: ReviewVerdict, val text: String)
 
@@ -21,6 +27,8 @@ class PullRequestMemory {
         val overview: PullRequestOverview, val threads: List<ReviewThread>?, val checks: List<OverviewCheck>?,
         /** null when the login cannot read them; [projectsRead] tells that from not having asked. */
         val projects: List<PrLink>?, val projectsRead: Boolean, val readAt: Instant,
+        /** null: something could not be read, or changed since. */
+        val whole: WholeRead? = null,
     )
 
     private class Latest<V>(private val most: Int) : LinkedHashMap<String, V>(16, 0.75f, true) {
@@ -47,6 +55,10 @@ class PullRequestMemory {
 
     @Synchronized
     fun keep(url: String, page: Page) { pages[url] = page }
+
+    /** It was changed from here: the next time its page opens, it is read whole. */
+    @Synchronized
+    fun changed(url: String) { pages[url]?.let { pages[url] = it.copy(whole = null) } }
 
     @Synchronized
     fun changes(url: String): ReviewSnapshot? = changes[url]

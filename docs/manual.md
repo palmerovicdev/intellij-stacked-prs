@@ -112,7 +112,8 @@ cualquier momento.
   convierte la descripción, o un comentario tuyo, en su editor: ⌘↩ guarda y Escape sale.
   Sus pestañas *Changes*, *Checks* y *Threads* tienen los cambios, los checks y las conversaciones
   de revisión; no leen nada hasta que se abren.
-  Al cerrarla y volver a abrirla se ve al momento lo que tenía, mientras se lee de nuevo.
+  La primera vez aparece por partes, según llega cada una. Al cerrarla y volver a abrirla se ve al momento lo que tenía:
+  si se leyó hace un momento no pregunta nada; si no, pregunta si cambió algo y solo entonces lee de nuevo.
   Mientras se ve, pregunta a GitHub cada 30 segundos si cambió algo, y solo entonces lee lo demás (y
   entera cada cinco minutos, o con *Refresh*, abajo, que también relee la pestaña abierta). Oculta, o con la IDE sin el foco, no pregunta nada. Lo que
   se está escribiendo no se pierde, y si una lectura falla se queda lo último leído. Las imágenes salen
@@ -277,6 +278,9 @@ cualquier momento.
 - **Cerrar una pila entera** (*Close Stack…*): deshacerla en GitHub, cerrar sus PRs
   abiertos con un comentario opcional y borrar sus ramas remotas y locales. El diálogo lista
   cada PR y rama que toca y los comandos en el orden en que se ejecutan.
+- **Listas guardadas en el disco** (*Settings | Version Control | Upstack*, *Lists kept on disk*): los últimos PRs e
+  *issues* de cada repositorio, para verlos al abrir el proyecto. Se quedan en este equipo, 30 días como mucho.
+  *Delete Them* los borra; en GitHub no cambia nada.
 - **Comprobar el entorno** (*Settings | Version Control | Upstack*, botón *Check*): qué
   `gh` hay y dónde, con qué cuenta en cada host, qué versión de gh-stack, los remotos del
   repositorio y si GitHub admite pilas en él. Lo que falta trae su arreglo al lado:

@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
  */
 @Service(Service.Level.PROJECT)
 internal class IssueMemory(val scope: CoroutineScope) {
-    data class Page(val issue: Issue, val readAt: Instant)
+    /** [whole] null: something could not be read, or changed since. [projects] null: they were not asked for. */
+    data class Page(val issue: Issue, val readAt: Instant, val whole: WholeRead? = null, val projects: IssueRead<List<ProjectPlace>>? = null)
     private class Kept(val named: Named, val at: Long)
 
     private val pages = object : LinkedHashMap<String, Page>(16, 0.75f, true) {
@@ -37,6 +38,10 @@ internal class IssueMemory(val scope: CoroutineScope) {
         val row = page.issue.row
         References.parse(url)?.let { keep(mapOf(it to Named.AnIssue(row.title, row.url, row.state, row.id))) }
     }
+
+    /** It was changed from here: the next time its page opens, it is read whole. */
+    @Synchronized
+    fun changed(url: String) { pages[url]?.let { pages[url] = it.copy(whole = null) } }
 
     /** It is not there any more. */
     @Synchronized
@@ -68,22 +73,28 @@ internal class IssueMemory(val scope: CoroutineScope) {
 
     private val choices = HashMap<Pair<GitHubRepo, String>, List<FilterValue>>()
 
-    /** The values that filter had the last time they were read. */
+    /**
+     * The values that filter had the last time they were read: to show something at once. Whether they have to be read again is only
+     * known by GhReads.readKept.
+     */
     @Synchronized
     fun choices(repo: GitHubRepo, filter: String): List<FilterValue>? = choices[repo to filter]
 
     @Synchronized
     fun keepChoices(repo: GitHubRepo, filter: String, all: List<FilterValue>) { choices[repo to filter] = all }
 
-    private val setups = HashMap<GitHubRepo, Pair<IssueSetup, Long>>()
+    private val setups = HashMap<GitHubRepo, IssueSetup>()
 
-    /** What the repository offers for its issues, the last time it was read. [fresh]: only if that was a while ago at most. */
+    /** What the repository offers for its issues, the last time it was read. */
     @Synchronized
-    fun setup(repo: GitHubRepo, fresh: Boolean = false): IssueSetup? =
-        setups[repo]?.takeIf { !fresh || System.nanoTime() - it.second < TimeUnit.MINUTES.toNanos(FRESH_MINUTES) }?.first
+    fun setup(repo: GitHubRepo): IssueSetup? = setups[repo]
 
     @Synchronized
-    fun keep(repo: GitHubRepo, setup: IssueSetup) { setups[repo] = setup to System.nanoTime() }
+    fun keep(repo: GitHubRepo, setup: IssueSetup) { setups[repo] = setup }
+
+    /** The labels or the milestones were changed from here: what was known of them is not shown any more. */
+    @Synchronized
+    fun forgetChoices() { choices.keys.removeIf { it.second in CHANGED_HERE } }
 
     /** false once the server said it has no statuses. */
     @Synchronized
@@ -92,6 +103,7 @@ internal class IssueMemory(val scope: CoroutineScope) {
     companion object {
         private const val PAGES = 30
         private const val FRESH_MINUTES = 5L
+        private val CHANGED_HERE = setOf("label", "milestone")
 
         fun getInstance(project: Project): IssueMemory = project.service()
     }

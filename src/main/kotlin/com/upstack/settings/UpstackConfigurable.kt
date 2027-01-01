@@ -5,7 +5,9 @@ import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.ColorPanel
+import com.intellij.ui.components.JBLabel
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Cell
 import com.intellij.ui.dsl.builder.MutableProperty
@@ -18,15 +20,16 @@ import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.builder.toNullableProperty
 import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import com.upstack.UpstackBundle.message
+import com.upstack.gh.GhAnswers
 import com.upstack.gh.GhCli
 import com.upstack.gh.GhCommands
 import com.upstack.gh.IssueCommands
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.PullRequestState
-import com.upstack.ui.EnvironmentPanel
-import com.upstack.ui.Help
-import com.upstack.ui.Helps
-import com.upstack.ui.showHelp
+import com.upstack.ui.kit.Help
+import com.upstack.ui.kit.Helps
+import com.upstack.ui.kit.showHelp
+import com.upstack.ui.stack.EnvironmentPanel
 import java.awt.Color
 
 /** Settings | Version Control | Upstack. Los ajustes son globales; el proyecto es para comprobar el entorno. */
@@ -138,6 +141,18 @@ class UpstackConfigurable(private val project: Project) : BoundConfigurable(mess
                     .applyToComponent { showHelp(Help(message("help.issue.news"), listOf(Help.gh(IssueCommands.watched(GitHubRepo("github.com", "OWNER", "REPO")))))) }
                     .comment(message("settings.issue.news.comment"))
             }
+            row(message("settings.kept")) {
+                val size = JBLabel()
+                fun show() {
+                    val bytes = GhAnswers.getInstance().size()
+                    size.text = if (bytes == 0L) message("settings.kept.none") else message("settings.kept.size", StringUtil.formatFileSize(bytes))
+                }
+                show()
+                button(message("settings.kept.forget")) { GhAnswers.getInstance().forgetAll(); show() }
+                    .applyToComponent { showHelp(Help(message("help.settings.kept.forget"))) }
+                    .gap(RightGap.SMALL)
+                cell(size)
+            }.rowComment(message("settings.kept.comment"))
             group(message("settings.environment")) {
                 row {
                     button(message("settings.environment.check")) { environment.check() }

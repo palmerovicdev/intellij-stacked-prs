@@ -4,8 +4,8 @@ import com.intellij.openapi.util.Disposer
 import com.upstack.UpstackBundle.message
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.stack.GitHubRepo
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -28,7 +28,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         val held = gh.respond(args, exit = 1, stderr = "Access denied", hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { button.doClick() }
             waitUntil("initial PR loaded") { onEdt { list.model.size == 1 } }
@@ -48,7 +48,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         gh.respond(pullRequestsPage(origin), stdout = response(13))
         fun open() = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.refresh() } }
         fun list(panel: PullRequestsPanel) = descendants(panel).filterIsInstance<PullRequestList>().single()
-        fun review(panel: PullRequestsPanel) = descendants(panel).filterIsInstance<com.upstack.ui.FilterChip<*>>()[5]
+        fun review(panel: PullRequestsPanel) = descendants(panel).filterIsInstance<com.upstack.ui.kit.FilterChip<*>>()[5]
         try {
             val panel = open()
             waitUntil("it is read") { onEdt { list(panel).model.size } == 1 }
@@ -100,7 +100,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         val previous = settings.remote
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { settings.remote = "origin"; button.doClick() }
             waitUntil("initial PR loaded") { onEdt { list.model.size == 1 } }
@@ -119,7 +119,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         gh.respond(args, stdout = response(14))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { button.doClick() }
             waitUntil("initial row") { onEdt { list.model.size == 1 } }
@@ -139,7 +139,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         val held = gh.respond(args, stdout = response(13), hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { button.doClick() }
             waitUntil("initial row") { onEdt { list.model.size == 1 } }
@@ -157,7 +157,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         gh.respond(args, stdout = response(12))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         onEdt { button.doClick() }
         waitUntil("initial row") { onEdt { list.model.size == 1 } }
         git("remote", "remove", "upstream")
@@ -181,7 +181,7 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         val held = gh.respond(args, stdout = response(13), hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { button.doClick() }
             waitUntil("initial row") { onEdt { list.model.size == 1 } }
@@ -205,13 +205,28 @@ class PullRequestsRefreshFlowTest : FlowTestCase() {
         } finally { held.release() }
     }
 
+    fun `test with one repository there is nothing to choose, and without GitHub the list says it`() {
+        gh.respond(pullRequestsPage(origin), stdout = response(12))
+        val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
+        val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
+        onEdt { panel.refresh() }
+        waitUntil("the row") { onEdt { list.model.size == 1 } }
+        assertFalse("one repository: no chip", onEdt { chips(panel).last().isVisible })
+        git("remote", "set-url", "origin", repoDir.toString())
+        git("remote", "set-url", "upstream", repoDir.toString())
+        repository.update()
+        onEdt { panel.refresh() }
+        waitUntil({ "it says why: ${onEdt { list.emptyText.text }}" }) { onEdt { list.model.size == 0 && list.emptyText.text == message("prs.no.remote") } }
+        awaitQuiet()
+    }
+
     fun `test successful refresh keeps selection only while PR remains open`() {
         val args = pullRequestsPage(origin)
         gh.respond(args, stdout = response(12), times = 2)
         gh.respond(args, stdout = response(13))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val button = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         onEdt { button.doClick() }
         waitUntil("initial row") { onEdt { list.model.size == 1 } }
         onEdt { list.selectedIndex = 0; button.doClick() }

@@ -1,6 +1,6 @@
 package com.upstack.flow
 
-import com.upstack.ui.AvatarPictures
+import com.upstack.ui.kit.AvatarPictures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

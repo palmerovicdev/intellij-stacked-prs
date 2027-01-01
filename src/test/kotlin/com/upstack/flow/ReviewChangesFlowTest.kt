@@ -1,7 +1,5 @@
 package com.upstack.flow
 
-import java.nio.file.Files
-import com.upstack.UpstackBundle.message
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
@@ -11,26 +9,28 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.ui.UiInterceptors
 import com.intellij.ui.components.ActionLink
+import com.upstack.UpstackBundle.message
 import com.upstack.actions.ListPrFlows
-import com.upstack.actions.PrTarget
-import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
 import com.upstack.gh.ReviewVerdict
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.LineNote
 import com.upstack.stack.NewerFiles
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.PrTarget
+import com.upstack.stack.PullRequestDataKeys
 import com.upstack.stack.PullRequestOverview
 import com.upstack.stack.ReviewBlob
 import com.upstack.stack.ReviewFile
 import com.upstack.stack.ReviewNotes
-import com.upstack.ui.LayerChangesPanel
-import com.upstack.ui.LineCommentDialog
-import com.upstack.ui.ReviewChangesPanel
-import com.upstack.ui.ReviewInlayRenderer
-import com.upstack.ui.SubmitReviewDialog
-import com.upstack.ui.componentsOf
+import com.upstack.ui.kit.componentsOf
+import com.upstack.ui.review.LayerChangesPanel
+import com.upstack.ui.review.LineCommentDialog
+import com.upstack.ui.review.ReviewChangesPanel
+import com.upstack.ui.review.ReviewInlayRenderer
+import com.upstack.ui.review.SubmitReviewDialog
 import java.awt.event.ActionEvent
+import java.nio.file.Files
 
 class ReviewChangesFlowTest : FlowTestCase() {
     private val base = "a".repeat(40)
@@ -106,7 +106,7 @@ class ReviewChangesFlowTest : FlowTestCase() {
         } finally { held.release() }
     }
 
-    private fun view(target: com.upstack.actions.PrTarget): ReviewChangesPanel =
+    private fun view(target: com.upstack.stack.PrTarget): ReviewChangesPanel =
         onEdt { ReviewChangesPanel(project, target).also { Disposer.register(testRootDisposable, it) } }
 
     /** The two sides of a file that was there and is, asked at once. */
@@ -463,7 +463,9 @@ class ReviewChangesFlowTest : FlowTestCase() {
         // What is below moved on: it is not of this layer.
         git("switch", "feat/a"); git("commit", "--allow-empty", "-m", "More"); git("switch", "feat/b")
         repository.update()
-        val before = gh.calls().size
+        // The stack itself is read when git moves, and that is not this view.
+        fun asked() = gh.calls().count { it.first() != "stack" }
+        val before = asked()
         val panel = onEdt { LayerChangesPanel(project, repository, LayerChangesPanel.LocalLayer("feat/b", "feat/a", "feat/b", "feat/a")).also { Disposer.register(testRootDisposable, it) } }
         waitUntil({ "its files: ${onEdt { panel.shownFiles to panel.statusText }}" }) { onEdt { panel.shownFiles == listOf("moved file.txt", "two.txt") && panel.loadedFile == "moved file.txt" } }
         onEdt { panel.showFile("two.txt") }
@@ -471,7 +473,7 @@ class ReviewChangesFlowTest : FlowTestCase() {
         Files.writeString(repoDir.resolve("three.txt"), "three\n"); git("add", "three.txt"); git("commit", "-m", "Three")
         onEdt { panel.reload() }
         waitUntil("it follows the branch, in the same file") { onEdt { panel.shownFiles.size == 3 && panel.loadedFile == "two.txt" } }
-        assertEquals("GitHub is not asked", before, gh.calls().size)
+        assertEquals("GitHub is not asked", before, asked())
         awaitQuiet()
     }
 }

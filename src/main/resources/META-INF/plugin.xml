@@ -93,13 +93,15 @@
     <resource-bundle>messages.UpstackBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
-        <diff.DiffExtension implementation="com.upstack.ui.ReviewDiffExtension"/>
-        <fileEditorProvider implementation="com.upstack.ui.GitHubPageEditorProvider"/>
+        <projectService serviceInterface="com.upstack.stack.StackWindows"
+                        serviceImplementation="com.upstack.ui.stack.IdeStackWindows"/>
+        <diff.DiffExtension implementation="com.upstack.ui.review.ReviewDiffExtension"/>
+        <fileEditorProvider implementation="com.upstack.ui.page.GitHubPageEditorProvider"/>
         <toolWindow id="Upstack"
                     anchor="right"
                     canCloseContents="true"
                     icon="/icons/upstack.svg"
-                    factoryClass="com.upstack.ui.StackToolWindowFactory"/>
+                    factoryClass="com.upstack.ui.stack.StackToolWindowFactory"/>
         <notificationGroup id="Upstack" displayType="BALLOON" key="notification.group"/>
         <!-- Tras un commit en una capa intermedia, ofrecer el rebase upstack. -->
         <checkinHandlerFactory implementation="com.upstack.stack.RestackCheckinHandlerFactory"/>

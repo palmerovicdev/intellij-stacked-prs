@@ -42,6 +42,23 @@ el plugin no usa: se quita con un script de inicio (`-I nohot.gradle`) que vací
 En CI no hay IDEA instalada: `setup-java` pone un JDK 25, Gradle corre sobre él y lo usa como
 toolchain, porque la ruta de `org.gradle.java.installations.paths` no existe allí.
 
+## Cómo está repartido el código
+
+Todo está en `src/main/kotlin/com/upstack`:
+
+| Paquete | Qué tiene |
+|---|---|
+| `gh` | Ejecutar `gh` y `git`: los comandos, la cola de lecturas (`GhReads`) y las listas en disco (`GhAnswers`) |
+| `stack` | El modelo y lo que se lee y escribe, sin ventanas. `StackService` tiene el estado; `WriteQueue`, las escrituras, de una en una; `Rebases`, el rebase y sus conflictos; `EnvironmentService`, `gh` y la sesión |
+| `actions` | Las acciones de menús y barras, y los pasos de cada una |
+| `settings` | Los ajustes y su página |
+| `ui.kit` | Piezas que usan todas las vistas: ayuda, chips, listas pintadas, selector. No depende de ningún otro paquete de `ui` |
+| `ui.page` | Lo común a la página de un PR y la de un *issue* |
+| `ui.pr`, `ui.issues`, `ui.review`, `ui.stack` | Cada parte de la ventana, con sus diálogos |
+
+`stack` no importa nada de `ui`: cuando necesita una ventana la pide por `StackWindows`, que
+implementa `IdeStackWindows` y se registra en `plugin.xml`.
+
 ## Comandos
 
 ```bash

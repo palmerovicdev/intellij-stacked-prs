@@ -8,12 +8,12 @@ import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.ui.UiInterceptors
-import com.upstack.actions.LayerSelection
-import com.upstack.actions.StackDataKeys
+import com.upstack.stack.LayerSelection
 import com.upstack.stack.LocalStack
 import com.upstack.stack.LocalStackEntry
+import com.upstack.stack.StackDataKeys
 import com.upstack.stack.StackState
-import com.upstack.ui.CloseStackDialog
+import com.upstack.ui.stack.CloseStackDialog
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
 

@@ -4,8 +4,8 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.ui.SearchTextField
 import com.upstack.UpstackBundle.message
 import com.upstack.stack.GitHubRepo
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -24,7 +24,7 @@ class PullRequestsReviewFilterFlowTest : FlowTestCase() {
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val filters = onEdt { chips(panel) }
         fun numbers() = (0 until list.model.size).map { list.model.getElementAt(it).number }
         try {

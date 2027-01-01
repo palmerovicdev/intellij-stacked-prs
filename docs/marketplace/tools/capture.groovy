@@ -190,7 +190,7 @@ Thread.start("upstack-shots") {
             proc.waitFor()
             say("git ${args.join(' ')} -> ${proc.exitValue()} ${out.trim().take(200)}")
         }
-        def panel = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.StackPanel" } } }
+        def panel = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.stack.StackPanel" } } }
         def list = { edt { field(panel(), "list") } }
         def rowIndex = { String branch ->
             edt {
@@ -328,14 +328,14 @@ Thread.start("upstack-shots") {
         def method = { Object o, String name -> def theirs = (o.getClass().methods + o.getClass().declaredMethods).toList(); def m = theirs.find { it.name == name } ?: theirs.find { it.name.startsWith(name) }; m.accessible = true; m }
         def fn = java.lang.reflect.Proxy.newProxyInstance(CL, [cls("kotlin.jvm.functions.Function0")] as Class[], { p, m, a -> null } as java.lang.reflect.InvocationHandler)
         def targetOf = { Object pr ->
-            def targets = cls("com.upstack.actions.PrTarget").getField("Companion").get(null)
+            def targets = cls("com.upstack.stack.PrTarget").getField("Companion").get(null)
             method(targets, "fromPullRequest").invoke(targets, pr)
         }
-        def cards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+        def cards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.pr.PullRequestList" && it.showing } } }
         def setIcons = { p ->
             // Initials, not the pictures of whoever has these logins on GitHub: set before anything asks for one.
             def icons = field(field(field(p, "writes"), "avatars"), "icons")
-            def make = cls("com.upstack.ui.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
+            def make = cls("com.upstack.ui.kit.AvatarIcon").declaredConstructors.find { it.parameterCount == 4 }
             make.accessible = true
             ["sam-rivera", "noa-lin", "teo-marsh"].each { icons[it] = make.newInstance(it, null, 20, fn) }
         }
@@ -440,7 +440,7 @@ Thread.start("upstack-shots") {
         step("pull requests") {
             def cm = tw.contentManager
             edt { cm.setSelectedContent(cm.contents.find { it.displayName == "Pull Requests" }); tw.stretchWidth(160) }
-            def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+            def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.pr.PullRequestList" && it.showing } } }
             for (int i = 0; i < 40 && !(edt { prs()?.model?.size }); i++) pause(500)
             def l = prs()
             def row = edt { (0..<l.model.size).find { l.model.getElementAt(it).number == 482 } }
@@ -481,13 +481,13 @@ Thread.start("upstack-shots") {
                 // The page is in the editor: the tool window leaves it the room.
                 tw.stretchWidth(-220)
             }
-            def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.PullRequestList" && it.showing } } }
+            def prs = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.pr.PullRequestList" && it.showing } } }
             for (int i = 0; i < 40 && !(edt { prs()?.model?.size }); i++) pause(500)
             def l = prs()
             def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 482 } }
             def target = targetOf(pr)
-            def opener = cls("com.upstack.ui.PullRequestEditors").getField("INSTANCE").get(null)
-            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" } }
+            def opener = cls("com.upstack.ui.page.PullRequestEditors").getField("INSTANCE").get(null)
+            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.pr.PullRequestDetailPanel" } }
             edt {
                 opener.getClass().declaredMethods.find { it.name == "show" }.invoke(opener, project, pr, target, null, null)
                 def p = page()
@@ -607,7 +607,7 @@ Thread.start("upstack-shots") {
                 frame.setLocation((int) (screen.x + screen.width - 1420), (int) screen.y + 60)
                 cm.setSelectedContent(cm.contents.find { it.displayName == "Issues" })
             }
-            def issueCards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.IssueCards" && it.showing } } }
+            def issueCards = { edt { all(tw.component).find { it.getClass().name == "com.upstack.ui.issues.IssueCards" && it.showing } } }
             for (int i = 0; i < 40 && !(edt { issueCards()?.model?.size }); i++) pause(500)
             def l = issueCards()
             edt { l.selectedIndex = 0 }
@@ -660,9 +660,9 @@ Thread.start("upstack-shots") {
             pause(1500)
             edt { tw.stretchWidth(-220) }
             def issue = edt { l.model.getElementAt(0) }
-            def links = cls("com.upstack.ui.GitHubLinks").getField("INSTANCE").get(null)
+            def links = cls("com.upstack.ui.page.GitHubLinks").getField("INSTANCE").get(null)
             edt { links.getClass().declaredMethods.find { it.name == "open" && it.parameterTypes[0].simpleName == "Project" }.invoke(links, project, issue.url) }
-            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.IssueDetailPanel" } }
+            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.issues.IssueDetailPanel" } }
             def shownPage = null
             for (int i = 0; i < 40 && shownPage == null; i++) { shownPage = edt { page() }; if (shownPage == null) pause(500) }
             edt { setIcons(shownPage) }
@@ -701,7 +701,7 @@ Thread.start("upstack-shots") {
             drafts.accessible = true
             def draft = drafts.newInstance("Say the rate a refund used", "Support cannot tell which rate was applied when a customer asks.\n\n- [ ] Show it in the refund dialog\n- [ ] Keep it in the audit log\n\nFollows #470.",
                 ["payments"], ["sam-rivera"], null, "Feature", null)
-            def news = cls("com.upstack.ui.NewIssue").getField("INSTANCE").get(null)
+            def news = cls("com.upstack.ui.issues.NewIssue").getField("INSTANCE").get(null)
             def repository = edt { method(issuesPanel, "github").invoke(issuesPanel) }
             later { def m = news.getClass().declaredMethods.find { it.name == "open" && it.parameterCount == 5 }; m.accessible = true; m.invoke(news, project, repository, draft, false, null) }
             def made = dialogTitled("New Issue")
@@ -724,8 +724,8 @@ Thread.start("upstack-shots") {
             def l = showCards()
             def pr = edt { (0..<l.model.size).collect { l.model.getElementAt(it) }.find { it.number == 483 } }
             def target = targetOf(pr)
-            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.PullRequestDetailPanel" && field(it, "pr").number == 483 } }
-            edt { def prFlows = cls("com.upstack.actions.PrFlows").getField("INSTANCE").get(null); prFlows.showPage(project, target, cls("com.upstack.ui.PageTab").enumConstants.find { it.name() == "CHECKS" }, null); def p = page(); if (p != null) setIcons(p) }
+            def page = { all(frame.rootPane).find { it.getClass().name == "com.upstack.ui.pr.PullRequestDetailPanel" && field(it, "pr").number == 483 } }
+            edt { def prFlows = cls("com.upstack.actions.PrFlows").getField("INSTANCE").get(null); prFlows.showPage(project, target, cls("com.upstack.ui.pr.PageTab").enumConstants.find { it.name() == "CHECKS" }, null); def p = page(); if (p != null) setIcons(p) }
             def shown = null
             for (int i = 0; i < 40 && shown == null; i++) { shown = edt { page() }; if (shown == null) pause(250) }
             if (edt { field(field(field(shown, "writes"), "avatars"), "icons").isEmpty() }) edt { setIcons(shown) }

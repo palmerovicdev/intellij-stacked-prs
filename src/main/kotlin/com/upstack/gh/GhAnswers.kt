@@ -38,6 +38,14 @@ internal class GhAnswers {
         }
     }
 
+    /** How much there is, in bytes. */
+    fun size(): Long = runCatching { Files.list(folder).use { files -> files.mapToLong { Files.size(it) }.sum() } }.getOrDefault(0)
+
+    /** Deletes all of them. false: some could not be. */
+    fun forgetAll(): Boolean = runCatching {
+        if (Files.isDirectory(folder)) Files.list(folder).use { files -> files.toList() }.forEach(Files::deleteIfExists)
+    }.isSuccess
+
     private fun forgetOld() {
         val limit = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(DAYS)
         Files.list(folder).use { files ->

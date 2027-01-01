@@ -6,10 +6,10 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.testFramework.TestActionEvent
-import com.upstack.actions.PrTarget
-import com.upstack.actions.PullRequestDataKeys
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PrState
+import com.upstack.stack.PrTarget
+import com.upstack.stack.PullRequestDataKeys
 import com.upstack.stack.StackJson
 import java.awt.datatransfer.DataFlavor
 

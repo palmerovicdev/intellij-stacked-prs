@@ -4,8 +4,8 @@ import com.intellij.openapi.util.Disposer
 import com.upstack.UpstackBundle.message
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.PullRequestState
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -31,7 +31,7 @@ class PullRequestsStatusFilterFlowTest : FlowTestCase() {
         gh.respond(all, stdout = response(14, "CLOSED"))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val status = onEdt { chips(panel)[0] }
         try {
             assertEquals(listOf("Open", "Closed", "Merged", "All"), onEdt { (0 until status.itemCount).map { status.getItemAt(it).toString() } })
@@ -62,7 +62,7 @@ class PullRequestsStatusFilterFlowTest : FlowTestCase() {
         gh.respond(second, stdout = response(19, "CLOSED"))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
         val status = onEdt { chips(panel)[0] }
         onEdt { refresh.doClick() }

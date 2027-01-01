@@ -148,6 +148,10 @@ object ReviewDiffReader {
         repo: GitHubRepo,
         number: Int,
         url: String,
+        /** What was read before: with the same commits, its files are the same and are not asked for again. */
+        known: ReviewSnapshot? = null,
+        /** The conversations, if they were just read. */
+        knownThreads: List<ReviewThread>? = null,
         run: suspend (List<String>) -> GhResult,
     ): ReviewDiffRead {
         val urlRepo = GitHubRepo.fromPullRequestUrl(url)
@@ -158,11 +162,17 @@ object ReviewDiffReader {
         if (!first.ok) return ReviewDiffRead.Failure(first.errorText)
         val revisions = ReviewDiff.parseRevisions(first.stdout) ?: return ReviewDiffRead.Failure("Invalid pull request revisions")
 
+        suspend fun readThreads(): ReviewThreadRead = knownThreads?.let { ReviewThreadRead.Success(it) } ?: ReviewThreadReader.read(repo, number, run)
+        if (known != null && known.revisions == revisions) return when (val threads = readThreads()) {
+            is ReviewThreadRead.Failure -> ReviewDiffRead.Failure(threads.message)
+            is ReviewThreadRead.Success -> ReviewDiffRead.Success(known.copy(threads = threads.threads))
+        }
+
         // At once: none of them needs another. But after the revisions, which say of which commits the files are.
         val (compare, fileResult, threadResult) = coroutineScope {
             val compare = async { run(GhCommands.prMergeBase(repo, revisions.base, revisions.head)) }
             val files = async { run(GhCommands.prFiles(repo, number)) }
-            val threads = async { ReviewThreadReader.read(repo, number, run) }
+            val threads = async { readThreads() }
             Triple(compare.await(), files.await(), threads.await())
         }
         if (!compare.ok) return ReviewDiffRead.Failure(compare.errorText)

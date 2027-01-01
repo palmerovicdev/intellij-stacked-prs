@@ -1,15 +1,13 @@
 package com.upstack.flow
 
-import com.upstack.Notifier
-import com.intellij.openapi.ui.Messages
-import javax.swing.JTextField
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.UiInterceptors
 import com.intellij.util.ui.UIUtil
+import com.upstack.Notifier
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.Subject
 import com.upstack.flow.IssueSamples.github
 import com.upstack.flow.OverviewSamples.answerPage
 import com.upstack.gh.CloseReason
@@ -40,31 +38,33 @@ import com.upstack.stack.IssueView
 import com.upstack.stack.Operation
 import com.upstack.stack.PrLabel
 import com.upstack.stack.Reference
+import com.upstack.stack.Subject
 import com.upstack.stack.TextVersion
-import com.upstack.ui.DeleteIssueDialog
-import com.upstack.ui.FieldDialog
-import com.upstack.ui.FilterChip
-import com.upstack.ui.GitHubLinks
-import com.upstack.ui.IssueCards
-import com.upstack.ui.IssueDetailPanel
-import com.upstack.ui.IssueDrafts
-import com.upstack.ui.IssueEditors
-import com.upstack.ui.IssueFormDialog
-import com.upstack.ui.IssueTab
-import com.upstack.ui.IssuesPanel
-import com.upstack.ui.LabelsDialog
-import com.upstack.ui.MarkdownView
-import com.upstack.ui.MenuItem
-import com.upstack.ui.NewIssue
-import com.upstack.ui.NewIssueDialog
-import com.upstack.ui.PickDialog
-import com.upstack.ui.WrappingText
-import com.upstack.ui.componentsOf
+import com.upstack.ui.issues.DeleteIssueDialog
+import com.upstack.ui.issues.FieldDialog
+import com.upstack.ui.issues.IssueCards
+import com.upstack.ui.issues.IssueDetailPanel
+import com.upstack.ui.issues.IssueDrafts
+import com.upstack.ui.issues.IssueFormDialog
+import com.upstack.ui.issues.IssueTab
+import com.upstack.ui.issues.IssuesPanel
+import com.upstack.ui.issues.LabelsDialog
+import com.upstack.ui.issues.NewIssue
+import com.upstack.ui.issues.NewIssueDialog
+import com.upstack.ui.kit.FilterChip
+import com.upstack.ui.kit.MenuItem
+import com.upstack.ui.kit.PickDialog
+import com.upstack.ui.kit.WrappingText
+import com.upstack.ui.kit.componentsOf
+import com.upstack.ui.page.GitHubLinks
+import com.upstack.ui.page.IssueEditors
+import com.upstack.ui.page.MarkdownView
 import java.awt.event.KeyEvent
 import java.net.URI
 import java.time.Instant
 import javax.swing.AbstractButton
 import javax.swing.JLabel
+import javax.swing.JTextField
 import javax.swing.event.HyperlinkEvent
 
 /** The issues: their list, their page, the checks of their texts and where the numbers in them lead. */
@@ -112,7 +112,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(list(after = "A"), stdout = IssueSamples.list(listOf(8, 6), null, found = 3))
         val panel = panel()
         assertEquals("nothing is asked until it is seen", emptyList<Any>(), gh.calls().filter { it == list() })
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 8, 9)
         assertEquals(message("issues.count.partial", 2, 3), onEdt { panel.statusText })
         assertTrue(texts(panel).containsAll(listOf("Open 5", "Closed 2")))
@@ -127,7 +127,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(list(text = "slow"), stdout = IssueSamples.list(listOf(8), null))
         gh.respond(list(IssueView.CLOSED, "slow"), stdout = IssueSamples.list(listOf(3), null))
         val panel = panel()
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 9, 8)
         onEdt { search(panel).text = "slow" }
         awaitShown(panel, 8)
@@ -143,9 +143,9 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(list(), stdout = IssueSamples.list(listOf(9), null), times = 1)
         gh.respond(list(), exit = 1, stderr = "HTTP 502")
         val panel = panel()
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 9)
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         waitUntil("it says why") { onEdt { "HTTP 502" in panel.statusText } }
         assertEquals(listOf(9), onEdt { panel.shownIssues })
     }
@@ -186,7 +186,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(list(text = "label:\"good first\""), stdout = IssueSamples.list(listOf(8), null))
         gh.respond(GhCommands.repoLabels(github), stdout = """[{"name":"bug","color":"ff0000","description":"It fails"},{"name":"good first","color":"00ff00","description":""}]""")
         val panel = panel()
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 9, 8)
         assertFalse("nothing is asked until the filter is pressed", GhCommands.repoLabels(github) in gh.calls())
         val label = onEdt { chip(panel, message("issues.filter.label")) }
@@ -207,7 +207,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(list(), stdout = IssueSamples.list(listOf(9), null))
         gh.respond(GhCommands.assignableUsers(github), stdout = """[{"data":{"repository":{"assignableUsers":{"nodes":[{"login":"bob"},{"login":"ana"}]}}}}]""")
         val panel = panel().also { it.typingMs = 60_000 }
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 9)
         write(panel, "slow assi")
         assertEquals(listOf("assignee:"), suggested(panel))
@@ -227,7 +227,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(list(), stdout = IssueSamples.list(listOf(9), null))
         gh.respond(list(text = "\"lable:bug\""), stdout = IssueSamples.list(listOf(5), null))
         val panel = panel()
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 9)
         onEdt { search(panel).text = "label:" }
         Thread.sleep(200)
@@ -300,7 +300,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(IssueCommands.pulse(github, 7), stdout = """{"data":{"repository":{"issue":{"updatedAt":"x"}}}}""")
         val page = onEdt { IssueDetailPanel(project, issue, 100).also { it.watched = { true }; Disposer.register(testRootDisposable, it) } }
         waitUntil("the short question is asked") { gh.calls().count { it == IssueCommands.pulse(github, 7) } >= 4 }
-        assertEquals("the first one and the one that learns the answer", 2, gh.calls().count { it == IssueCommands.issue(github, 7) })
+        assertEquals("only the first one: it learns the answer meanwhile", 1, gh.calls().count { it == IssueCommands.issue(github, 7) })
         onEdt { Disposer.dispose(page) }
         awaitQuiet()
         gh.respond(IssueCommands.issue(github, 7), stdout = IssueSamples.issue(), hold = true)
@@ -353,7 +353,7 @@ class IssuesFlowTest : FlowTestCase() {
         assertEquals("nothing was written", emptyList<Any>(), gh.writes())
         assertEquals("and nothing was lost", "Mine", onEdt { page.descriptionEditor?.newBody })
         // The page reads the text the samples have; what was seen last is what GitHub says.
-        onEdt { page.descriptionEditor!!.onGitHub(com.upstack.ui.InlineEditor.Text("Prices are slow", "Theirs")) }
+        onEdt { page.descriptionEditor!!.onGitHub(com.upstack.ui.page.InlineEditor.Text("Prices are slow", "Theirs")) }
         click(page, message("page.edit.ok"))
         waitUntil("saving again does it") { gh.writes() == listOf(edit) }
         awaitQuiet()
@@ -587,7 +587,7 @@ class IssuesFlowTest : FlowTestCase() {
         gh.respond(change, exit = 1, stderr = "failed to update ${urlOf(6)}: 'me' not found\nfailed to update 1 issue")
         for (number in listOf(9, 6)) gh.respond(IssueCommands.close(urlOf(number), CloseReason.NOT_PLANNED, null))
         val panel = panel()
-        onEdt { panel.read() }
+        onEdt { panel.refresh() }
         awaitShown(panel, 9, 8, 6)
         val cards = onEdt { componentsOf(panel).filterIsInstance<IssueCards>().single() }
         fun selected() = onEdt { cards.selectedValuesList.map { it.number } }

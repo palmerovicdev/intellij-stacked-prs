@@ -5,8 +5,8 @@ import com.upstack.UpstackBundle.message
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.stack.GitHubRepo
 import com.upstack.stack.PullRequestState
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -26,7 +26,7 @@ class ReviewFilterEdgeFlowTest : FlowTestCase() {
         gh.respond(closed, stdout = response(14, null))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
         val chips = onEdt { chips(panel) }
         try {
@@ -58,7 +58,7 @@ class ReviewFilterEdgeFlowTest : FlowTestCase() {
         val previous = settings.remote
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val chips = onEdt { chips(panel) }
         try {
             onEdt { settings.remote = "origin"; refresh.doClick() }

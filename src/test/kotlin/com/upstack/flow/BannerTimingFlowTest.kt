@@ -24,7 +24,7 @@ class BannerTimingFlowTest : FlowTestCase() {
     private fun views(): Int = gh.calls().count { it == VIEW }
 
     /** Lo que mira la ventana en disco: el fichero que deja gh-stack mientras el rebase espera. */
-    private fun stillStopped(): Boolean = service.stackRebaseInProgress(repository)
+    private fun stillStopped(): Boolean = service.rebases.inProgress(repository)
 
     /** Carga [view] y deja la siguiente lectura retenida: la que pide la escritura del test al terminar. */
     private fun loadThenHoldNextView(view: String, next: String, matches: (StackState.Loaded) -> Boolean): Pair<StackState.Loaded, FakeGh.Rule> {
@@ -50,14 +50,14 @@ class BannerTimingFlowTest : FlowTestCase() {
         // Lo que pinta la ventana: el estado y lo pendiente de subir, cada vez que cambia uno de los dos.
         val both = CopyOnWriteArrayList<String>()
         val watcher = service.launch {
-            combine(service.state, service.pushPending) { state, pending -> state to pending[root] }.collect { (state, pending) ->
+            combine(service.state, service.rebases.pushPending) { state, pending -> state to pending[root] }.collect { (state, pending) ->
                 val outdated = (state as? StackState.Loaded)?.snapshot?.outdatedLayers.orEmpty()
                 if (outdated.isNotEmpty() && !pending.isNullOrEmpty()) both += "needs rebase ${outdated.map { it.branch }} + push $pending"
             }
         }
         try {
             val before = views()
-            service.rebase(RebaseScope.STACK, repository)
+            service.rebases.start(RebaseScope.STACK, repository)
             awaitNotificationWith(msg("op.rebase.done"))
             awaitIdle()
             waitUntil("the rebased stack is being read") { views() > before }
@@ -65,15 +65,15 @@ class BannerTimingFlowTest : FlowTestCase() {
             // Mientras se lee, la ventana sigue con la pila de antes y aun no ofrece subirla.
             val stale = service.state.value as StackState.Loaded
             assertEquals(listOf("feat/b"), stale.snapshot.outdatedLayers.map { it.branch })
-            assertNull("push pending before the rebased stack is read", service.pushPending.value[root])
+            assertNull("push pending before the rebased stack is read", service.rebases.pushPending.value[root])
 
             held.release()
-            waitUntil({ "push pending after the read, got ${service.pushPending.value}" }) {
-                service.pushPending.value[root] == setOf("feat/a", "feat/b")
+            waitUntil({ "push pending after the read, got ${service.rebases.pushPending.value}" }) {
+                service.rebases.pushPending.value[root] == setOf("feat/a", "feat/b")
             }
             val fresh = service.state.value as StackState.Loaded
             assertEquals(emptyList<String>(), fresh.snapshot.outdatedLayers.map { it.branch })
-            assertEquals(listOf("feat/a", "feat/b"), service.unpushedLayers(fresh))
+            assertEquals(listOf("feat/a", "feat/b"), service.rebases.unpushedLayers(fresh))
             assertEquals(emptyList<String>(), both)
         } finally {
             watcher.cancel()
@@ -93,7 +93,7 @@ class BannerTimingFlowTest : FlowTestCase() {
 
         try {
             val before = views()
-            val job = service.continueRebase()
+            val job = service.rebases.resume()
             waitUntil("continue reaches gh") { continueCall in gh.writes() }
             // gh-stack borra su fichero al terminar el `--continue`.
             Files.delete(repoDir.resolve(".git/gh-stack-rebase-state"))
@@ -125,7 +125,7 @@ class BannerTimingFlowTest : FlowTestCase() {
 
         try {
             val before = views()
-            service.rebase(RebaseScope.STACK, repository)
+            service.rebases.start(RebaseScope.STACK, repository)
             waitUntil("rebase reaches gh") { rebase in gh.writes() }
             leaveStackRebaseInProgress()
             stop.release()

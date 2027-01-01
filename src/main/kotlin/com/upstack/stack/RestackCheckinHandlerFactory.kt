@@ -18,7 +18,7 @@ internal class RestackCheckinHandlerFactory : CheckinHandlerFactory() {
             override fun checkinSuccessful() {
                 // Con el ajuste en «no hacer nada», ni siquiera se crea el servicio.
                 if (UpstackSettings.getInstance().restackAfterCommit == RestackMode.NEVER) return
-                StackService.getInstance(panel.project).afterCommit(panel.roots)
+                StackService.getInstance(panel.project).rebases.afterCommit(panel.roots)
             }
         }
 }

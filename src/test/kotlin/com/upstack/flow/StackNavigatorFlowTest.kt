@@ -10,8 +10,8 @@ import com.upstack.stack.GitHubRepo
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.StackPosition
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.StackNavigator
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.stack.StackNavigator
 import java.awt.Point
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent

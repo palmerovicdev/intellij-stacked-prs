@@ -1,7 +1,7 @@
 package com.upstack.flow
 
 import com.intellij.openapi.util.Disposer
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import java.awt.event.MouseWheelEvent

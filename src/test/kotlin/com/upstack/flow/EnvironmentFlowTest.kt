@@ -12,8 +12,8 @@ import com.upstack.gh.Tool
 import com.upstack.gh.VersionStatus
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.StackState
-import com.upstack.ui.EnvironmentPanel
-import com.upstack.ui.LoginDialog
+import com.upstack.ui.stack.EnvironmentPanel
+import com.upstack.ui.stack.LoginDialog
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -39,7 +39,7 @@ class EnvironmentFlowTest : FlowTestCase() {
 
     private fun check(): EnvironmentReport {
         var report: EnvironmentReport? = null
-        val job = service.launch { report = service.checkEnvironment() }
+        val job = service.launch { report = service.environment.check() }
         waitUntil("the environment check finishes") { job.isCompleted }
         return requireNotNull(report)
     }
@@ -121,7 +121,7 @@ class EnvironmentFlowTest : FlowTestCase() {
 
         val prompts = CopyOnWriteArrayList<LoginPrompt>()
         var result: GhResult? = null
-        val job = service.launch { result = service.logIn("github.com") { prompts += it } }
+        val job = service.launch { result = service.environment.logIn("github.com") { prompts += it } }
         waitUntil("gh auth login finishes") { job.isCompleted }
 
         assertTrue(result?.ok == true)

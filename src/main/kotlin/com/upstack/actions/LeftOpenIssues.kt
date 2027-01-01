@@ -15,6 +15,7 @@ import com.upstack.stack.Named
 import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.Reference
 import com.upstack.stack.References
+import com.upstack.stack.Subject
 import com.upstack.stack.WriteOutcome
 import git4idea.repo.GitRepository
 import kotlinx.coroutines.CoroutineScope

@@ -3,10 +3,9 @@ package com.upstack.flow
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.SearchTextField
 import com.upstack.UpstackBundle.message
-import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -26,7 +25,7 @@ class PullRequestsSearchFlowTest : FlowTestCase() {
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         onEdt { refresh.doClick() }
         waitUntil("initial PRs loaded") { onEdt { list.model.size == 2 } }
         fun checkSearch(query: String, expected: List<Int>) = onEdt {
@@ -56,13 +55,13 @@ class PullRequestsSearchFlowTest : FlowTestCase() {
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { refresh.doClick() }
             waitUntil("loaded") { onEdt { list.model.size == 2 } }
             onEdt { list.selectedIndex = 1; search.text = "Beta" }
             assertEquals(13, onEdt { list.selectedValue?.number })
-            assertEquals(13, onEdt { com.upstack.actions.PullRequestDataKeys.TARGET.getData(panel.selectionContext())?.number })
+            assertEquals(13, onEdt { com.upstack.stack.PullRequestDataKeys.TARGET.getData(panel.selectionContext())?.number })
             onEdt { refresh.doClick() }
             waitUntil("held failure") { gh.calls().count { it == args } >= 2 }
             onEdt { search.text = "Alpha" }

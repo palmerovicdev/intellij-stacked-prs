@@ -12,10 +12,10 @@ import com.intellij.ui.dsl.builder.panel
 import com.intellij.util.ui.JBUI
 import com.upstack.UpstackBundle.message
 import com.upstack.stack.PrTemplate
-import com.upstack.ui.Help
-import com.upstack.ui.WrappingText
-import com.upstack.ui.onChange
-import com.upstack.ui.showHelp
+import com.upstack.ui.kit.Help
+import com.upstack.ui.kit.WrappingText
+import com.upstack.ui.kit.onChange
+import com.upstack.ui.kit.showHelp
 import java.awt.BorderLayout
 import javax.swing.JPanel
 import javax.swing.ListSelectionModel

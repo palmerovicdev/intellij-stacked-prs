@@ -79,7 +79,7 @@ class StackServiceFlowTest : FlowTestCase() {
         gh.respond(listOf("stack", "rebase", "--abort"))
         leaveStackRebaseInProgress()
 
-        service.rebase(RebaseScope.UPSTACK, repository)
+        service.rebases.start(RebaseScope.UPSTACK, repository)
         val warning = awaitNotificationWith(msg("conflict.rebase"))
         assertEquals(NotificationType.WARNING, warning.type)
         assertEquals(
@@ -189,11 +189,11 @@ class StackServiceFlowTest : FlowTestCase() {
         gh.respond(listOf("stack", "rebase"))
         gh.respond(listOf("stack", "push"))
 
-        service.rebase(RebaseScope.STACK, repository)
+        service.rebases.start(RebaseScope.STACK, repository)
         val done = awaitNotificationWith(msg("op.rebase.done"))
         // Quedan pendientes con el refresco que lee la pila rebasada, no con el aviso (ver BannerTimingFlowTest).
-        waitUntil({ "push pending, got ${service.pushPending.value}" }) {
-            service.pushPending.value[state.repo.root] == setOf("feat/a", "feat/b")
+        waitUntil({ "push pending, got ${service.rebases.pushPending.value}" }) {
+            service.rebases.pushPending.value[state.repo.root] == setOf("feat/a", "feat/b")
         }
 
         // El aviso sale antes de soltar la escritura (ver C13): se pulsa cuando ya ha terminado.
@@ -201,7 +201,7 @@ class StackServiceFlowTest : FlowTestCase() {
         press(done, msg("action.push.stack"))
         awaitNotificationWith(msg("op.push.done"))
         assertEquals(listOf(listOf("stack", "rebase"), listOf("stack", "push")), gh.writes())
-        waitUntil("push clears pending layers") { service.pushPending.value[state.repo.root] == null }
+        waitUntil("push clears pending layers") { service.rebases.pushPending.value[state.repo.root] == null }
     }
 
     private fun assumeRerereUnanswered() {
@@ -214,7 +214,7 @@ class StackServiceFlowTest : FlowTestCase() {
         gh.respond(listOf("stack", "rebase"))
         answerMessages(Messages.YES)
 
-        service.rebase(RebaseScope.STACK, repository)
+        service.rebases.start(RebaseScope.STACK, repository)
         awaitNotificationWith(msg("op.rebase.done"))
         assertEquals("true", gitConfig("rerere.enabled"))
         assertEquals("true", gitConfig("rerere.autoupdate"))
@@ -226,7 +226,7 @@ class StackServiceFlowTest : FlowTestCase() {
         gh.respond(listOf("stack", "rebase"))
         answerMessages(Messages.NO)
 
-        service.rebase(RebaseScope.STACK, repository)
+        service.rebases.start(RebaseScope.STACK, repository)
         awaitNotificationWith(msg("op.rebase.done"))
         assertEquals("true", gitConfig("gh-stack.rerere-declined"))
         assertNull(gitConfig("rerere.enabled"))
@@ -236,7 +236,7 @@ class StackServiceFlowTest : FlowTestCase() {
         assumeRerereUnanswered()
         answerMessages(Messages.CANCEL)
 
-        val job = service.rebase(RebaseScope.STACK, repository)
+        val job = service.rebases.start(RebaseScope.STACK, repository)
         waitUntil("rebase gives up") { job.isCompleted }
         assertEquals(emptyList<Any>(), gh.writes())
         assertNull(gitConfig("gh-stack.rerere-declined"))

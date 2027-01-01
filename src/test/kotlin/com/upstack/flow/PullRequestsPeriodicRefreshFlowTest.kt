@@ -5,8 +5,8 @@ import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhAnswers
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.GitHubRepo
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,7 +28,7 @@ class PullRequestsPeriodicRefreshFlowTest : FlowTestCase() {
         val refreshingMore = gh.respond(second, stdout = response(13, "New 13"), hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
         try {
             onEdt { refresh.doClick() }
@@ -62,7 +62,7 @@ class PullRequestsPeriodicRefreshFlowTest : FlowTestCase() {
         val visible = AtomicBoolean(false)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = visible::get } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { refresh.doClick() }
             waitUntil("initial load") { onEdt { list.model.size == 1 } }
@@ -88,7 +88,7 @@ class PullRequestsPeriodicRefreshFlowTest : FlowTestCase() {
         val failed = gh.respond(second, exit = 1, stderr = "Page denied", hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
         try {
             onEdt { refresh.doClick() }
@@ -129,6 +129,10 @@ class PullRequestsPeriodicRefreshFlowTest : FlowTestCase() {
         onEdt { panel.recentMs = 0; panel.comeBack() }
         waitUntil("both pages are read again") { onEdt { list.model.size == 2 && list.model.getElementAt(1).title == "New 13" } }
         assertEquals(13, onEdt { list.selectedValue?.number })
+        val before = gh.calls().count { it == second }
+        onEdt { panel.refresh() }
+        waitUntil("Refresh reads both too") { gh.calls().count { it == second } == before + 1 && onEdt { more.isEnabled } }
+        assertEquals(2, onEdt { list.model.size })
     }
 
     fun `test a project that opens shows the last list while it is read`() {
@@ -152,9 +156,13 @@ class PullRequestsPeriodicRefreshFlowTest : FlowTestCase() {
         } finally { held.release() }
         waitUntil("and then the one of GitHub") { titles(listOf(after)) == listOf("New") }
 
+        assertTrue(disk.size() > 0)
         java.nio.file.Files.list(disk.folder).use { it.toList() }.forEach { java.nio.file.Files.writeString(it, "{ broken") }
         val broken = open()
         onEdt { broken.comeBack() }
         waitUntil("one that cannot be read is ignored") { titles(listOf(broken)) == listOf("New") }
+        assertTrue(disk.forgetAll())
+        assertEquals(0, disk.size())
+        assertNull(disk.last(first))
     }
 }

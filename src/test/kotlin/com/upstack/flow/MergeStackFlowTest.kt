@@ -8,7 +8,7 @@ import com.upstack.gh.MergeMethod
 import com.upstack.settings.UpstackProjectSettings
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.StackState
-import com.upstack.ui.MergeStackDialog
+import com.upstack.ui.stack.MergeStackDialog
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**

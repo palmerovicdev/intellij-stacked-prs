@@ -25,8 +25,8 @@ class ConflictsFlowTest : FlowTestCase() {
         val stop = requireNotNull(awaitState<StackState> { it.repo?.rebase?.otherWorktree != null }.repo?.rebase)
         assertEquals("feat/a", stop.branch)
         assertEquals(other.toString(), stop.otherWorktree)
-        service.onChangesUpdated()
-        assertNull(service.conflicts.value)
+        service.rebases.onChangesUpdated()
+        assertNull(service.rebases.conflicts.value)
     }
 
     /** `feat/a` y `main` cambian la misma linea; git se para al rebasar `feat/a` sobre `main`. */
@@ -53,7 +53,7 @@ class ConflictsFlowTest : FlowTestCase() {
 
     private fun awaitConflicts(count: Int) {
         refreshChanges()
-        waitUntil({ "conflicts $count, got ${service.conflicts.value}" }) { service.conflicts.value == count }
+        waitUntil({ "conflicts $count, got ${service.rebases.conflicts.value}" }) { service.rebases.conflicts.value == count }
     }
 
     fun `test a stopped rebase names the layer and the commit git could not apply`() {
@@ -96,9 +96,9 @@ class ConflictsFlowTest : FlowTestCase() {
         gh.respond(rebaseUpstack, exit = 3, stderr = "CONFLICT (content): Merge conflict in README.md\n")
         stopOnConflict()
         val opened = CopyOnWriteArrayList<List<String>>()
-        service.mergeDialog = { files -> opened += files.map { it.name } }
+        service.rebases.mergeDialog = { files -> opened += files.map { it.name } }
 
-        service.rebase(RebaseScope.UPSTACK, repository)
+        service.rebases.start(RebaseScope.UPSTACK, repository)
         awaitNotificationWith(msg("conflict.rebase.layer", "feat/a"))
         waitUntil("the merge dialog opens") { opened.isNotEmpty() }
         assertEquals(listOf(listOf("README.md")), opened)
@@ -111,13 +111,13 @@ class ConflictsFlowTest : FlowTestCase() {
         awaitState<StackState> { it.repo?.stackRebaseInProgress == true }
         answerMessages(Messages.NO)
 
-        onEdt { service.abortRebase() }
+        onEdt { service.rebases.abort() }
         awaitQuiet()
         assertEquals(emptyList<List<String>>(), gh.writes())
 
         gh.respond(listOf("stack", "rebase", "--abort"))
         answerMessages(Messages.YES)
-        onEdt { service.abortRebase() }
+        onEdt { service.rebases.abort() }
         awaitNotificationWith(msg("op.rebase.aborted"))
         assertEquals(listOf(listOf("stack", "rebase", "--abort")), gh.writes())
         awaitIdle()

@@ -2,7 +2,6 @@ package com.upstack.actions
 
 import com.intellij.CommonBundle
 import com.intellij.openapi.application.EDT
-import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
@@ -46,27 +45,27 @@ import com.upstack.stack.StackSnapshot
 import com.upstack.stack.StackState
 import com.upstack.stack.StartedIssues
 import com.upstack.stack.repo
-import com.upstack.ui.AddLayerDialog
-import com.upstack.ui.CloseStackDialog
-import com.upstack.ui.DeleteLayerDialog
-import com.upstack.ui.Help
-import com.upstack.ui.Helps
-import com.upstack.ui.InitStackDialog
-import com.upstack.ui.LoginDialog
-import com.upstack.ui.MergeStackDialog
-import com.upstack.ui.PublishDialog
-import com.upstack.ui.PublishLayerDialog
-import com.upstack.ui.RenameBranchDialog
-import com.upstack.ui.StackToolWindow
-import com.upstack.ui.mergeBlockText
+import com.upstack.ui.kit.Copying
+import com.upstack.ui.kit.Help
+import com.upstack.ui.kit.Helps
+import com.upstack.ui.stack.AddLayerDialog
+import com.upstack.ui.stack.CloseStackDialog
+import com.upstack.ui.stack.DeleteLayerDialog
+import com.upstack.ui.stack.InitStackDialog
+import com.upstack.ui.stack.LoginDialog
+import com.upstack.ui.stack.MergeStackDialog
+import com.upstack.ui.stack.PublishDialog
+import com.upstack.ui.stack.PublishLayerDialog
+import com.upstack.ui.stack.RenameBranchDialog
+import com.upstack.ui.stack.StackToolWindow
+import com.upstack.ui.stack.mergeBlockText
 import git4idea.repo.GitRepository
-import java.awt.datatransfer.StringSelection
-import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Path
 
 /**
  * Lo que hace cada accion, separado de las clases AnAction para poder lanzarlo tambien
@@ -730,7 +729,7 @@ internal object StackFlows {
         val service = StackService.getInstance(project)
         val state = service.state.value as? StackState.Loaded ?: return
         val repository = service.repositoryFor(state.repo) ?: return
-        service.rebaseUpstackFrom(repository, from)
+        service.rebases.startUpstackFrom(repository, from)
     }
 
     /**
@@ -891,7 +890,7 @@ internal object StackFlows {
     }
 
     /** `gh stack modify`, al portapapeles: solo se puede usar en la terminal. */
-    fun copyModify() = CopyPasteManager.getInstance().setContents(StringSelection(Help.gh(GhCommands.modify())))
+    fun copyModify() = Copying.copy(Help.gh(GhCommands.modify()))
 
     /** Por nombre corto (`feat/a`), el remoto que tiene cada rama; si esta en varios, cuenta [preferred]. */
     private fun remoteBranches(repository: GitRepository, preferred: String?): Map<String, String> =

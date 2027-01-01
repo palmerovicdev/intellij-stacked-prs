@@ -88,6 +88,7 @@ hecha y el plugin salga al Marketplace (P40).
 | Relaciones entre *issues*, una pila desde los sub-issues y ordenar las casillas                                                                           | `0.27.0`                |
 | Varios *issues* a la vez, formularios, proyectos, labels y milestones, y lo que se hace con un *issue* entero                                             | `0.28.0`                |
 | Solo lo nuevo desde tu revisión, y los cambios de una capa en la misma vista que los de un PR                                                             | `0.29.0`                |
+| Volver a abrir una página sin leerla entera, un nombre para cada acción y la interfaz repartida en paquetes                                               | `0.30.0`                |
 
 ---
 
@@ -974,5 +975,5 @@ Encontrados al probar y al releer el código. Cada uno cabe en una corrección.
 | ✅ C9  | *Mark Ready*, *Convert to Draft*, *Labels…* y *Mark as Final Layer* no tenían icono `0.4.0`                                                                                                                                                                                           | `Actions`                            |
 | ✅ C10 | El clic derecho enseñaba el menú de la fila seleccionada, no el de la fila bajo el ratón; fuera de las filas, igual. Ahora selecciona esa fila, o quita la selección `0.4.0`                                                                                                          | `StackPanel`                         |
 | ✅ C12 | Los tooltips medían lo que el comando más largo (casi 900 px con una URL de PR). Ahora, unos 520 px; cada comando en su bloque con fondo, como el código en Markdown, y las URLs en azul. Swing lee los `px` de CSS como puntos (×1,3): el ancho se escribe dividido `0.7.0`          | `Help`, `TooltipStyle`               |
-| 🟡 C13 | Los avisos de fin (y sus botones: *Push Stack*, *Abort Rebase*) salen antes de soltar la escritura: entre el aviso y el final de `syncIde`, pulsar uno da *Wait until … finishes*. Lo enseñaron los tests de P2; con la mano casi nunca se llega a tiempo. Avisar después de soltarla | `StackService.execute`               |
+| 🟡 C13 | Los avisos de fin (y sus botones: *Push Stack*, *Abort Rebase*) salen antes de soltar la escritura: entre el aviso y el final de `syncIde`, pulsar uno da *Wait until … finishes*. Lo enseñaron los tests de P2; con la mano casi nunca se llega a tiempo. Avisar después de soltarla | `WriteQueue.execute`                 |
 | ✅ C11 | Aun diciendo *Stack*, ver *Publish Stack as Drafts* en el menú de una capa sin PR confundía. El menú de una capa solo tiene lo suyo; lo de la pila sale al hacer clic fuera de las filas o sobre la base `0.6.0`                                                                      | `plugin.xml`, `StackPanel`           |

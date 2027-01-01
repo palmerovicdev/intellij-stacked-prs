@@ -61,6 +61,33 @@ object OpenPullRequestReader {
         return OpenPullRequestRead.Success(completed, allAssignees, parsed.nextCursor)
     }
 
+    /** [read] is whole or a failure; [count]: the pages that were read before it. */
+    data class Pages(val read: OpenPullRequestRead, val count: Int)
+
+    /** Up to [count] pages of [size] from [after] (null: the first one), one after another. [run] knows the page that asks, from 0. */
+    suspend fun pages(
+        repo: GitHubRepo, states: Set<PullRequestState>, after: String?, size: Int, count: Int, run: suspend (Int, List<String>) -> GhResult,
+    ): Pages {
+        // One that is opened meanwhile moves the pages: what is already there is skipped.
+        val all = LinkedHashMap<Int, OpenPullRequest>()
+        val assignees = HashMap<Int, List<String>>()
+        val cursors = HashSet<String>()
+        var cursor = after
+        var done = 0
+        do {
+            val page = when (val read = read(repo, states, PullRequestPage(cursor, size)) { run(done, it) }) {
+                is OpenPullRequestRead.Failure -> return Pages(read, done)
+                is OpenPullRequestRead.Success -> read
+            }
+            page.pullRequests.forEach { all.putIfAbsent(it.number, it) }
+            assignees += page.assignees
+            done++
+            cursor = page.nextCursor
+            if (cursor != null && !cursors.add(cursor)) return Pages(OpenPullRequestRead.Failure("Repeated pull request page cursor", invalid = true), done)
+        } while (cursor != null && done < count)
+        return Pages(OpenPullRequestRead.Success(all.values.toList(), assignees, cursor), done)
+    }
+
     /** What a GitHub without stacked pull requests answers to the fields of [StackPosition]. */
     private val NO_STACKS = Regex("Field '(stack|stackEntry)' doesn't exist on type 'PullRequest'")
 

@@ -3,6 +3,21 @@
 Cada versión, con lo que trae. La regla de versiones está en
 [docs/roadmap.md](docs/roadmap.md#versiones).
 
+## 0.30.0 — Pedir menos a GitHub, y todo con el mismo nombre
+
+- **Volver a abrir un PR o un *issue* no lo lee otra vez**: si se leyó hace un momento no pregunta nada, y si no, hace una sola pregunta
+  corta y lee lo demás solo si algo cambió.
+- **La página aparece por partes**, según va llegando cada una, en vez de esperar a la más lenta.
+- ***Changes* aprovecha lo que ya leyó la página**: las conversaciones, y los archivos mientras los commits sean los mismos.
+- ***Refresh* conserva las páginas** que trajo *Load more*.
+- **Labels, personas y milestones** se leen una vez y se olvidan en cuanto cambias alguno desde aquí.
+- **Borrar las listas guardadas en el disco**, en *Settings → Version Control → Upstack*, con lo que ocupan.
+- **Cada acción se llama igual en todas partes**: *Open on GitHub*, *Mark ready for review*. Los checks tienen los mismos iconos en todas
+  las vistas, y los datos de un PR, el mismo orden en la pila y en la lista. *Open on GitHub* está también en la página.
+- **Si no hay repositorio, remoto o PRs que enseñar**, se dice en el centro de la lista. Con un solo repositorio no sale su selector.
+- **Por dentro**: la interfaz está repartida en paquetes, las dos listas y los dos diálogos de fusionar comparten su código, y el servicio
+  de pilas se divide en escrituras, rebase y entorno.
+
 ## 0.29.0 — Revisar solo lo nuevo
 
 - **Lo que cambió desde tu revisión**: si revisaste un PR y después llegaron cambios, *Changes* dice en cuántos archivos y *See Only

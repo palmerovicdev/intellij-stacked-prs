@@ -5,8 +5,8 @@ import com.intellij.ui.SearchTextField
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -33,7 +33,7 @@ class PullRequestsAssigneeFilterFlowTest : FlowTestCase() {
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val combos = onEdt { chips(panel).also { assertEquals(7, it.size) } }
         val authors = combos[1]
         val labels = combos[2]
@@ -75,7 +75,7 @@ class PullRequestsAssigneeFilterFlowTest : FlowTestCase() {
         gh.respond(GhCommands.pullRequestAssignees(repo, 12), exit = 1, stderr = "Assignees denied")
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val assignees = onEdt { chips(panel)[3] }
         onEdt { refresh.doClick() }
         waitUntil("initial assignee loaded") { onEdt { list.model.size == 1 && assignees.itemCount == 3 } }
@@ -106,7 +106,7 @@ class PullRequestsAssigneeFilterFlowTest : FlowTestCase() {
         gh.respond(pullRequestsPage(upstream), stdout = response("remote-assignee"))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val assignees = onEdt { chips(panel)[3] }
         fun choices() = (0 until assignees.itemCount).map { assignees.getItemAt(it).toString() }
         val settings = com.upstack.settings.UpstackProjectSettings.getInstance(project)
@@ -139,7 +139,7 @@ class PullRequestsAssigneeFilterFlowTest : FlowTestCase() {
         gh.respond(args, stdout = """[{"data":{"repository":{"pullRequests":{"nodes":[${pr(12,"alice",1)},${pr(13,"alice",2)},${pr(14,"bob",3)}],"pageInfo":{"hasNextPage":false}}}}}]""")
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val combos = onEdt { chips(panel) }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
         fun numbers() = (0 until list.model.size).map { list.model.getElementAt(it).number }
@@ -153,13 +153,13 @@ class PullRequestsAssigneeFilterFlowTest : FlowTestCase() {
             search.text = "Editor"
             combos[4].selectedIndex = 1
             assertEquals(listOf(13,12), numbers())
-            assertEquals(12, com.upstack.actions.PullRequestDataKeys.TARGET.getData(panel.selectionContext())?.number)
+            assertEquals(12, com.upstack.stack.PullRequestDataKeys.TARGET.getData(panel.selectionContext())?.number)
             combos[4].selectedIndex = 2
             assertEquals(listOf(12,13), numbers())
-            assertEquals(12, com.upstack.actions.PullRequestDataKeys.TARGET.getData(panel.selectionContext())?.number)
+            assertEquals(12, com.upstack.stack.PullRequestDataKeys.TARGET.getData(panel.selectionContext())?.number)
             search.text = "no match"
             assertEquals(0, list.model.size)
-            assertNull(com.upstack.actions.PullRequestDataKeys.TARGET.getData(panel.selectionContext()))
+            assertNull(com.upstack.stack.PullRequestDataKeys.TARGET.getData(panel.selectionContext()))
         }
     }
 }

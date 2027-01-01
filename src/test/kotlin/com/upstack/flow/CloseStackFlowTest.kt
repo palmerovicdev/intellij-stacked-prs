@@ -5,7 +5,7 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.UiInterceptors
 import com.upstack.actions.StackFlows
 import com.upstack.stack.StackState
-import com.upstack.ui.CloseStackDialog
+import com.upstack.ui.stack.CloseStackDialog
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 

@@ -1,33 +1,34 @@
 package com.upstack.flow
 
-import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.Disposer
 import com.intellij.ui.UiInterceptors
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBScrollPane
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.PrTarget
 import com.upstack.flow.OverviewSamples.answerPage
 import com.upstack.flow.OverviewSamples.github
 import com.upstack.gh.CommentKind
-import com.upstack.stack.PullRequestOverview
 import com.upstack.gh.GhCommands
+import com.upstack.gh.GhReads
 import com.upstack.gh.MergeMethod
 import com.upstack.gh.ReviewVerdict
 import com.upstack.stack.OpenPullRequest
-import com.upstack.ui.PageTab
-import com.upstack.ui.ChecksPanel
-import com.upstack.ui.CodeView
-import com.upstack.ui.MarkdownView
-import com.upstack.ui.MergePrDialog
-import com.upstack.ui.PageStatusBox
-import com.upstack.ui.PickDialog
-import com.upstack.ui.PullRequestDetailPanel
-import com.upstack.ui.PullRequestEditors
-import com.upstack.ui.SubmitReviewDialog
-import com.upstack.ui.StatusPart
-import com.upstack.ui.WrappingText
-import com.upstack.ui.componentsOf
+import com.upstack.stack.PrTarget
+import com.upstack.stack.PullRequestOverview
+import com.upstack.ui.kit.CodeView
+import com.upstack.ui.kit.PickDialog
+import com.upstack.ui.kit.WrappingText
+import com.upstack.ui.kit.componentsOf
+import com.upstack.ui.page.MarkdownView
+import com.upstack.ui.page.PullRequestEditors
+import com.upstack.ui.pr.ChecksPanel
+import com.upstack.ui.pr.MergePrDialog
+import com.upstack.ui.pr.PageStatusBox
+import com.upstack.ui.pr.PageTab
+import com.upstack.ui.pr.PullRequestDetailPanel
+import com.upstack.ui.pr.StatusPart
+import com.upstack.ui.review.SubmitReviewDialog
 import java.awt.Point
 import java.awt.Rectangle
 import java.time.Instant
@@ -194,7 +195,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         gh.respond(ready)
         val panel = loaded()
         assertFalse("one main button", "Merge pull request" in texts(panel))
-        click(panel, "Ready for review")
+        click(panel, "Mark ready for review")
         waitUntil("it is marked") { gh.writes() == listOf(ready) }
         awaitQuiet()
     }
@@ -266,10 +267,78 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         val same = gh.respond(GhCommands.pullRequestPulse(github, 12), stdout = pulse("1"))
         loaded(refreshMillis = 200)
         waitUntil("it asks several times") { pulses() >= 5 }
-        assertEquals("the first one, and the one that goes with the first question", 2, reads())
+        assertEquals("only the first one: it asked the short question too", 1, reads())
         same.remove()
         gh.respond(GhCommands.pullRequestPulse(github, 12), stdout = pulse("2"))
-        waitUntil("another answer reads everything again") { reads() == 3 }
+        waitUntil("another answer reads everything again") { reads() == 2 }
+    }
+
+    /** As it opens for real, with the clock of the computer from the start. */
+    private fun openNow(): PullRequestDetailPanel =
+        onEdt { PullRequestDetailPanel(project, pr, requireNotNull(PrTarget.fromPullRequest(pr)), 600_000).also { Disposer.register(testRootDisposable, it) } }
+
+    fun `test a tab opened again a moment later asks nothing, and after a write it is read again`() {
+        gh.answerPage()
+        gh.respond(GhCommands.pullRequestPulse(github, 12), stdout = pulse("1"))
+        val first = openNow()
+        waitUntil("it is read") { onEdt { first.isLoaded } }
+        awaitQuiet()
+        onEdt { Disposer.dispose(first) }
+        val before = gh.calls().size
+        val again = openNow()
+        assertTrue(onEdt { again.isLoaded })
+        assertTrue(onEdt { again.statusText }, onEdt { again.statusText }.startsWith("Updated at"))
+        awaitQuiet()
+        assertEquals("nothing is asked", before, gh.calls().size)
+        onEdt { Disposer.dispose(again) }
+
+        // Something was written from here, of another thing: the short question says that this one is the same.
+        GhReads.getInstance(project).written()
+        val third = openNow()
+        waitUntil("the short question") { pulses() == 2 }
+        awaitQuiet()
+        assertEquals(1, reads())
+        onEdt { Disposer.dispose(third) }
+
+        // And of this one, with its tab closed: everything.
+        com.upstack.stack.PullRequestChanges.tell(project, pr.url)
+        openNow()
+        waitUntil("it is read whole") { reads() == 2 }
+    }
+
+    fun `test the first read shows each part as it comes`() {
+        val held = gh.respond(GhCommands.pullRequestChecks(github, 12), stdout = OverviewSamples.checks(OverviewSamples.run("test", "FAILURE", required = true)), hold = true)
+        gh.answerPage()
+        val panel = open()
+        waitUntil("the page is there without its checks") { onEdt { panel.isShown } && "First comment" in texts(panel) && "Please rename this" in texts(panel) }
+        assertFalse(onEdt { panel.isLoaded })
+        assertTrue("it does not say yet that it can merge: ${texts(panel)}", "Reading the checks and the conversations" in texts(panel))
+        assertEquals("Reading…", onEdt { tile(panel, StatusPart.CHECKS).detail })
+        held.release()
+        waitUntil("and then with them") { onEdt { panel.isLoaded } }
+        assertEquals("1 failed", onEdt { tile(panel, StatusPart.CHECKS).detail })
+    }
+
+    fun `test the changes opened from the page do not ask for its conversations, nor twice for the same commits`() {
+        val base = "a".repeat(40)
+        val head = "b".repeat(40)
+        gh.respond(GhCommands.prRevisions(Samples.URL_B), stdout = """{"baseRefOid":"$base","headRefOid":"$head","changedFiles":1}""")
+        gh.respond(GhCommands.prMergeBase(github, base, head), stdout = """{"merge_base_commit":{"sha":"${"c".repeat(40)}"}}""")
+        gh.respond(GhCommands.prFiles(github, 12), stdout = """[[{"filename":"a.kt","status":"modified"}]]""")
+        gh.answerPage()
+        val panel = loaded()
+        awaitQuiet()
+        fun count(args: List<String>) = gh.calls().count { it == args }
+        assertEquals(1, count(GhCommands.reviewThreads(github, 12)))
+        onEdt { panel.show(com.upstack.ui.pr.PageTab.CHANGES) }
+        waitUntil("the files are read") { count(GhCommands.prFiles(github, 12)) == 1 }
+        awaitQuiet()
+        assertEquals("the page had them", 1, count(GhCommands.reviewThreads(github, 12)))
+        onEdt { requireNotNull(panel.viewOf(com.upstack.ui.pr.PageTab.CHANGES)).refreshAction.actionPerformed(null) }
+        waitUntil("the conversations are read again") { count(GhCommands.reviewThreads(github, 12)) == 2 }
+        awaitQuiet()
+        assertEquals("the commits are the same, and so are their files", 1, count(GhCommands.prFiles(github, 12)))
+        assertEquals(1, count(GhCommands.prMergeBase(github, base, head)))
     }
 
     fun `test a page that nobody looks at asks nothing`() {
@@ -278,7 +347,7 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         loaded(refreshMillis = 100)
         Thread.sleep(800)
         assertEquals(1, reads())
-        assertEquals(0, pulses())
+        assertEquals("only the one that goes with the first read", 1, pulses())
         watched = true
         waitUntil("it goes on when it is looked at") { reads() >= 2 }
     }
@@ -565,6 +634,20 @@ class PullRequestDetailFlowTest : FlowTestCase() {
         awaitIdle()
         awaitQuiet()
         assertEquals("a double click asks once", 1, gh.calls().count { it == GhCommands.assignableUsers(github) })
+    }
+
+    fun `test the labels are chosen from the ones the page shows, without asking for them again`() {
+        gh.answerPage()
+        val command = GhCommands.editLabels(Samples.URL_B, listOf("bug"), listOf("backend"))
+        gh.respond(GhCommands.repoLabels(github), stdout = """[{"name":"backend","color":"00ff00","description":""},{"name":"bug","color":"ff0000","description":"It fails"}]""")
+        gh.respond(command)
+        val panel = loaded()
+        onDialog(PickDialog::class.java) { it.pick("backend", false); it.pick("bug", true); it.close(DialogWrapper.OK_EXIT_CODE) }
+        onEdt { panel.editLabels() }
+        waitUntil("it is sent") { gh.writes().filter { it.first() == "pr" } == listOf(command) }
+        awaitIdle()
+        awaitQuiet()
+        assertEquals("its labels are in the page already", 0, gh.calls().count { it == GhCommands.prLabels(Samples.URL_B) })
     }
 
     fun `test a conversation being answered stays open when someone resolves it`() {

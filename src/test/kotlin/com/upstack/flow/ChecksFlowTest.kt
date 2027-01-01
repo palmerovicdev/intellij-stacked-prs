@@ -9,14 +9,14 @@ import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.ui.Messages
-import com.intellij.testFramework.TestActionEvent
 import com.intellij.openapi.util.Disposer
-import com.upstack.actions.LayerSelection
-import com.upstack.actions.PrTarget
-import com.upstack.actions.StackDataKeys
+import com.intellij.testFramework.TestActionEvent
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.LayerSelection
+import com.upstack.stack.PrTarget
+import com.upstack.stack.StackDataKeys
 import com.upstack.stack.StackState
-import com.upstack.ui.ChecksPanel
+import com.upstack.ui.pr.ChecksPanel
 import java.awt.datatransfer.DataFlavor
 
 /**
@@ -141,7 +141,7 @@ class ChecksFlowTest : FlowTestCase() {
         assertTrue(shown, shown.contains(msg("checks.errors", 1)))
         assertTrue(shown, shown.contains("Process completed with exit code 1.\n"))
         assertEquals(
-            listOf(msg("checks.copy.failure"), msg("checks.rerun"), msg("checks.rerun.job"), msg("checks.open"), msg("checks.error.step", 3, "Run tests")),
+            listOf(msg("checks.copy.failure"), msg("checks.rerun"), msg("checks.rerun.job"), msg("page.open.github"), msg("checks.error.step", 3, "Run tests")),
             links(dialog),
         )
         // Read once each, and nothing written.
@@ -158,7 +158,7 @@ class ChecksFlowTest : FlowTestCase() {
         val checks = event(action(), loaded)
         onEdt { action().actionPerformed(checks) }
         inItsPage { panel ->
-            assertEquals(com.upstack.ui.PageTab.CHECKS, onEdt { panel.tab })
+            assertEquals(com.upstack.ui.pr.PageTab.CHECKS, onEdt { panel.tab })
             val show = ActionManager.getInstance().getAction("Upstack.ShowPr")
             val event = event(show, loaded)
             onEdt { show.update(event); assertTrue(event.presentation.isEnabledAndVisible); show.actionPerformed(event) }
@@ -253,7 +253,7 @@ class ChecksFlowTest : FlowTestCase() {
         assertEquals(lint, onEdt { dialog.selected })
         assertEquals(listOf("Set up job", "Run lint", "Complete job"), onEdt { dialog.shownSteps() })
         assertEquals(emptyList<String>(), onEdt { dialog.openSteps() })
-        assertEquals(listOf(msg("checks.rerun.job"), msg("checks.open")), links(dialog))
+        assertEquals(listOf(msg("checks.rerun.job"), msg("page.open.github")), links(dialog))
         // Same run: its jobs are not read again; and no log until a step opens.
         assertEquals(1, gh.calls().count { it == run7001 })
         assertEquals(0, gh.calls().count { it == log9003 })
@@ -283,7 +283,7 @@ class ChecksFlowTest : FlowTestCase() {
 
         onEdt { dialog.select(vercel) }
 
-        assertEquals(listOf(msg("checks.copy"), msg("checks.open")), links(dialog))
+        assertEquals(listOf(msg("checks.copy"), msg("page.open.github")), links(dialog))
         val shown = texts(dialog)
         assertTrue(shown, shown.contains("Deployment has failed"))
         assertTrue(shown, shown.contains(msg("checks.why.app", "Vercel")))
@@ -341,7 +341,7 @@ class ChecksFlowTest : FlowTestCase() {
         awaitLog(dialog, "Run tests")
         onEdt { dialog.select("preview / deploy-preview") }
         waitUntil("the jobs of the run are read") { onEdt { dialog.shownSteps() }.isNotEmpty() }
-        assertEquals(listOf(msg("checks.stop"), msg("checks.open")), links(dialog))
+        assertEquals(listOf(msg("checks.stop"), msg("page.open.github")), links(dialog))
 
         answerMessages(Messages.CANCEL)
         click(dialog, msg("checks.stop"))

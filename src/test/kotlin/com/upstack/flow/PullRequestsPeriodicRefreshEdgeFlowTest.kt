@@ -3,12 +3,12 @@ package com.upstack.flow
 import com.intellij.openapi.util.Disposer
 import com.upstack.UpstackBundle.message
 import com.upstack.settings.UpstackSettings
-import com.upstack.stack.GitHubRepo
 import com.upstack.stack.GhCall
+import com.upstack.stack.GitHubRepo
 import com.upstack.stack.Operation
 import com.upstack.stack.PullRequestState
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -26,7 +26,7 @@ class PullRequestsPeriodicRefreshEdgeFlowTest : FlowTestCase() {
         val write = gh.respond(writeArgs, hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         try {
             onEdt { refresh.doClick() }
             waitUntil("initial") { onEdt { list.model.size == 1 } }
@@ -57,7 +57,7 @@ class PullRequestsPeriodicRefreshEdgeFlowTest : FlowTestCase() {
         gh.respond(closed, stdout = response(20, "Closed20"))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
         try {
             onEdt { refresh.doClick() }
@@ -86,7 +86,7 @@ class PullRequestsPeriodicRefreshEdgeFlowTest : FlowTestCase() {
         val held = gh.respond(second, stdout = response(13, "New13", "next"), hold = true)
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it); it.periodicSecondMs = 30; it.periodicVisible = { true } } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val more = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.text == message("prs.load.more") } }
         try {
             onEdt { refresh.doClick() }

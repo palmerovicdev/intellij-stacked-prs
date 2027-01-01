@@ -10,26 +10,26 @@ import com.intellij.openapi.wm.RegisterToolWindowTask
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.testFramework.TestActionEvent
 import com.upstack.UpstackBundle.message
-import com.upstack.actions.PrTarget
-import com.upstack.actions.PullRequestDataKeys
 import com.upstack.gh.GhCommands
-import com.upstack.stack.ReviewBlob
 import com.upstack.stack.GhCall
 import com.upstack.stack.GitHubRepo
-import com.upstack.stack.Operation
 import com.upstack.stack.OpenPullRequest
+import com.upstack.stack.Operation
+import com.upstack.stack.PrTarget
+import com.upstack.stack.PullRequestDataKeys
+import com.upstack.stack.ReviewBlob
 import com.upstack.stack.ReviewReport
 import com.upstack.stack.ReviewSubject
 import com.upstack.stack.ReviewThread
 import com.upstack.stack.ReviewThreads
-import com.upstack.ui.Chip
-import com.upstack.ui.PullRequestDetailPanel
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
-import com.upstack.ui.PageTab
-import com.upstack.ui.ReviewChangesPanel
-import com.upstack.ui.ReviewCommentsPanel
-import com.upstack.ui.StackToolWindow
+import com.upstack.ui.kit.Chip
+import com.upstack.ui.pr.PageTab
+import com.upstack.ui.pr.PullRequestDetailPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
+import com.upstack.ui.review.ReviewChangesPanel
+import com.upstack.ui.review.ReviewCommentsPanel
+import com.upstack.ui.stack.StackToolWindow
 import java.awt.Component
 import java.awt.Container
 import java.awt.Point
@@ -221,9 +221,10 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         gh.respond(contents("README.md"), stdout = blobs("# Shop\\n", "# Shop\\nTeh shop\\n"))
         // Its own Refresh stays on the file that is open.
         onEdt { changes.refreshAction.actionPerformed(ActionEvent(changes, ActionEvent.ACTION_PERFORMED, "refresh")) }
-        waitUntil("the files are read again") { gh.calls().count { it == GhCommands.prFiles(github, 12) } == 2 }
+        waitUntil("its commits are asked for again") { gh.calls().count { it == GhCommands.prRevisions(Samples.URL_B) } == 2 }
         waitUntil({ "it says so: ${onEdt { changes.statusText }}" }) { onEdt { changes.statusText }.isEmpty() && onEdt { changes.loadedFile } == "src/a.kt" }
         assertEquals("src/a.kt", onEdt { changes.loadedFile })
+        assertEquals("the same commits have the same files", 1, gh.calls().count { it == GhCommands.prFiles(github, 12) })
         onEdt { changes.showFile("README.md") }
         waitUntil({ "the other file is shown: ${onEdt { changes.loadedFile }}" }) { onEdt { changes.loadedFile } == "README.md" }
     }
@@ -231,7 +232,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
     fun `test resolving one in its tab changes the count of the page`() {
         with(OverviewSamples) { gh.answerPage(threads = threadsJson) }
         val changes = java.util.concurrent.atomic.AtomicInteger()
-        val target = com.upstack.actions.PrTarget.fromPullRequest(pr)!!
+        val target = com.upstack.stack.PrTarget.fromPullRequest(pr)!!
         com.upstack.stack.PullRequestChanges.listen(project, testRootDisposable) { if (it == pr.url) changes.incrementAndGet() }
         val panel = onEdt { ReviewCommentsPanel(project, target).also { Disposer.register(testRootDisposable, it) } }
         waitUntil("they are read") { onEdt { panel.buttonTexts() }.contains(message("page.resolve")) }
@@ -306,7 +307,7 @@ class ReviewCommentsFlowTest : FlowTestCase() {
         with(OverviewSamples) { gh.answerPage(threads = threadsJson) }
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         onEdt { refresh.doClick() }
         waitUntil("the pull request is listed") { onEdt { list.model.size == 1 } }
         return list

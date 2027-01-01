@@ -5,8 +5,8 @@ import com.intellij.ui.SearchTextField
 import com.upstack.UpstackBundle.message
 import com.upstack.gh.GhCommands
 import com.upstack.stack.GitHubRepo
-import com.upstack.ui.PullRequestList
-import com.upstack.ui.PullRequestsPanel
+import com.upstack.ui.pr.PullRequestList
+import com.upstack.ui.pr.PullRequestsPanel
 import java.awt.Component
 import java.awt.Container
 import javax.swing.JButton
@@ -32,7 +32,7 @@ class PullRequestsLabelFilterFlowTest : FlowTestCase() {
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
         val search = onEdt { descendants(panel).filterIsInstance<SearchTextField>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val combos = onEdt { chips(panel).also { assertEquals(7, it.size) } }
         val authors = combos[1]
         val labelFilter = combos[2]
@@ -72,7 +72,7 @@ class PullRequestsLabelFilterFlowTest : FlowTestCase() {
         gh.respond(GhCommands.pullRequestLabels(repo, 12), exit = 1, stderr = "Labels denied")
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val labels = onEdt { chips(panel)[2] }
         onEdt { refresh.doClick() }
         waitUntil("initial labels loaded") { onEdt { list.model.size == 1 && labels.itemCount == 2 } }
@@ -104,7 +104,7 @@ class PullRequestsLabelFilterFlowTest : FlowTestCase() {
         gh.respond(pullRequestsPage(upstream), stdout = response("remote-label"))
         val panel = onEdt { PullRequestsPanel(project).also { Disposer.register(testRootDisposable, it) } }
         val list = onEdt { descendants(panel).filterIsInstance<PullRequestList>().single() }
-        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.toolTipText == message("prs.refresh") } }
+        val refresh = onEdt { descendants(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == message("prs.refresh") } }
         val labels = onEdt { chips(panel)[2] }
         fun choices() = (0 until labels.itemCount).map { labels.getItemAt(it).toString() }
         val settings = com.upstack.settings.UpstackProjectSettings.getInstance(project)

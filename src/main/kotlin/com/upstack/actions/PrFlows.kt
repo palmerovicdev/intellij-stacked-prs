@@ -15,32 +15,33 @@ import com.upstack.stack.ChecksRead
 import com.upstack.stack.FinalLabelPlans
 import com.upstack.stack.GhCall
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.LayerSelection
 import com.upstack.stack.OpenPullRequest
 import com.upstack.stack.Operation
 import com.upstack.stack.PrCheck
+import com.upstack.stack.PrTarget
 import com.upstack.stack.PullRequestChanges
 import com.upstack.stack.PullRequestMemory
 import com.upstack.stack.StackJson
 import com.upstack.stack.StackLayer
 import com.upstack.stack.StackService
+import com.upstack.stack.Subject
 import com.upstack.stack.WriteOutcome
 import com.upstack.stack.repo
-import com.upstack.ui.Choice
-import com.upstack.ui.EditPrDialog
-import com.upstack.ui.Help
-import com.upstack.ui.LayerChangesPanel
-import com.upstack.ui.LayerEditors
-import com.upstack.ui.PageTab
-import com.upstack.ui.PickDialog
-import com.upstack.ui.PullRequestEditors
+import com.upstack.ui.kit.Help
+import com.upstack.ui.page.LayerEditors
+import com.upstack.ui.page.PullRequestEditors
+import com.upstack.ui.pr.EditPrDialog
+import com.upstack.ui.pr.PageTab
+import com.upstack.ui.review.LayerChangesPanel
 import git4idea.repo.GitRepository
-import java.nio.file.Path
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * What is done with one pull request, be it of a layer or of the list, and what is read of it. What moves a whole stack
@@ -105,28 +106,23 @@ internal object PrFlows {
         val service = StackService.getInstance(project)
         val workDir = workDirFor(service, target)
         service.launch {
-            val (all, applied) = try {
+            val reads = GhReads.getInstance(project)
+            val applied = try {
                 withBackgroundProgress(project, message("labels.loading", target.number.toString())) {
                     coroutineScope {
-                        val all = async { GhReads.getInstance(project).readKept(workDir, GhCommands.repoLabels(target.github)) }
-                        val applied = async { GhReads.getInstance(project).read(workDir, GhCommands.prLabels(target.url)) }
-                        all.await() to applied.await()
+                        // The ones to choose from are asked for meanwhile: askNames finds them read.
+                        launch { reads.readKept(workDir, GhCommands.repoLabels(target.github)) }
+                        reads.read(workDir, GhCommands.prLabels(target.url))
                     }
                 }
             } catch (_: GhNotFoundException) {
                 return@launch Notifier.error(project, message("labels.error"), message("state.gh.missing"))
             }
-            listOf(all, applied).firstOrNull { !it.ok }?.let { failed ->
-                return@launch Notifier.error(project, message("labels.error"), Notifier.html(failed.errorText))
-            }
+            val failed = { error: String -> Notifier.error(project, message("labels.error"), Notifier.html(error)) }
+            if (!applied.ok) return@launch failed(applied.errorText)
             val current = StackJson.parsePrLabelNames(applied.stdout).toSet()
             fun change(names: Set<String>) = GhCommands.editLabels(target.url, names - current, current - names)
-            val selected = withContext(Dispatchers.EDT) {
-                val choices = StackJson.parseRepoLabels(all.stdout).map { Choice(it.name, it.color, it.description) }
-                val dialog = PickDialog(project, message("labels.title", target.number), choices, current, single = false, ::change)
-                dialog.show()
-                if (dialog.isOK && dialog.chosen != current) dialog.chosen else null
-            } ?: return@launch
+            val selected = ListPrFlows.askNames(project, target, message("labels.title", target.number), ListPrFlows.Names.LABELS, current, null, failed, ::change) ?: return@launch
             executeOnPr(
                 project, target,
                 title = message("op.labels", target.number.toString()),

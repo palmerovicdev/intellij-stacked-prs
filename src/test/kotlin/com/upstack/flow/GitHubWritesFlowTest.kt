@@ -4,14 +4,14 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.Messages
 import com.intellij.ui.UiInterceptors
-import com.upstack.actions.LayerSelection
-import com.upstack.actions.PrTarget
 import com.upstack.actions.PrFlows
 import com.upstack.actions.StackFlows
 import com.upstack.settings.UpstackSettings
 import com.upstack.stack.GitHubRepo
+import com.upstack.stack.LayerSelection
+import com.upstack.stack.PrTarget
 import com.upstack.stack.StackState
-import com.upstack.ui.EditPrDialog
+import com.upstack.ui.pr.EditPrDialog
 
 /**
  * Los flujos que escriben en GitHub, de la accion al comando: que se ejecuta exactamente, en

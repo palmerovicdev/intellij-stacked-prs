@@ -6,7 +6,7 @@ import com.upstack.actions.StackFlows
 import com.upstack.stack.AddBranch
 import com.upstack.stack.AddBranchKind
 import com.upstack.stack.StackState
-import com.upstack.ui.InitStackDialog
+import com.upstack.ui.stack.InitStackDialog
 import java.util.concurrent.atomic.AtomicReference
 
 /** *Create Stack…*: las capas se autocompletan con las ramas del proyecto, como en *Add Layer…*. */

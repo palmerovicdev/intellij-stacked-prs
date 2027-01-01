@@ -4,7 +4,7 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.UiInterceptors
 import com.upstack.actions.StackFlows
 import com.upstack.stack.StackState
-import com.upstack.ui.RenameBranchDialog
+import com.upstack.ui.stack.RenameBranchDialog
 import java.nio.file.Files
 
 /** *Rename Branch…*: la rama de una capa sin PR cambia de nombre, aqui y en GitHub si se subio. */

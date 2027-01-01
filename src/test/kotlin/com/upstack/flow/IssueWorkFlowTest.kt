@@ -8,7 +8,6 @@ import com.upstack.actions.IssueFlows
 import com.upstack.actions.IssueNewsWatcher
 import com.upstack.actions.LeftOpenIssues
 import com.upstack.actions.StackFlows
-import com.upstack.actions.Subject
 import com.upstack.flow.IssueSamples.github
 import com.upstack.gh.GhCommands
 import com.upstack.gh.IssueChange
@@ -18,9 +17,7 @@ import com.upstack.stack.CloseWith
 import com.upstack.stack.Fate
 import com.upstack.stack.IssueCategory
 import com.upstack.stack.IssueLink
-import com.upstack.stack.IssueMemory
 import com.upstack.stack.IssueRow
-import com.upstack.stack.IssueSetup
 import com.upstack.stack.IssueState
 import com.upstack.stack.IssueStatus
 import com.upstack.stack.PrTemplate
@@ -28,18 +25,19 @@ import com.upstack.stack.Reference
 import com.upstack.stack.Relation
 import com.upstack.stack.StackState
 import com.upstack.stack.StartedIssues
-import com.upstack.ui.AddLayerDialog
-import com.upstack.ui.Chip
-import com.upstack.ui.CloseStackDialog
-import com.upstack.ui.IssueDetailPanel
-import com.upstack.ui.IssueTab
-import com.upstack.ui.MergeStackDialog
-import com.upstack.ui.PublishLayerDialog
-import com.upstack.ui.StackPanel
-import com.upstack.ui.StartWorkDialog
-import com.upstack.ui.WorkPlace
-import com.upstack.ui.componentsOf
-import com.upstack.ui.textOf
+import com.upstack.stack.Subject
+import com.upstack.ui.issues.IssueDetailPanel
+import com.upstack.ui.issues.IssueTab
+import com.upstack.ui.issues.StartWorkDialog
+import com.upstack.ui.issues.WorkPlace
+import com.upstack.ui.issues.textOf
+import com.upstack.ui.kit.Chip
+import com.upstack.ui.kit.componentsOf
+import com.upstack.ui.stack.AddLayerDialog
+import com.upstack.ui.stack.CloseStackDialog
+import com.upstack.ui.stack.MergeStackDialog
+import com.upstack.ui.stack.PublishLayerDialog
+import com.upstack.ui.stack.StackPanel
 import java.nio.file.Files
 import java.time.Instant
 import javax.swing.AbstractButton
@@ -57,10 +55,13 @@ class IssueWorkFlowTest : FlowTestCase() {
     private val root get() = repository.root.path
     private val closes = """"closingIssuesReferences":{"nodes":[{"id":"I_7","number":7,"title":"Prices are slow","url":"${IssueSamples.URL}","state":"OPEN","stateReason":null}]},"""
 
-    private fun knowSetup() = IssueMemory.getInstance(project).keep(github, IssueSetup(true, true, listOf(toDo, doing), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
+    /** Ahead of loadStack, which answers any other query. */
+    private fun knowSetup() = gh.respond(IssueCommands.setup(github), stdout = """{"data":{"repository":{"viewerCanCreateIssues":true,"isBlankIssuesEnabled":true,"planningStatuses":{"nodes":[${
+        listOf(toDo, doing).joinToString(",") { """{"id":"${it.id}","name":"${it.name}","category":{"key":"${it.category.name}"}}""" }}]}}}}""")
 
     /** main ← feat/a (#11) ← feat/b (#12 with [pull]), in feat/b. */
     private fun loadStack(details: String = Samples.DETAILS_READY, view: String = Samples.VIEW_TWO_LAYERS): StackState.Loaded {
+        knowSetup()
         git("switch", "-c", "feat/a")
         Files.writeString(repoDir.resolve("a.txt"), "a\n"); git("add", "a.txt"); git("commit", "-m", "Domain", "-m", "The domain.")
         git("switch", "-c", "feat/b")
@@ -104,7 +105,6 @@ class IssueWorkFlowTest : FlowTestCase() {
     // ---------------------------------------------------------------- starting
 
     private fun start(work: (StartWorkDialog) -> Unit) {
-        knowSetup()
         inDialog<StartWorkDialog> { work(it); assertNull(it.doValidate()?.message, it.doValidate()) }
         onEdt { IssueFlows(project).startWork(issue, row) }
     }
@@ -219,7 +219,6 @@ class IssueWorkFlowTest : FlowTestCase() {
 
     fun `test closing a stack can leave its issues to be done`() {
         gh.respond(IssueCommands.references("github.com", listOf(Reference(github, 7))), stdout = IssueSamples.name(7, "Prices are slow"))
-        knowSetup()
         loadStack()
         started.start(root, IssueSamples.URL, "Prices are slow", "feat/b")
         val leave = IssueCommands.edit(IssueSamples.URL, IssueChange(removePeople = listOf("@me")))
@@ -288,7 +287,7 @@ class IssueWorkFlowTest : FlowTestCase() {
         val init = listOf("stack", "init", "feat/prices-9", "feat/cache-8")
         val mine = listOf(9, 8).map { IssueCommands.edit("https://github.com/acme/shop/issues/$it", IssueChange(addPeople = listOf("@me"))) }
         (listOf(init) + mine).forEach { gh.respond(it) }
-        inDialog<com.upstack.ui.StackOfDialog> { dialog ->
+        inDialog<com.upstack.ui.issues.StackOfDialog> { dialog ->
             dialog.move(dialog.layers.first(), up = true)
             assertNull(dialog.doValidate()?.message, dialog.doValidate())
         }

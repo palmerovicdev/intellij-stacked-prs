@@ -18,9 +18,18 @@ internal object PullRequestChanges {
     private val TOPIC: Topic<Listener> = Topic.create("Upstack pull request changed", Listener::class.java)
 
     /** From any thread; who listens runs on the EDT, whatever dialog is open. */
-    fun tell(project: Project, url: String) = ApplicationManager.getApplication().invokeLater(
-        { if (!project.isDisposed) project.messageBus.syncPublisher(TOPIC).changed(url) }, ModalityState.any(),
-    )
+    fun tell(project: Project, url: String) {
+        if (project.isDisposed) return
+        // All of it later: who tells may be a coroutine that has ended, where a service cannot be made.
+        ApplicationManager.getApplication().invokeLater({
+            if (!project.isDisposed) {
+                // Also when its page is closed: opening it again does not start from what was there before.
+                PullRequestMemory.getInstance(project).changed(url)
+                IssueMemory.getInstance(project).changed(url)
+                project.messageBus.syncPublisher(TOPIC).changed(url)
+            }
+        }, ModalityState.any())
+    }
 
     fun listen(project: Project, owner: Disposable, run: (url: String) -> Unit) =
         project.messageBus.connect(owner).subscribe(TOPIC, Listener(run))

@@ -34,6 +34,12 @@ object RepositoryCommands {
         }
 
     fun openMilestone(repo: GitHubRepo, number: Int, open: Boolean): List<String> = milestone(repo, "PATCH", number) + listOf("-f", "state=${if (open) "open" else "closed"}")
+
+    private val MILESTONES = Regex("^repos/[^/]+/[^/]+/milestones(/\\d+)?$")
+
+    /** [args] changes the labels or the milestones of a repository: what was kept of them is old. */
+    fun changesProperties(args: List<String>): Boolean = args.firstOrNull() == "label" || (args.firstOrNull() == "api" && "--method" in args && args.any(MILESTONES::containsMatchIn))
+
     fun deleteMilestone(repo: GitHubRepo, number: Int): List<String> = milestone(repo, "DELETE", number)
 
     /** The repositories of the same owner, where an issue may go. Only reads. */
